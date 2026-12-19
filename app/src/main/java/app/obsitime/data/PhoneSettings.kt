@@ -1,0 +1,82 @@
+package app.obsitime.data
+
+import android.content.Context
+import app.obsi.core.data.StoreFiles
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/** How one Tasks widget is set up. */
+@Serializable
+data class TasksConfig(
+    /** Only paths under this one ("" = all). */
+    val folder: String = "",
+    /** Favourites only, or favourites then recents. */
+    val withRecents: Boolean = true,
+    /** "favourites" (favourites, then recents) · "recent" (most likely first) · "name" (A to Z). */
+    val order: String = "favourites",
+)
+
+/** What the last stop left to do: the widget's rating row, and the reflection to answer. */
+@Serializable
+data class LastStop(val date: String, val id: String, val path: String, val minutes: Int, val at: Long, val rated: Int? = null)
+
+/**
+ * Settings that belong to this phone only, never the vault (design §13): the device name, which reminders are
+ * on, the lock-screen choice, widgets, favourites. Shared settings (storage, keys, when to ask) are in
+ * `Obsi/ObsiTime/ObsiTime.md` instead, so the desktop plugin sees the same.
+ */
+@Serializable
+data class PhoneSettings(
+    /** This phone's region name in the notes: `%% hours phone %%`. */
+    val device: String = "phone",
+    val nudges: Boolean = true,
+    val evening: Boolean = true,
+    /** "21:00". */
+    val eveningAt: String = "21:00",
+    /** Hide the path on the lock screen. */
+    val privateLock: Boolean = false,
+    /** The tile starts the last path when nothing ran today, instead of opening the picker. */
+    val tileStartsLast: Boolean = false,
+    val favourites: List<String> = emptyList(),
+    /** Tasks widgets by widget id. */
+    val tasks: Map<Int, TasksConfig> = emptyMap(),
+    /** 1×1 widgets by widget id: the path each one starts. */
+    val oneTask: Map<Int, String> = emptyMap(),
+    /** The running notification was swiped away; not posted again until the next start (a Live Update rule). */
+    val dismissedId: String = "",
+    val lastStop: LastStop? = null,
+    /** The nudge step for the current gap: 0, 1, 2, then 3 = quiet. */
+    val nudgeStep: Int = 0,
+    /** When the current gap began (the last stop), ms. 0 = no gap is being watched. */
+    val gapSince: Long = 0L,
+    /** The day the evening check went out, so it goes once. */
+    val eveningSent: String = "",
+    /** ObsiTime's own first-run steps (storage, starting paths) are done. */
+    val onboarded: Boolean = false,
+    /** The last shared settings and path rows read, so the first screen and the widgets need no file read. */
+    val cachedShared: String = "",
+)
+
+/** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */
+class PhoneStore(context: Context) {
+    private val file = File(context.filesDir, "time-phone.json")
+    private val backup = File(context.filesDir, "time-phone.json.bak")
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val _state = MutableStateFlow(
+        StoreFiles.read(file, backup) { json.decodeFromString(PhoneSettings.serializer(), it) } ?: PhoneSettings(),
+    )
+    val state: StateFlow<PhoneSettings> = _state.asStateFlow()
+    val value: PhoneSettings get() = _state.value
+
+    @Synchronized
+    fun update(fn: (PhoneSettings) -> PhoneSettings) {
+        val next = fn(_state.value)
+        if (next == _state.value) return
+        _state.value = next
+        runCatching { StoreFiles.write(file, backup, json.encodeToString(PhoneSettings.serializer(), next)) }
+    }
+}

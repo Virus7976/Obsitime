@@ -1,0 +1,77 @@
+package app.obsitime.system
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import app.obsi.core.time.notify.TimeActions
+import app.obsi.core.time.notify.TimeActions.Act
+import app.obsi.core.time.notify.TimeNotifications
+import app.obsitime.ObsiTimeApp
+import app.obsitime.widget.Widgets
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Every tap on a notification button, widget or alarm comes here. The work is held open with goAsync until
+ * the file is written, so a tap on a closed app is never lost (and the widget changes when it lands).
+ */
+class TimeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as? ObsiTimeApp ?: return
+        val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
+        val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
+        val done = goAsync()
+        app.tracker.scope.launch {
+            try {
+                // A broadcast has about 10 seconds; a slow cloud folder must not get the app stopped.
+                withTimeoutOrNull(9_000) { handle(app, act) }
+            } finally {
+                done.finish()
+            }
+        }
+    }
+
+    companion object {
+        suspend fun handle(app: ObsiTimeApp, act: Act) {
+            val t = app.tracker
+            when (act) {
+                is Act.Start -> t.startNow(act.path, java.time.LocalDateTime.now().minusMinutes(act.minutesAgo.toLong()))
+                Act.Stop -> t.stopNow()
+                is Act.Toggle -> when (val a = TimeActions.resolveToggle(act.path, t.state.value.running?.shown)) {
+                    is Act.Start -> t.startNow(a.path)
+                    else -> t.stopNow()
+                }
+                is Act.Rate -> t.rateNow(act.date, act.id, act.rating)
+                is Act.Note -> {
+                    val r = t.noteNow(act.date, act.id, act.text, spoken = false)
+                    // The running notification keeps its place; a reflection card says it is saved and goes.
+                    if (act.id.isNotEmpty() && r != null && t.state.value.running?.id != act.id) TimeNotifications.noteSaved(app, app.targets, act.date, act.id)
+                    else t.refreshSync()
+                }
+                Act.DayOff -> { TimeNotifications.cancelEvening(app); t.dayOff() }
+                Act.Dismissed -> {
+                    // A swiped-away running card stays away until the next start (a Live Update rule).
+                    t.state.value.running?.let { r -> app.phone.update { it.copy(dismissedId = r.id) } }
+                }
+                Act.Nudge -> t.nudge()
+                Act.Evening -> t.evening()
+                Act.Midnight -> t.midnight()
+                Act.WidgetTimeout -> Widgets.refreshAll(app)
+            }
+        }
+    }
+}
+
+/** After a restart, a clock or time-zone change, or an update: the alarms again, and the running card. */
+class SystemReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as? ObsiTimeApp ?: return
+        val done = goAsync()
+        app.tracker.scope.launch {
+            try {
+                Alarms.armDaily(app)
+                withTimeoutOrNull(9_000) { app.tracker.refreshSync(recents = true) }
+            } finally { done.finish() }
+        }
+    }
+}

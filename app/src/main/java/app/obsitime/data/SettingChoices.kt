@@ -1,0 +1,41 @@
+package app.obsitime.data
+
+import app.obsi.core.time.StorageMode
+import app.obsi.core.time.TimeShared
+
+/** The answers the settings screens offer, as (value written to ObsiTime.md, words on screen). Pure, so tested. */
+object SettingChoices {
+    val STORAGE = listOf(StorageMode.DailyNote.id to "Daily notes", StorageMode.Month.id to "A file a month", StorageMode.Year.id to "A file a year")
+
+    val ASK = listOf(
+        "every-stop" to "Every time", "over-10-min" to "Over 10 min", "over-30-min" to "Over 30 min",
+        "end-of-day" to "Evening only", "never" to "Never",
+    )
+
+    val RATING = listOf("faces" to "Bad · OK · Good", "stars" to "1–5 stars", "off" to "No rating")
+
+    val MODE = listOf("every-minute" to "Every minute of the day", "normal" to "Only what I start")
+
+    /** Minutes after which "How was it?" comes for an ask value; null = never at the stop. */
+    fun askMinutes(ask: String): Int? = TimeShared.askAfter(ask).takeIf { it != Int.MAX_VALUE }
+
+    /** A valid "HH:mm-HH:mm", or null. */
+    fun awakeOrNull(v: String): String? {
+        val t = v.replace(" ", "")
+        val m = Regex("""^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$""").find(t) ?: return null
+        val (a, b, c, d) = m.destructured.toList().map { it.toInt() }
+        if (a > 23 || c > 23 || b > 59 || d > 59) return null
+        return "%02d:%02d-%02d:%02d".format(a, b, c, d)
+    }
+
+    /** A valid "HH:mm", or null. */
+    fun clockOrNull(v: String): String? {
+        val m = Regex("""^(\d{1,2}):(\d{2})$""").find(v.trim()) ?: return null
+        val h = m.groupValues[1].toInt()
+        val mi = m.groupValues[2].toInt()
+        return if (h > 23 || mi > 59) null else "%02d:%02d".format(h, mi)
+    }
+
+    /** A device name safe for a region heading: lower case, letters, digits and dashes. */
+    fun deviceName(v: String): String = v.trim().lowercase().replace(Regex("""[^a-z0-9-]+"""), "-").trim('-').ifEmpty { "phone" }
+}

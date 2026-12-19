@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ot_widget_bg">#FF1B1B21</color>
+    <color name="ot_widget_text">#FFE5E1EC</color>
+    <color name="ot_widget_muted">#FFAAA7B5</color>
+    <color name="ot_widget_accent">#FF9DB8F2</color>
+    <color name="ot_widget_on_accent">#FF10213F</color>
+    <color name="ot_widget_pill">#FF2C2B34</color>
+    <color name="ot_widget_running">#FF2A3550</color>
+</resources>

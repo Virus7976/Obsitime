@@ -1,0 +1,575 @@
+package app.obsitime.data
+
+import android.app.NotificationManager
+import android.net.Uri
+import app.obsi.core.ai.Ai
+import app.obsi.core.ai.NoteTidy
+import app.obsi.core.ai.TimeCorrection
+import app.obsi.core.ai.TimeCorrections
+import app.obsi.core.ai.TimeTags
+import app.obsi.core.time.DailyConfig
+import app.obsi.core.time.DailyFiles
+import app.obsi.core.time.DailyNote
+import app.obsi.core.time.Day
+import app.obsi.core.time.DayEntry
+import app.obsi.core.time.Edit
+import app.obsi.core.time.Entry
+import app.obsi.core.time.GapGuess
+import app.obsi.core.time.Guess
+import app.obsi.core.time.Lines
+import app.obsi.core.time.PathRow
+import app.obsi.core.time.PlainFormatter
+import app.obsi.core.time.SafTimeIo
+import app.obsi.core.time.StorageMode
+import app.obsi.core.time.StoreEnv
+import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimeDoc
+import app.obsi.core.time.TimeNow
+import app.obsi.core.time.TimePaths
+import app.obsi.core.time.TimeSettings
+import app.obsi.core.time.TimeShare
+import app.obsi.core.time.TimeShared
+import app.obsi.core.time.TimeStore
+import app.obsi.core.time.notify.RunningCard
+import app.obsi.core.time.notify.TimeActions
+import app.obsi.core.time.notify.TimeNotifications
+import app.obsi.core.ui.Onboarding
+import app.obsitime.ObsiTimeApp
+import app.obsitime.system.Alarms
+import app.obsitime.system.Shortcuts
+import app.obsitime.system.TimeTile
+import app.obsitime.widget.Widgets
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** A change the background made to an entry, shown in Today with Undo (design §6). */
+data class AiChange(
+    val date: String,
+    val id: String,
+    /** "Moved to School/Math/Homework", "Tidied your note", "Tagged #focus". */
+    val text: String,
+    val before: Entry,
+    val after: Entry,
+)
+
+/** Everything the screens, widgets and notification show. */
+data class TrackState(
+    /** A vault folder is linked. */
+    val vault: Boolean = false,
+    /** The first read is done. */
+    val loaded: Boolean = false,
+    val running: DayEntry? = null,
+    val runningStartMs: Long = 0L,
+    val today: Day? = null,
+    val recents: List<String> = emptyList(),
+    val known: List<String> = emptyList(),
+    val rows: Map<String, PathRow> = emptyMap(),
+    val shared: TimeSettings = TimeShared.DEFAULT,
+    /** Entries waiting for their daily notes (Obsi/ObsiTime/Waiting.md). */
+    val waiting: Int = 0,
+    /** The last write that failed, in plain words. */
+    val error: String? = null,
+    val changes: List<AiChange> = emptyList(),
+    /** Faint one-tap path chips by "date|id". */
+    val ideas: Map<String, String> = emptyMap(),
+    /** Best guesses for today's gaps, by gap start minute. */
+    val guesses: Map<Int, Guess> = emptyMap(),
+    /** The user's own #tags, for the background tagger. */
+    val tags: List<String> = emptyList(),
+)
+
+/**
+ * The tracker: every change to the time log goes through here, one at a time, and every surface (screens,
+ * notification, widgets, tile, shortcuts, the other Obsi apps) is told afterwards. Reads and writes go through
+ * core's [TimeStore] over the vault folder, so the phone writes exactly what the desktop plugin writes.
+ *
+ * A tap feels instant: the notification and widgets change first, the file write follows.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class Tracker(private val app: ObsiTimeApp) {
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+    private val io = SafTimeIo(app) { treeUri() }
+    @Volatile private var daily = DailyConfig("", "YYYY-MM-DD", "", "default")
+    @Volatile private var templateFormats = "" to ""
+    val store = TimeStore(
+        StoreEnv(
+            io = io,
+            fmt = PlainFormatter,
+            device = { app.phone.value.device },
+            daily = { daily },
+            templateFormats = { templateFormats },
+            zone = ZoneId.systemDefault().id,
+        ),
+    )
+    /** One write at a time, in tap order. */
+    private val worker = Dispatchers.IO.limitedParallelism(1)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val corrections by lazy { TimeCorrections(app.filesDir) }
+
+    private val _state = MutableStateFlow(TrackState())
+    val state: StateFlow<TrackState> = _state.asStateFlow()
+
+    init {
+        // The settings and paths read last time, so the first screen and widgets show at once.
+        val cached = app.phone.value.cachedShared
+        if (cached.isNotEmpty()) runCatching {
+            store.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
+            _state.update { it.copy(shared = store.shared, rows = store.rowMap(), known = store.knownPaths()) }
+        }
+    }
+
+    fun treeUri(): Uri? {
+        val s = app.settings.value
+        return s.vaultFolders[Onboarding.linkedVault(s)]?.let(Uri::parse)
+    }
+
+    private suspend fun <T> work(fn: suspend () -> T): T = withContext(worker) { fn() }
+
+    /** Runs [fn] off the main thread; a failure shows as [TrackState.error] instead of crashing. */
+    fun launch(fn: suspend () -> Unit) = scope.launch {
+        runCatching { work { fn() } }.onFailure { e -> _state.update { it.copy(error = plain(e)) } }
+    }
+
+    private fun plain(e: Throwable): String = when (e) {
+        is java.io.FileNotFoundException -> "A note could not be found. Check the vault folder in Settings."
+        is java.io.IOException -> e.message?.takeIf { it.length < 120 } ?: "Could not write to the vault."
+        is IllegalArgumentException -> e.message ?: "That did not work."
+        else -> "Could not save: ${e.javaClass.simpleName}"
+    }
+
+    fun clearError() = _state.update { it.copy(error = null) }
+
+    // ------------------------------------------------------------ Reading
+
+    /** Reads Obsidian's daily-note and template settings, the shared settings, then today. */
+    suspend fun load() = work {
+        if (treeUri() == null) { _state.update { it.copy(vault = false, loaded = true) }; return@work }
+        io.clear()
+        daily = DailyNote.dailyConfig(
+            DailyFiles(io.readOrNull(DailyNote.DAILY_NOTES_JSON), io.readOrNull(DailyNote.PERIODIC_NOTES_JSON), io.readOrNull(DailyNote.COMMUNITY_PLUGINS_JSON)),
+        )
+        templateFormats = io.readOrNull(".obsidian/templates.json")?.let { t ->
+            runCatching {
+                val o = Json.parseToJsonElement(t).jsonObject
+                (o["dateFormat"]?.jsonPrimitive?.contentOrNull.orEmpty()) to (o["timeFormat"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            }.getOrNull()
+        } ?: ("" to "")
+        store.loadShared()
+        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        store.noteZone()
+        runCatching { store.flushWaiting() }
+        refreshNow(recents = true)
+    }
+
+    /** Reads today (and the last two weeks, for recents) again. Call after any change. */
+    private suspend fun refreshNow(recents: Boolean = false) {
+        val today = store.nowPoint().date
+        val days = if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today))
+        val day = days.last()
+        val run = store.running()
+        val rec = if (recents) store.rankRecents(days) else _state.value.recents
+        val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
+        val past = if (recents) days.dropLast(1) else emptyList()
+        val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
+        _state.update {
+            it.copy(
+                vault = true, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
+                today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = store.shared,
+                waiting = runCatching { store.waitingEntries().size }.getOrDefault(0), tags = tags, guesses = guesses,
+            )
+        }
+        publish()
+    }
+
+    /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
+    fun refresh(recents: Boolean = false) = launch { if (treeUri() != null) { io.clear(); refreshNow(recents) } }
+
+    suspend fun refreshSync(recents: Boolean = false) = work { if (treeUri() != null) { io.clear(); refreshNow(recents) } }
+
+    /** The days from..to, for Log and Review. */
+    suspend fun days(from: String, to: String): List<Day> = work { store.days(from, to) }
+
+    fun msOf(date: String, minute: Int): Long =
+        (TimeDates.parseYmd(date) ?: LocalDate.now()).atStartOfDay(zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
+
+    /** What runs now, for the other Obsi apps. */
+    fun now(): TimeNow? = _state.value.running?.let { r ->
+        TimeNow(r.shown, TimePaths.colourOf(r.shown, _state.value.rows), _state.value.runningStartMs)
+    }
+
+    // ------------------------------------------------------------ Telling every surface
+
+    /** Notification, widgets, tile, launcher shortcuts and the other Obsi apps, all from the state now. */
+    private fun publish() {
+        val s = _state.value
+        val p = app.phone.value
+        val run = s.running
+        if (run != null && run.id != p.dismissedId) {
+            TimeNotifications.running(
+                app, app.targets,
+                RunningCard(run, s.runningStartMs, s.today?.total ?: 0, s.recents, TimePaths.colourOf(run.shown, s.rows)),
+                p.privateLock,
+            )
+        } else TimeNotifications.cancelRunning(app)
+        Widgets.refreshAll(app)
+        TimeTile.ask(app)
+        Shortcuts.update(app, s.recents, s.rows)
+        TimeShare.tell(app, now())
+    }
+
+    // ------------------------------------------------------------ Changes
+
+    /** Starts [path] (ending what runs), [minutesAgo] minutes back. */
+    fun start(path: String, minutesAgo: Int = 0) {
+        val tap = LocalDateTime.now().minusMinutes(minutesAgo.toLong())
+        launch { startNow(path, tap) }
+    }
+
+    suspend fun startNow(path: String, tap: LocalDateTime = LocalDateTime.now()) = work {
+        val p = TimePaths.cleanPath(path)
+        if (p.isEmpty()) return@work
+        TimeNotifications.cancelNudge(app)
+        Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+        app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0) }
+        val started = store.start(p, tap)
+        started.ended?.let { ended(it) }
+        refreshNow(recents = true)
+    }
+
+    fun stop() = launch { stopNow() }
+
+    suspend fun stopNow() = work {
+        // The notification goes at once; the write follows.
+        TimeNotifications.cancelRunning(app)
+        val ended = store.stop(LocalDateTime.now())
+        if (ended != null) ended(ended)
+        // Watch the gap: the first nudge in 20 minutes, if nothing starts.
+        val now = System.currentTimeMillis()
+        app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
+        TimeActions.nudgeAt(0)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
+        refreshNow()
+    }
+
+    /** After an entry ended: the reflection, if this entry should be asked about, and the widget's rating row. */
+    private fun ended(e: DayEntry) {
+        val ask = TimeActions.askAfterStop(e.min, store.shared)
+        val now = System.currentTimeMillis()
+        app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
+        if (ask) {
+            TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock)
+            Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
+        } else if (store.shared.rating == "off" && TimeShared.askAfter(store.shared.ask).let { it != Int.MAX_VALUE && e.min >= it }) {
+            TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock)
+        }
+    }
+
+    /** The 1×1 widget: stop when this path runs, else start it. */
+    fun toggle(path: String) = launch {
+        when (val a = TimeActions.resolveToggle(path, _state.value.running?.shown)) {
+            is TimeActions.Act.Stop -> stopNow()
+            is TimeActions.Act.Start -> startNow(a.path)
+            else -> {}
+        }
+    }
+
+    suspend fun rateNow(date: String, id: String, rating: Int) = work {
+        store.edit(date, id, Edit(rating = rating))
+        app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
+        TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock)
+        refreshNow()
+    }
+
+    fun rate(date: String, id: String, rating: Int?) = launch {
+        store.edit(date, id, if (rating == null) Edit(clearRating = true) else Edit(rating = rating))
+        refreshNow()
+    }
+
+    /**
+     * Adds [text] to an entry's note (the running entry when [id] is empty). Returns the note it had, for Undo.
+     * Then, in the background, the note may be tidied (when [spoken]) and the entry moved or tagged (§6).
+     */
+    suspend fun noteNow(date: String, id: String, text: String, spoken: Boolean): Pair<String, String>? = work {
+        val (d, i) = if (id.isEmpty()) (_state.value.running?.let { it.date to it.id } ?: return@work null) else date to id
+        val e = find(d, i) ?: return@work null
+        val before = e.note
+        val add = text.trim()
+        val note = if (before.isBlank()) add else "$before $add"
+        store.edit(d, i, Edit(note = note))
+        refreshNow()
+        scope.launch { runCatching { work { afterNote(d, i, add, spoken) } } }
+        d to before
+    }
+
+    fun note(date: String, id: String, text: String, spoken: Boolean = false) = launch { noteNow(date, id, text, spoken) }
+
+    /** Puts a note back as it was (the Undo on the speaking card). */
+    fun setNote(date: String, id: String, note: String) = launch {
+        store.edit(date, id, Edit(note = note))
+        refreshNow()
+    }
+
+    private fun find(date: String, id: String): Entry? {
+        val day = store.day(date)
+        return day.entries.firstOrNull { it.id == id }?.entry
+    }
+
+    /** The background jobs after a note is saved: tidy a spoken note, then path and tags. Undoable. */
+    private suspend fun afterNote(date: String, id: String, said: String, spoken: Boolean) {
+        Ai.store(app)
+        if (spoken) {
+            val tidy = NoteTidy.tidy(app, said)
+            val e = find(date, id) ?: return
+            if (tidy.isNotEmpty() && tidy != said && e.note.endsWith(said)) {
+                val next = e.copy(note = e.note.removeSuffix(said) + tidy)
+                store.edit(date, id, Edit(note = next.note))
+                record(AiChange(date, id, "Tidied your note", e, next))
+            }
+        }
+        val e = find(date, id) ?: return
+        val idea = TimeTags.suggest(app, e.note, e.path, store.knownPaths(), store.rowMap(), _state.value.tags, corrections.all()) ?: run { refreshNow(); return }
+        var next = e
+        val said2 = ArrayList<String>()
+        if (idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
+        if (idea.tags.isNotEmpty()) { next = next.copy(note = (next.note + " " + idea.tags.joinToString(" ") { "#$it" }).trim()); said2 += "Tagged " + idea.tags.joinToString(" ") { "#$it" } }
+        if (next != e) {
+            store.edit(date, id, Edit(path = next.path, note = next.note))
+            record(AiChange(date, id, said2.joinToString(" · "), e, next))
+        }
+        if (!idea.apply && idea.path != null) _state.update { it.copy(ideas = it.ideas + ("$date|$id" to idea.path!!)) }
+        refreshNow()
+    }
+
+    private fun record(c: AiChange) = _state.update { s -> s.copy(changes = (s.changes.filterNot { it.date == c.date && it.id == c.id && it.text == c.text } + c).takeLast(20)) }
+
+    /** Undoes a background change and remembers it, so the same move is not made again. */
+    fun undo(c: AiChange) = launch {
+        store.edit(c.date, c.id, Edit(path = c.before.path, note = c.before.note))
+        if (c.before.path != c.after.path) corrections.add(TimeCorrection(c.before.note.take(200), c.after.path, c.before.path, System.currentTimeMillis()))
+        _state.update { s -> s.copy(changes = s.changes - c) }
+        refreshNow()
+    }
+
+    fun dismissChange(c: AiChange) = _state.update { s -> s.copy(changes = s.changes - c) }
+
+    /** Takes the faint path chip: moves the entry. */
+    fun takeIdea(date: String, id: String) = launch {
+        val p = _state.value.ideas["$date|$id"] ?: return@launch
+        val e = find(date, id)
+        store.edit(date, id, Edit(path = p))
+        _state.update { it.copy(ideas = it.ideas - "$date|$id") }
+        if (e != null && e.path != p) corrections.add(TimeCorrection(e.note.take(200), e.path, p, System.currentTimeMillis()))
+        refreshNow()
+    }
+
+    fun dropIdea(date: String, id: String) = _state.update { it.copy(ideas = it.ideas - "$date|$id") }
+
+    fun edit(date: String, id: String, change: Edit) = launch {
+        val before = find(date, id)
+        store.edit(date, id, change)
+        // A path changed by hand after a suggestion teaches the suggester too.
+        if (before != null && change.path != null && TimePaths.keyOf(change.path!!) != TimePaths.keyOf(before.path) && _state.value.changes.any { it.id == id })
+            corrections.add(TimeCorrection(before.note.take(200), before.path, change.path!!, System.currentTimeMillis()))
+        refreshNow(recents = change.path != null)
+    }
+
+    /** Removes an entry. Returns it, so Undo can put it back with the same id. */
+    suspend fun removeNow(date: String, id: String): Entry? = work {
+        val e = find(date, id) ?: return@work null
+        store.remove(date, id)
+        refreshNow()
+        e
+    }
+
+    fun restore(date: String, e: Entry) = launch {
+        store.add(date, e.copy(device = "", date = "", line = -1), e.id)
+        refreshNow()
+    }
+
+    /** Adds a finished entry: filling a gap. */
+    fun add(date: String, path: String, start: Int, end: Int) = launch {
+        store.add(date, Entry("", start, end, path, null, ""))
+        refreshNow(recents = true)
+    }
+
+    /** Splits an entry in two at [at] (minutes of its day). */
+    fun split(date: String, e: DayEntry, at: Int) = launch {
+        val end = e.end ?: return@launch
+        if (at <= e.start || at >= end) return@launch
+        store.edit(date, e.id, Edit(end = at))
+        store.add(date, Entry("", at, end, e.path, e.rating, ""))
+        refreshNow()
+    }
+
+    /** Joins an entry with the next one: this one runs to the next one's end, and the next one goes. */
+    fun mergeNext(date: String, e: DayEntry, next: DayEntry) = launch {
+        val note = listOf(e.note, next.note).filter { it.isNotBlank() }.joinToString(" ")
+        if (next.end == null) store.edit(date, e.id, Edit(clearEnd = true, note = note)) else store.edit(date, e.id, Edit(end = next.end, note = note))
+        store.remove(next.date, next.id)
+        refreshNow()
+    }
+
+    fun dayOff(date: String = store.nowPoint().date, off: Boolean = true) = launch {
+        store.setDayOff(date, off)
+        if (off) { TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE) }
+        afterShared()
+    }
+
+    /** Changes one shared setting (in Obsi/ObsiTime/ObsiTime.md). */
+    fun setShared(field: String, change: (TimeSettings) -> TimeSettings) = launch {
+        store.setSetting(field, change)
+        afterShared()
+    }
+
+    fun saveRow(row: PathRow) = launch { store.saveRow(row); afterShared() }
+
+    fun rename(from: String, to: String) = launch { store.rename(from, to); afterShared(recents = true) }
+
+    private suspend fun afterShared(recents: Boolean = false) {
+        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        refreshNow(recents)
+    }
+
+    /** How many entries a move from [from] would carry. */
+    suspend fun countIn(from: StorageMode): Int = work { store.countIn(from) }
+
+    /** Moves every entry from the old storage mode to the one set now. */
+    suspend fun move(from: StorageMode) = work { store.moveEntries(from).also { refreshNow(recents = true) } }
+
+    suspend fun conflicts() = work { store.conflictCopies() }
+
+    suspend fun merge(copy: String, original: String) = work { store.mergeCopy(copy, original).also { refreshNow() } }
+
+    /** Adds the Time section to the daily template. Returns the template's path, or null when there is none. */
+    suspend fun addSectionToTemplate(): String? = work { store.addSectionToTemplate() }
+
+    /** The daily notes setup Obsidian has (before ObsiTime's overrides), for the Storage page. */
+    fun obsidianDaily(): DailyConfig = daily
+
+    // ------------------------------------------------------------ Alarms
+
+    /** The gap nudge: once per step, 20, 40 and 80 minutes after the stop, never when it should not. */
+    suspend fun nudge() = work {
+        val p = app.phone.value
+        if (p.gapSince == 0L) return@work
+        io.clear()
+        refreshNow()
+        val s = _state.value
+        val nowPoint = store.nowPoint()
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val dnd = (nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL) > NotificationManager.INTERRUPTION_FILTER_ALL
+        val block = TimeActions.nudgeBlock(s.shared, nowPoint.date, nowPoint.minute, s.running != null, dnd, p.nudgeStep, p.nudges)
+        if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
+        if (block == null) {
+            val minutes = ((System.currentTimeMillis() - p.gapSince) / 60_000L).toInt()
+            TimeNotifications.nudge(app, app.targets, minutes, TimeActions.nudgePaths(s.recents))
+        }
+        val step = p.nudgeStep + 1
+        app.phone.update { it.copy(nudgeStep = step) }
+        TimeActions.nudgeAt(step)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, p.gapSince + it * 60_000L) }
+    }
+
+    /** The evening check: once a day, above 15 minutes untracked. */
+    suspend fun evening() = work {
+        Alarms.armDaily(app)
+        if (treeUri() == null) return@work
+        io.clear()
+        refreshNow()
+        val s = _state.value
+        val day = s.today ?: return@work
+        val p = app.phone.value
+        if (p.eveningSent == day.date) return@work
+        if (TimeActions.eveningDue(s.shared, day.date, day.untracked, p.evening)) {
+            TimeNotifications.evening(app, app.targets, day)
+            app.phone.update { it.copy(eveningSent = day.date) }
+        }
+    }
+
+    /** Midnight: a new day for the widgets and tile. */
+    suspend fun midnight() = work {
+        Alarms.armDaily(app)
+        if (treeUri() != null) { io.clear(); refreshNow(recents = true) }
+    }
+
+    // ------------------------------------------------------------ Import
+
+    private val importLog get() = File(app.filesDir, "time-import.txt")
+
+    /**
+     * Writes imported entries where the storage mode says (design §11): in daily-note mode into an `import`
+     * region of each day's note that exists, and into `Obsi/ObsiTime/Imported <year>.md` for days with no note.
+     * Returns how many were written. Every line is listed on the phone, so Undo import removes exactly those.
+     */
+    suspend fun import(list: List<Imported>): Int = work {
+        val log = StringBuilder()
+        var n = 0
+        val byFile = LinkedHashMap<String, Pair<Boolean, MutableList<Imported>>>()
+        for (x in list) {
+            val (path, dayHeadings) = if (store.shared.storage == StorageMode.DailyNote) {
+                val dp = store.dailyPathFor(x.date)
+                if (io.readOrNull(dp) != null) dp to false else "${store.shared.folder.trimEnd('/')}/Imported ${x.date.take(4)}.md" to true
+            } else store.sourceFor(x.date).let { it.path to it.dayHeadings }
+            byFile.getOrPut(path) { dayHeadings to ArrayList() }.second += x
+        }
+        for ((path, v) in byFile) {
+            val (dayHeadings, items) = v
+            if (io.readOrNull(path) == null) io.create(path, "---\ntags: [hours-log]\n---\n")
+            io.process(path) { t ->
+                val l = Lines(t)
+                for (x in items) {
+                    val have = TimeDoc.parseDoc(l, if (dayHeadings) "" else x.date).entries.any { it.device == IMPORT && it.id == x.entry.id && it.date == x.date }
+                    if (!have) { TimeDoc.putEntry(l, IMPORT, x.date, x.entry, store.place(dayHeadings)); n++; log.append(path).append('\t').append(x.entry.id).append('\n') }
+                }
+                l.toString()
+            }
+        }
+        runCatching { importLog.appendText(log.toString()) }
+        refreshNow(recents = true)
+        n
+    }
+
+    /** True when there is an import to undo. */
+    fun canUndoImport(): Boolean = importLog.length() > 0
+
+    /** Removes exactly the lines the imports wrote. */
+    suspend fun undoImport(): Int = work {
+        val lines = runCatching { importLog.readLines() }.getOrDefault(emptyList()).mapNotNull { l -> l.split('\t').takeIf { it.size == 2 } }
+        var n = 0
+        for ((path, ids) in lines.groupBy({ it[0] }, { it[1] })) {
+            if (io.readOrNull(path) == null) continue
+            io.process(path) { t ->
+                val l = Lines(t)
+                for (id in ids) if (TimeDoc.removeEntry(l, id, IMPORT)) n++
+                val p = TimeDoc.parseDoc(l, "x")
+                if (p.entries.none { it.device == IMPORT }) TimeDoc.removeRegion(l, IMPORT)
+                l.toString()
+            }
+        }
+        importLog.delete()
+        refreshNow(recents = true)
+        n
+    }
+
+    companion object {
+        /** The region imported lines go in: `%% hours import %%`. */
+        const val IMPORT = "import"
+    }
+}
+
+/** A read that says "not there" instead of failing, for config files that may be missing or unreadable. */
+fun SafTimeIo.readOrNull(path: String): String? = runCatching { read(path) }.getOrNull()

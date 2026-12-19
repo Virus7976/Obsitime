@@ -1,0 +1,101 @@
+name: Release
+
+# Push a tag like v1.0.1 and GitHub builds the APK and publishes a release.
+# It can also be started by hand with the tag name (Actions › Release › Run workflow), because a tag pushed by a
+# workflow does not start other workflows.
+# The description comes from docs/releases/<tag>.md. No personal token is used.
+# The tests run first. The release also carries the crash map (mapping.txt), which turns a crash
+# report from the app back into real names. A failed step opens a public issue with its error lines,
+# because the run's own logs need a GitHub login to read.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, like v1.1.1'
+        required: true
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check the description and version
+        run: |
+          test -s "docs/releases/${TAG}.md" || { echo "Missing docs/releases/${TAG}.md"; exit 1; }
+          grep -q "versionName = \"${TAG#v}\"" app/build.gradle.kts || { echo "versionName does not match the tag"; exit 1; }
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK pieces
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" > /dev/null
+
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Using your release key."
+          else
+            echo "::error::No release key secret (ANDROID_KEYSTORE_B64). Stopped: a test-key APK will not install over the app on phones."
+            exit 1
+          fi
+
+      - name: Tests
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :core:testDebugUnitTest :app:testDebugUnitTest --console=plain --no-daemon 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --console=plain --no-daemon 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "ObsiTime-${TAG}.apk"
+          gzip -9 -c app/build/outputs/mapping/release/mapping.txt > "ObsiTime-${TAG}-mapping.txt.gz"
+          gh release create "$TAG" "ObsiTime-${TAG}.apk" "ObsiTime-${TAG}-mapping.txt.gz" \
+            --title "ObsiTime ${TAG#v}" \
+            --notes-file "docs/releases/${TAG}.md"
+
+      - name: Tell why it failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          {
+            echo "The release of ${TAG} failed in run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+            echo
+            echo "Error lines:"
+            echo '```'
+            if [ -s "$log" ]; then grep -nE "^e: |error:|FAILED|What went wrong|Exception|> Task .*FAILED" "$log" | head -60; echo "..."; tail -40 "$log"; else echo "The failure came before the build: the description or version check, or the Android setup."; fi
+            echo '```'
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "Release ${TAG} failed" --body-file "$RUNNER_TEMP/issue.md" || true

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widgets' colours before Android 12. On 12 and newer they follow the wallpaper (values-v31). -->
+    <color name="ot_widget_bg">#FFF6F4FA</color>
+    <color name="ot_widget_text">#FF1B1B21</color>
+    <color name="ot_widget_muted">#FF5F5E6B</color>
+    <color name="ot_widget_accent">#FF4C7BD9</color>
+    <color name="ot_widget_on_accent">#FFFFFFFF</color>
+    <color name="ot_widget_pill">#FFE6E3EF</color>
+    <color name="ot_widget_running">#FFDCE4F8</color>
+    <color name="ot_icon_bg">#FF1E2A44</color>
+    <color name="ot_icon_fg">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ObsiTime</string>
+    <string name="tile_label">ObsiTime</string>
+    <string name="widget_tasks">Tasks</string>
+    <string name="widget_tasks_about">Your paths. Tap one to start it.</string>
+    <string name="widget_one">One task</string>
+    <string name="widget_one_about">One path. Tap to start, tap again to stop.</string>
+    <string name="widget_now">Now</string>
+    <string name="widget_now_about">What runs now, with Stop.</string>
+    <string name="widget_start">Start…</string>
+    <string name="widget_stop">Stop</string>
+    <string name="widget_empty">Pick a path in ObsiTime and it shows here.</string>
+    <string name="widget_sample_path">School/Math</string>
+    <string name="widget_sample_leaf">Math</string>
+    <string name="widget_sample_parent">School</string>
+    <string name="widget_bad">Bad</string>
+    <string name="widget_ok">OK</string>
+    <string name="widget_good">Good</string>
+    <string name="widget_how">How was it?</string>
+    <string name="shortcut_pick">Start…</string>
+    <string name="shortcut_pick_long">Start a path</string>
+    <string name="shortcut_stop">Stop</string>
+    <string name="shortcut_stop_long">Stop what runs</string>
+</resources>

@@ -1,0 +1,83 @@
+package app.obsitime
+
+import android.app.Application
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import app.obsi.core.Brand
+import app.obsi.core.ObsiApp
+import app.obsi.core.ObsiHost
+import app.obsi.core.ObsiStart
+import app.obsi.core.data.AppSettings
+import app.obsi.core.data.SettingsStore
+import app.obsi.core.data.VaultStore
+import app.obsi.core.share.SharedSettings
+import app.obsi.core.share.SharedSetup
+import app.obsi.core.share.SharedStyle
+import app.obsi.core.time.TimeShare
+import app.obsi.core.time.notify.TimeChannels
+import app.obsi.core.time.notify.TimeTargets
+import app.obsi.core.update.SelfUpdate
+import app.obsitime.data.PhoneStore
+import app.obsitime.data.Tracker
+import app.obsitime.system.Alarms
+import app.obsitime.system.TimeReceiver
+import app.obsitime.ui.MainActivity
+import app.obsitime.ui.PickActivity
+import app.obsitime.ui.SpeakActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** ObsiTime: track your day in one tap, say how it went, read it back. Built on obsi-core. */
+class ObsiTimeApp : Application(), ObsiHost {
+    override lateinit var settings: SettingsStore
+        private set
+    override lateinit var vaults: VaultStore
+        private set
+    override lateinit var updates: SelfUpdate
+        private set
+    lateinit var phone: PhoneStore
+        private set
+    lateinit var tracker: Tracker
+        private set
+
+    /** Paths used lately stand in for "recent tags" in the shared screens. */
+    override val recentTags: StateFlow<List<String>> = MutableStateFlow(emptyList())
+
+    /** Where the notifications send their taps. */
+    val targets by lazy {
+        TimeTargets(TimeReceiver::class.java, MainActivity::class.java, PickActivity::class.java, SpeakActivity::class.java, R.drawable.ic_stat_time)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        Brand.init(ObsiApp.Time)
+        ObsiStart.onCreate(this)
+        settings = SettingsStore(this)
+        vaults = VaultStore(this) { settings.value.vaultFolders }
+        updates = SelfUpdate(this, settings)
+        SharedSetup.source = { SharedSetup.of(settings.value) }
+        SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
+        SharedSettings.source = { settings.value }
+        phone = PhoneStore(this)
+        tracker = Tracker(this)
+        // The other Obsi apps: what runs now, and their "Track this" and Stop.
+        TimeShare.source = { tracker.now() }
+        TimeShare.act = { method, path ->
+            when (method) {
+                TimeShare.START -> if (!path.isNullOrBlank()) tracker.start(path)
+                TimeShare.STOP -> tracker.stop()
+            }
+        }
+        TimeChannels.ensure(this)
+        Alarms.armDaily(this)
+        tracker.scope.launch { runCatching { tracker.load() } }
+    }
+
+    override fun sampleVariables(s: AppSettings): Map<String, String> = emptyMap()
+
+    @Composable
+    override fun IconPicker() {
+        Text("ObsiTime has one icon.")
+    }
+}

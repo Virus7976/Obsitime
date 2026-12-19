@@ -1,0 +1,6 @@
+- ObsiTime is new: track your day in one tap, say how it went, and read it back later.
+- Start anything from a widget, the Quick Settings tile, the app icon or the notification.
+- Paths like School/Math/Homework: type one to make it.
+- After you stop: Bad, OK or Good, then say or type what you did.
+- Your time goes into your daily notes in Obsidian, or one file a month or a year. You choose.
+- Review shows what you did, how it felt, and where the time went.

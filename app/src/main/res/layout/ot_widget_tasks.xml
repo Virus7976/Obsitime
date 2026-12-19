@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tasks: what runs (with a ticking time and Stop), or Bad · OK · Good for 2 minutes after a stop, then your paths. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/ot_widget_bg"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:id="@+id/ot_running"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/ot_widget_running"
+        android:gravity="center_vertical"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp">
+
+        <ImageView
+            android:id="@+id/ot_running_dot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ot_dot" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ot_running_path"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="start"
+                android:maxLines="1"
+                android:text="@string/widget_sample_path"
+                android:textColor="@color/ot_widget_text"
+                android:textSize="15sp" />
+
+            <Chronometer
+                android:id="@+id/ot_running_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/ot_widget_muted"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/ot_running_stop"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/ot_widget_accent_pill"
+            android:contentDescription="@string/widget_stop"
+            android:padding="12dp"
+            android:src="@drawable/ic_widget_stop" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/ot_start"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/ot_widget_pill"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:text="@string/widget_start"
+        android:textColor="@color/ot_widget_text"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/ot_rate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/ot_widget_running"
+        android:gravity="center_vertical"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/ot_rate_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_how"
+            android:textColor="@color/ot_widget_text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/ot_rate_bad"
+            style="@style/OtRateButton"
+            android:text="@string/widget_bad" />
+
+        <TextView
+            android:id="@+id/ot_rate_ok"
+            style="@style/OtRateButton"
+            android:text="@string/widget_ok" />
+
+        <TextView
+            android:id="@+id/ot_rate_good"
+            style="@style/OtRateButton"
+            android:text="@string/widget_good" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/ot_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/ot_list_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="12dp"
+            android:text="@string/widget_empty"
+            android:textColor="@color/ot_widget_muted"
+            android:textSize="13sp" />
+    </FrameLayout>
+</LinearLayout>

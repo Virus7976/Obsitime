@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widget corners: the launcher's own radius on Android 12 and newer (values-v31). -->
+    <dimen name="ot_widget_radius">24dp</dimen>
+    <dimen name="ot_widget_inner_radius">16dp</dimen>
+</resources>
