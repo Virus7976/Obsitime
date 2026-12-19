@@ -17,12 +17,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +54,7 @@ import app.obsitime.ObsiTimeApp
 import kotlinx.coroutines.launch
 
 /** The pages behind the tabs. */
-enum class Page { Settings, Storage, Reminders, Import, Paths }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope) {
@@ -140,13 +140,14 @@ fun TimeApp() {
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage),
                         SettingsEntry("reminders", "Notifications", "How was it, nudges, evening check", Icons.Rounded.Notifications),
                         SettingsEntry("paths", "Paths", "Colours, names, favourites", Icons.Rounded.AccountTree),
-                        SettingsEntry("import", "Import", "From another time tracker", Icons.Rounded.UploadFile),
+                        SettingsEntry("data", "Your data", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
-                    onAppPage = { id -> stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "import" -> Page.Import; else -> Page.Paths }) },
+                    onAppPage = { id -> stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; else -> Page.Paths }) },
                 )
                 Page.Storage -> StorageScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
                 Page.Reminders -> RemindersScreen(onBack = { stack.removeAt(stack.lastIndex) })
                 Page.Import -> ImportScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
+                Page.Data -> DataScreen(say, onBack = { stack.removeAt(stack.lastIndex) }, openImport = { stack.add(Page.Import) })
                 Page.Paths -> PathsScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
             }
         }

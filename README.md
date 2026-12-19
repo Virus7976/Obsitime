@@ -45,6 +45,105 @@ Pick one in Settings › Storage. You can move between them later and every entr
 
 Settings both devices share live in `Obsi/ObsiTime/ObsiTime.md`, so the phone and the Obsidian plugin always agree.
 
+## Your data
+
+Settings › Your data. Everything here works with or without a vault.
+
+Your time is plain markdown: one line per entry, in your daily notes or month or year files, in the format
+`- 07:05 – 09:03 **School/Math** ★5 Finished the worksheet #focus ^t7k2m3`. Any tool can read it. With the
+Hours plugin in Obsidian, Dataview reads it through `app.plugins.plugins.hours.api` (`day(date)`,
+`range(from, to)`, `totals(from, to, {by})`, `running()`).
+
+### Export
+
+Pick a range (everything, this month, last month, this year or your own dates) and a format, then save the
+file to a folder or send it to an app.
+
+**CSV** (UTF-8, no BOM, RFC 4180 quoting, CRLF line ends), one row per entry, oldest first:
+
+| Column | What it holds |
+|---|---|
+| `date` | The day the entry started, `2026-12-19`. An entry that runs past midnight stays under its start day. |
+| `start`, `end` | 24-hour wall-clock times, `07:05`. `end` is empty while the entry runs. |
+| `minutes` | `end` minus `start`, across midnight too. Empty while it runs. |
+| `path` | The path, with old names already turned into the new ones: `School/Math/Homework`. |
+| `level_1`, `level_2`, `level_3` | The path's levels. `level_3` holds the rest when there are more than three. |
+| `rating` | 1 to 5 (Bad, OK, Good are 1, 3, 5), or empty. |
+| `tags` | The `#tags` in the note, without `#`, joined by `, `. |
+| `note` | The note as written, tags included. |
+| `device` | The device whose region holds the line (`phone`, `desk`). |
+| `id` | The entry's block id, without `^`. |
+| `start_iso`, `end_iso` | Full date and time with the device's offset, `2026-12-19T07:05:00-07:00`. |
+
+**JSON**, also the backup file:
+
+```json
+{
+  "format": "obsitime",
+  "version": 1,
+  "exported": "2026-12-19T22:00:00-07:00",
+  "settings": { "storage": "daily-note", "daily-heading": "Time", "rating": "faces", "devices": { "phone": "America/Edmonton" } },
+  "paths": [ { "path": "School", "colour": "#4C7BD9", "goal": "≥ 4h day Mon-Fri", "keywords": ["sch"], "aliases": [], "archived": false } ],
+  "entries": [
+    { "id": "t7k2m3", "date": "2026-12-19", "start": "2026-12-19T07:05:00-07:00", "end": "2026-12-19T09:03:00-07:00",
+      "minutes": 118, "path": "School/Math", "rating": 5, "tags": ["focus"], "note": "Finished the worksheet #focus", "device": "phone" }
+  ]
+}
+```
+
+- `settings` uses the same keys as `Obsi/ObsiTime/ObsiTime.md`. `paths` are its table rows.
+- `start` and `end` are ISO 8601 with the device's offset. `end` and `minutes` are `null` while an entry runs.
+- `path` is written as stored (old names stay old names), so a restore gives back the same lines.
+- A file with a higher `version` is refused, with a message, rather than half read.
+
+**Calendar (.ics)**: one `VEVENT` per finished entry, times in UTC. `SUMMARY` is the path, `DESCRIPTION` the
+note and the rating, `CATEGORIES` the tags, `UID` is `<date>-<id>@obsitime`, so importing the file again
+updates the same events. Text is escaped and lines folded at 75 octets (RFC 5545).
+
+**Markdown**: the vault's own lines under a `## <date>` heading per day.
+
+### Backup and restore
+
+**Make a backup** saves the JSON file above with everything: settings, paths (colours, goals, keywords, old
+names) and every entry. **Restore a backup** shows a summary first ("1,284 entries, 2025-03-02 to
+2026-12-19, 14 paths, 37 already here"), then adds only what is missing, each entry back in its own device's
+region. Entries match by date and id, so nothing is ever doubled and a second restore adds nothing. Path rows
+are merged: what is set here stays, empty fields and old names are filled in. The settings are used only when
+there is no settings file yet. **Undo last restore** takes out exactly the entries it added.
+
+**Every week** writes a backup into a folder you pick (an SD card or a cloud folder) and keeps the newest four.
+It is off until you pick a folder.
+
+### Import
+
+CSV from Toggl Track and Clockify (their Detailed reports), Simple Time Tracker, aTimeLogger and Super
+Productivity is read as it is. Any other CSV gets a column picker with a preview. An ObsiTime JSON file
+imports too. Imported lines go in an `import` region (`%% hours import %%`); in daily-note mode a day with no
+note goes to `Obsi/ObsiTime/Waiting.md`, so no notes are made. Ids come from a hash of start and path, so a
+second import adds nothing. **Undo last import** takes out exactly those lines.
+
+### Automation
+
+Off by default: turn on **Let other apps start and stop timers**. While it is off, every request below is
+ignored (a line says so in the log).
+
+| Broadcast (package `app.obsitime`) | Extras |
+|---|---|
+| `app.obsitime.action.START` | `path` (`School/Math`), optional `minutes_ago` (up to 1440) |
+| `app.obsitime.action.STOP` | none |
+| `app.obsitime.action.TOGGLE` | `path`: stops it when it runs, else starts it |
+
+```
+adb shell am broadcast -a app.obsitime.action.START -p app.obsitime --es path "School/Math" --es minutes_ago 5
+adb shell am broadcast -a app.obsitime.action.STOP -p app.obsitime
+```
+
+In Tasker: Send Intent, Action `app.obsitime.action.START`, Extra `path:School/Math`, Package `app.obsitime`,
+Target Broadcast Receiver.
+
+Links, for NFC tags, browsers and launchers: `obsitime://start?path=School/Math&minutes_ago=5`,
+`obsitime://stop`, `obsitime://toggle?path=Phone`.
+
 ## Optional AI
 
 If you have set up AI in an Obsi app, ObsiTime quietly tidies a spoken note and suggests a path or tags from it. Every change shows on Today with **Undo**. Without AI, everything works the same.
