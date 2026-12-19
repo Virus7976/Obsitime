@@ -12,7 +12,7 @@ import java.time.format.DateTimeFormatter
 
 /** What a column holds. */
 enum class Col(val label: String) {
-    Skip("Skip"), Start("Start"), End("End"), Date("Date"), StartTime("Start time"), EndTime("End time"),
+    Skip("Skip"), Start("Start"), End("End"), Date("Date"), StartTime("Start time"), EndTime("End time"), EndDate("End date"),
     Duration("Duration"), Activity("Activity"), Category("Category"), Tags("Tags"), Note("Note"), Rating("Rating"),
 }
 
@@ -30,11 +30,27 @@ data class ImportSummary(val count: Int, val first: String, val last: String, va
  * Pure: the writing is in [Importer]. Ids come from a hash of start and path, so a second import adds nothing.
  */
 object CsvImport {
+    /**
+     * The export headers of other time trackers. A header mapped to [Col.Skip] is known but not needed; it
+     * still counts toward telling the apps apart. Toggl and Clockify are their "Detailed" CSV reports.
+     */
     val PRESETS = listOf(
-        Preset("stt", "Simple Time Tracker", mapOf("activity name" to Col.Activity, "time started" to Col.Start, "time ended" to Col.End, "comment" to Col.Note, "categories" to Col.Category, "record tags" to Col.Tags)),
-        Preset("toggl", "Toggl", mapOf("project" to Col.Category, "description" to Col.Activity, "start date" to Col.Date, "start time" to Col.StartTime, "end time" to Col.EndTime, "duration" to Col.Duration, "tags" to Col.Tags)),
-        Preset("clockify", "Clockify", mapOf("project" to Col.Category, "description" to Col.Activity, "start date" to Col.Date, "start time" to Col.StartTime, "end time" to Col.EndTime, "duration (h)" to Col.Duration, "tags" to Col.Tags)),
-        Preset("atimelogger", "aTimeLogger", mapOf("activity type" to Col.Activity, "from" to Col.Start, "to" to Col.End, "comment" to Col.Note, "duration" to Col.Duration)),
+        Preset("stt", "Simple Time Tracker", mapOf(
+            "activity name" to Col.Activity, "time started" to Col.Start, "time ended" to Col.End, "comment" to Col.Note,
+            "categories" to Col.Category, "record tags" to Col.Tags, "duration" to Col.Skip, "duration minutes" to Col.Skip,
+        )),
+        Preset("toggl", "Toggl Track", mapOf(
+            "user" to Col.Skip, "email" to Col.Skip, "client" to Col.Skip, "project" to Col.Category, "task" to Col.Skip,
+            "description" to Col.Activity, "billable" to Col.Skip, "start date" to Col.Date, "start time" to Col.StartTime,
+            "end date" to Col.EndDate, "end time" to Col.EndTime, "duration" to Col.Duration, "tags" to Col.Tags,
+        )),
+        Preset("clockify", "Clockify", mapOf(
+            "project" to Col.Category, "client" to Col.Skip, "description" to Col.Activity, "task" to Col.Skip, "user" to Col.Skip,
+            "group" to Col.Skip, "email" to Col.Skip, "tags" to Col.Tags, "billable" to Col.Skip, "start date" to Col.Date,
+            "start time" to Col.StartTime, "end date" to Col.EndDate, "end time" to Col.EndTime, "duration (h)" to Col.Duration,
+            "duration (decimal)" to Col.Skip,
+        )),
+        Preset("atimelogger", "aTimeLogger", mapOf("activity type" to Col.Activity, "duration" to Col.Duration, "from" to Col.Start, "to" to Col.End, "comment" to Col.Note)),
         Preset("sp", "Super Productivity", mapOf("project" to Col.Category, "title" to Col.Activity, "date" to Col.Date, "start" to Col.StartTime, "end" to Col.EndTime, "time spent" to Col.Duration, "notes" to Col.Note, "tags" to Col.Tags)),
     )
 
@@ -75,8 +91,11 @@ object CsvImport {
      */
     fun detect(header: List<String>): Preset? {
         val h = header.map { it.trim().lowercase() }.toSet()
-        return PRESETS.filter { p -> p.columns.keys.count { it in h } >= maxOf(3, (p.columns.size * 3 + 4) / 5) }
-            .maxByOrNull { p -> p.columns.keys.count { it in h } }
+        // The columns a preset reads decide whether it fits; its known extra columns break a tie between two apps.
+        return PRESETS.filter { p ->
+            val used = p.columns.filterValues { it != Col.Skip }.keys
+            used.count { it in h } >= maxOf(3, (used.size * 3 + 4) / 5)
+        }.maxByOrNull { p -> p.columns.keys.count { it in h } }
     }
 
     /** A guess for each column from its header. */
@@ -89,6 +108,7 @@ object CsvImport {
                 h in setOf("end", "ended", "to", "stop", "finish", "end datetime", "time ended") -> Col.End
                 h == "date" || h == "day" || h == "start date" -> Col.Date
                 h == "start time" -> Col.StartTime
+                h == "end date" -> Col.EndDate
                 h == "end time" -> Col.EndTime
                 "duration" in h || h == "minutes" || h == "time spent" -> Col.Duration
                 h in setOf("activity", "task", "name", "title", "description", "activity name", "activity type") -> Col.Activity
@@ -181,10 +201,13 @@ object CsvImport {
             }
             var end = dateTime(cell(r, Col.End)) ?: start?.let { s ->
                 val t = time(cell(r, Col.EndTime)) ?: return@let null
-                LocalDateTime.of(s.toLocalDate(), t).let { if (it.isBefore(s)) it.plusDays(1) else it }
+                val d = date(cell(r, Col.EndDate))
+                if (d != null) LocalDateTime.of(d, t)
+                else LocalDateTime.of(s.toLocalDate(), t).let { if (it.isBefore(s)) it.plusDays(1) else it }
             }
             if (end == null && start != null) minutes(cell(r, Col.Duration), hoursDuration)?.let { end = start.plusMinutes(it.toLong()) }
-            val path = pathOf(cell(r, Col.Category), cell(r, Col.Activity), aliases)
+            // Simple Time Tracker lists every category of an activity ("Work, Study"): the first one is its place.
+            val path = pathOf(cell(r, Col.Category).split(',').first(), cell(r, Col.Activity), aliases)
             val e = end
             if (start == null || e == null || path.isEmpty() || !e.isAfter(start)) { skipped++; continue }
             val date = TimeDates.ymd(start)
@@ -197,6 +220,10 @@ object CsvImport {
         }
         return Result(out.distinctBy { it.date + "|" + it.entry.id }, skipped)
     }
+
+    /** An ObsiTime JSON file (export or backup) as import rows, ids kept, so importing it twice adds nothing. */
+    fun fromObsiTime(file: BackupFile): Result =
+        Result(file.entries.filter { it.end != null }.map { e -> Imported(e.date, e.copy(device = "", date = "", line = -1)) }, file.entries.count { it.end == null })
 
     fun summary(r: Result): ImportSummary {
         val dates = r.entries.map { it.date }.sorted()

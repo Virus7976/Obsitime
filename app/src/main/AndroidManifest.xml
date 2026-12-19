@@ -167,6 +167,55 @@
                 android:value="true" />
         </service>
 
+        <!-- Automation (Settings › Your data): other apps start and stop timers. Off by default; the receiver
+             and the links do nothing until it is turned on. Send to the package app.obsitime. -->
+        <receiver
+            android:name=".system.AutomationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.obsitime.action.START" />
+                <action android:name="app.obsitime.action.STOP" />
+                <action android:name="app.obsitime.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- obsitime://start?path=…, obsitime://stop, obsitime://toggle?path=… (NFC tags, browsers, launchers). -->
+        <activity
+            android:name=".system.AutomationLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ObsiTime.None">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="obsitime" />
+            </intent-filter>
+        </activity>
+
+        <!-- The weekly backup into a folder you pick; set again after a restart or an update. -->
+        <receiver
+            android:name=".system.AutoBackupReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Exports handed to another app (Share): only files in the cache's exports folder. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/obsitime_files" />
+        </provider>
+
         <!-- Core's reading widgets belong to the reading apps, not ObsiTime. -->
         <receiver
             android:name="app.obsi.core.widget.HighlightWidget"
