@@ -512,7 +512,8 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /**
      * Writes imported entries where the storage mode says (design §11): in daily-note mode into an `import`
-     * region of each day's note that exists, and into `Obsi/ObsiTime/Imported <year>.md` for days with no note.
+     * region of each day's note that exists, and into the Waiting file (one file, read by the app and the plugin) for
+     * days with no note, so an import never makes a pile of new notes.
      * Returns how many were written. Every line is listed on the phone, so Undo import removes exactly those.
      */
     suspend fun import(list: List<Imported>): Int = work {
@@ -522,7 +523,7 @@ class Tracker(private val app: ObsiTimeApp) {
         for (x in list) {
             val (path, dayHeadings) = if (store.shared.storage == StorageMode.DailyNote) {
                 val dp = store.dailyPathFor(x.date)
-                if (io.readOrNull(dp) != null) dp to false else "${store.shared.folder.trimEnd('/')}/Imported ${x.date.take(4)}.md" to true
+                if (io.readOrNull(dp) != null) dp to false else TimeStore.WAITING_PATH to true
             } else store.sourceFor(x.date).let { it.path to it.dayHeadings }
             byFile.getOrPut(path) { dayHeadings to ArrayList() }.second += x
         }
