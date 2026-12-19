@@ -24,6 +24,7 @@ import app.obsi.core.time.StorageMode
 import app.obsi.core.time.StoreEnv
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimeDoc
+import app.obsi.core.time.TimeIo
 import app.obsi.core.time.TimeNow
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.TimeSettings
@@ -70,8 +71,10 @@ data class AiChange(
 
 /** Everything the screens, widgets and notification show. */
 data class TrackState(
-    /** A vault folder is linked. */
+    /** A vault folder is linked. Without one, entries are kept on the phone ([PhoneLog]) and tracking works the same. */
     val vault: Boolean = false,
+    /** Entries kept on the phone that are not in the vault yet. */
+    val onPhone: Int = 0,
     /** The first read is done. */
     val loaded: Boolean = false,
     val running: DayEntry? = null,
@@ -98,6 +101,8 @@ data class TrackState(
  * The tracker: every change to the time log goes through here, one at a time, and every surface (screens,
  * notification, widgets, tile, shortcuts, the other Obsi apps) is told afterwards. Reads and writes go through
  * core's [TimeStore] over the vault folder, so the phone writes exactly what the desktop plugin writes.
+ * With no vault linked, the same store runs over a folder in the app's storage ([PhoneLog]), and those entries
+ * move into the vault the first time one is linked.
  *
  * A tap feels instant: the notification and widgets change first, the file write follows.
  */
@@ -107,7 +112,7 @@ class Tracker(private val app: ObsiTimeApp) {
     private val io = SafTimeIo(app) { treeUri() }
     @Volatile private var daily = DailyConfig("", "YYYY-MM-DD", "", "default")
     @Volatile private var templateFormats = "" to ""
-    val store = TimeStore(
+    private val vaultStore = TimeStore(
         StoreEnv(
             io = io,
             fmt = PlainFormatter,
@@ -117,6 +122,22 @@ class Tracker(private val app: ObsiTimeApp) {
             zone = ZoneId.systemDefault().id,
         ),
     )
+    /** The phone's own copy while no vault is linked. Runs with [PhoneLog.pinned] settings: all in one Waiting file. */
+    private val phoneIo = FileTimeIo(File(app.filesDir, PhoneLog.FOLDER))
+    private val phoneStore = TimeStore(
+        StoreEnv(
+            io = phoneIo,
+            fmt = PlainFormatter,
+            device = { app.phone.value.device },
+            daily = { DailyConfig("", "YYYY-MM-DD", "", "default") },
+            zone = ZoneId.systemDefault().id,
+        ),
+    )
+    /** The settings as chosen on the phone (before pinning), shown on screen while no vault is linked. */
+    @Volatile private var phoneShared: TimeSettings = TimeShared.DEFAULT
+    private val linked: Boolean get() = treeUri() != null
+    /** Where time is read and written now: the vault when one is linked, else the phone. */
+    val store: TimeStore get() = if (linked) vaultStore else phoneStore
     /** One write at a time, in tap order. */
     private val worker = Dispatchers.IO.limitedParallelism(1)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -129,10 +150,34 @@ class Tracker(private val app: ObsiTimeApp) {
         // The settings and paths read last time, so the first screen and widgets show at once.
         val cached = app.phone.value.cachedShared
         if (cached.isNotEmpty()) runCatching {
-            store.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
-            _state.update { it.copy(shared = store.shared, rows = store.rowMap(), known = store.knownPaths()) }
+            vaultStore.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
+            _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths()) }
         }
+        preparePhone()
     }
+
+    /** Reads the phone's settings (or takes the vault's last ones), then pins them so every entry goes to Waiting. */
+    private fun preparePhone() {
+        runCatching {
+            if (phoneIo.read(TimeShared.SHARED_PATH) != null) phoneStore.loadShared() else phoneStore.adopt(vaultStore.shared, vaultStore.rows)
+        }
+        phoneShared = phoneStore.shared
+        phoneStore.adopt(PhoneLog.pinned(phoneShared), phoneStore.rows)
+    }
+
+    /**
+     * Changes the settings file of where time goes now. On the phone the file is made from the settings as
+     * chosen (not the pinned ones), so they carry into the vault unchanged later.
+     */
+    private fun editSettings(fn: (TimeStore) -> Unit) {
+        if (linked) { fn(vaultStore); return }
+        if (phoneIo.read(TimeShared.SHARED_PATH) == null) phoneIo.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(phoneShared))
+        fn(phoneStore)
+        preparePhone()
+    }
+
+    /** Forgets the vault's cached folder listings (the phone needs none). */
+    private fun clearCache() { if (linked) io.clear() }
 
     fun treeUri(): Uri? {
         val s = app.settings.value
@@ -159,7 +204,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Reads Obsidian's daily-note and template settings, the shared settings, then today. */
     suspend fun load() = work {
-        if (treeUri() == null) { _state.update { it.copy(vault = false, loaded = true) }; return@work }
+        if (!linked) { preparePhone(); refreshNow(recents = true); return@work }
         io.clear()
         daily = DailyNote.dailyConfig(
             DailyFiles(io.readOrNull(DailyNote.DAILY_NOTES_JSON), io.readOrNull(DailyNote.PERIODIC_NOTES_JSON), io.readOrNull(DailyNote.COMMUNITY_PLUGINS_JSON)),
@@ -171,6 +216,9 @@ class Tracker(private val app: ObsiTimeApp) {
             }.getOrNull()
         } ?: ("" to "")
         store.loadShared()
+        // Time kept on the phone before the vault was linked goes in now. What fails stays and is tried next time.
+        runCatching { PhoneLog.flushInto(phoneStore, phoneIo, vaultStore, io) }
+            .onFailure { e -> _state.update { it.copy(error = plain(e)) } }
         io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         store.noteZone()
         runCatching { store.flushWaiting() }
@@ -189,18 +237,19 @@ class Tracker(private val app: ObsiTimeApp) {
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(
-                vault = true, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
-                today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = store.shared,
-                waiting = runCatching { store.waitingEntries().size }.getOrDefault(0), tags = tags, guesses = guesses,
+                vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
+                today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
+                waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, guesses = guesses,
             )
         }
         publish()
     }
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
-    fun refresh(recents: Boolean = false) = launch { if (treeUri() != null) { io.clear(); refreshNow(recents) } }
+    fun refresh(recents: Boolean = false) = launch { clearCache(); refreshNow(recents) }
 
-    suspend fun refreshSync(recents: Boolean = false) = work { if (treeUri() != null) { io.clear(); refreshNow(recents) } }
+    suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); refreshNow(recents) }
 
     /** The days from..to, for Log and Review. */
     suspend fun days(from: String, to: String): List<Day> = work { store.days(from, to) }
@@ -425,23 +474,25 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     fun dayOff(date: String = store.nowPoint().date, off: Boolean = true) = launch {
-        store.setDayOff(date, off)
+        editSettings { it.setDayOff(date, off) }
         if (off) { TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE) }
         afterShared()
     }
 
     /** Changes one shared setting (in Obsi/ObsiTime/ObsiTime.md). */
     fun setShared(field: String, change: (TimeSettings) -> TimeSettings) = launch {
-        store.setSetting(field, change)
+        // On the phone the change is made to the settings as chosen, not to the pinned ones the store runs with.
+        val chosen = phoneShared
+        editSettings { st -> if (linked) st.setSetting(field, change) else st.setSetting(field) { change(chosen) } }
         afterShared()
     }
 
-    fun saveRow(row: PathRow) = launch { store.saveRow(row); afterShared() }
+    fun saveRow(row: PathRow) = launch { editSettings { it.saveRow(row) }; afterShared() }
 
-    fun rename(from: String, to: String) = launch { store.rename(from, to); afterShared(recents = true) }
+    fun rename(from: String, to: String) = launch { editSettings { it.rename(from, to) }; afterShared(recents = true) }
 
     private suspend fun afterShared(recents: Boolean = false) {
-        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        if (linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         refreshNow(recents)
     }
 
@@ -467,7 +518,7 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun nudge() = work {
         val p = app.phone.value
         if (p.gapSince == 0L) return@work
-        io.clear()
+        clearCache()
         refreshNow()
         val s = _state.value
         val nowPoint = store.nowPoint()
@@ -487,8 +538,7 @@ class Tracker(private val app: ObsiTimeApp) {
     /** The evening check: once a day, above 15 minutes untracked. */
     suspend fun evening() = work {
         Alarms.armDaily(app)
-        if (treeUri() == null) return@work
-        io.clear()
+        clearCache()
         refreshNow()
         val s = _state.value
         val day = s.today ?: return@work
@@ -503,7 +553,8 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Midnight: a new day for the widgets and tile. */
     suspend fun midnight() = work {
         Alarms.armDaily(app)
-        if (treeUri() != null) { io.clear(); refreshNow(recents = true) }
+        clearCache()
+        refreshNow(recents = true)
     }
 
     // ------------------------------------------------------------ Import
@@ -517,6 +568,7 @@ class Tracker(private val app: ObsiTimeApp) {
      * Returns how many were written. Every line is listed on the phone, so Undo import removes exactly those.
      */
     suspend fun import(list: List<Imported>): Int = work {
+        require(linked) { "Link your vault first, then import." }
         val log = StringBuilder()
         var n = 0
         val byFile = LinkedHashMap<String, Pair<Boolean, MutableList<Imported>>>()
@@ -573,4 +625,4 @@ class Tracker(private val app: ObsiTimeApp) {
 }
 
 /** A read that says "not there" instead of failing, for config files that may be missing or unreadable. */
-fun SafTimeIo.readOrNull(path: String): String? = runCatching { read(path) }.getOrNull()
+fun TimeIo.readOrNull(path: String): String? = runCatching { read(path) }.getOrNull()

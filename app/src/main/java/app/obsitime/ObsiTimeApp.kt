@@ -16,6 +16,7 @@ import app.obsi.core.share.SharedStyle
 import app.obsi.core.time.TimeShare
 import app.obsi.core.time.notify.TimeChannels
 import app.obsi.core.time.notify.TimeTargets
+import app.obsi.core.ui.Onboarding
 import app.obsi.core.update.SelfUpdate
 import app.obsitime.data.PhoneStore
 import app.obsitime.data.Tracker
@@ -26,6 +27,9 @@ import app.obsitime.ui.PickActivity
 import app.obsitime.ui.SpeakActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** ObsiTime: track your day in one tap, say how it went, read it back. Built on obsi-core. */
@@ -72,6 +76,12 @@ class ObsiTimeApp : Application(), ObsiHost {
         TimeChannels.ensure(this)
         Alarms.armDaily(this)
         tracker.scope.launch { runCatching { tracker.load() } }
+        // A vault linked (or changed, or unlinked) anywhere, in the first run or in Settings: read it again. The
+        // time kept on the phone until now moves into it then.
+        tracker.scope.launch {
+            settings.state.map { s -> s.vaultFolders[Onboarding.linkedVault(s)] }.distinctUntilChanged().drop(1)
+                .collect { runCatching { tracker.load() } }
+        }
     }
 
     override fun sampleVariables(s: AppSettings): Map<String, String> = emptyMap()

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -62,7 +61,6 @@ import app.obsi.core.time.DayEntry
 import app.obsi.core.time.Gap
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
-import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.GroupLabel
 import app.obsi.core.ui.PathDot
 import app.obsi.core.ui.PathPicker
@@ -120,10 +118,8 @@ fun TodayScreen(
         if (showGaps && day != null) { list.animateScrollToItem(3.coerceAtMost(list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)); onGapsShown() }
     }
 
-    if (!s.vault && s.loaded) {
-        EmptyState(Icons.Rounded.FolderOpen, "Link your vault", "ObsiTime writes your time into your Obsidian vault. Pick the vault folder in Settings.", action = "Open Settings", onAction = openSettings)
-        return
-    }
+    val phone by app.phone.state.collectAsState()
+    val link = rememberVaultLink()
 
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = 120.dp)) {
         item("running") {
@@ -136,7 +132,17 @@ fun TodayScreen(
             )
         }
         item("recents") {
-            Recents(s.recents, s.rows, s.running?.shown, onStart = { app.tracker.start(it) }, onMore = { pick = PickFor.Start })
+            // Nothing tracked yet: your favourites, else a few common ones, so the very first start is one tap too.
+            val chips = s.recents.ifEmpty { phone.favourites.ifEmpty { STARTERS.take(6) } }
+            Recents(chips, s.rows, s.running?.shown, onStart = { app.tracker.start(it) }, onMore = { pick = PickFor.Start })
+        }
+        // No vault: tracking works the same, kept on the phone. One calm line, never a blocking screen.
+        if (s.loaded && (!s.vault || s.onPhone > 0)) item("phone") {
+            NotInVault(
+                text = if (!s.vault) "Not saved to Obsidian yet" else "${s.onPhone} not in Obsidian yet",
+                action = if (!s.vault) "Link vault" else "Try again",
+                onAction = { if (!s.vault) link.launch(link.other != null) else scope.launch { runCatching { app.tracker.load() } } },
+            )
         }
         if (day != null && day.entries.isNotEmpty()) item("bar") { DayBar(day, s.rows) }
         if (s.changes.isNotEmpty()) {
@@ -259,6 +265,19 @@ private fun RunningCard(run: DayEntry?, startMs: Long, onStop: () -> Unit, onSwi
                 }
             }
         }
+    }
+}
+
+/** "Not saved to Obsidian yet · Link vault": small and quiet, the action one tap. */
+@Composable
+private fun NotInVault(text: String, action: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = Space.l), verticalAlignment = Alignment.CenterVertically) {
+        Text("$text · ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            action,
+            Modifier.clip(CircleShape).clickable(onClick = onAction).padding(horizontal = 4.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
