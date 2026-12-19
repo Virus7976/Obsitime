@@ -111,7 +111,7 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
             }
 
             Section("This phone", footer = "Entries from this phone are kept under this name, so two devices never write the same lines.") {
-                TextRow("Device name", phone.device, "phone") { v -> app.phone.update { it.copy(device = SettingChoices.deviceName(v)) }; app.tracker.refresh() }
+                TextRow("Device name", phone.device, "phone") { v -> app.tracker.renameDevice(v) }
             }
 
             if (copies.isNotEmpty()) Section("Sync copies", footer = "Your sync app made these copies when two devices wrote at once. Merge keeps every entry from both.") {

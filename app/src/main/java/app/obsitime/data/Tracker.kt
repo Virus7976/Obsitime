@@ -491,6 +491,24 @@ class Tracker(private val app: ObsiTimeApp) {
 
     fun rename(from: String, to: String) = launch { editSettings { it.rename(from, to) }; afterShared(recents = true) }
 
+    /**
+     * This phone takes a new device name. Its place in the settings file's devices (and the totals writer, when it
+     * was this phone) moves to the new name first, so the old name never stays "seen" as the writer. The name
+     * changes even when the settings file cannot be written; the error shows.
+     */
+    fun renameDevice(to: String) = launch {
+        val from = app.phone.value.device
+        val next = SettingChoices.deviceName(to)
+        if (next == from) return@launch
+        try {
+            store.renameDevice(from, next)
+            if (!linked) preparePhone()
+        } finally {
+            app.phone.update { it.copy(device = next) }
+        }
+        afterShared(recents = true)
+    }
+
     private suspend fun afterShared(recents: Boolean = false) {
         if (linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         refreshNow(recents)
