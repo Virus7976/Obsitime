@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsi.core.time.TimeDates
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,7 +115,7 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
             Section("Preview") {
                 Column(Modifier.horizontalScroll(rememberScrollState()).padding(Space.l)) {
                     result?.entries?.take(5)?.forEach { im ->
-                        Text("${im.date}  ${app.obsi.core.time.TimeDates.hhmm(im.entry.start)}–${app.obsi.core.time.TimeDates.hhmm(im.entry.end ?: im.entry.start)}  ${im.entry.path}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text("${im.date}  ${TimeDates.hhmm(im.entry.start)}–${TimeDates.hhmm(im.entry.end ?: im.entry.start)}  ${im.entry.path}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     }
                     if (result?.entries.isNullOrEmpty()) Text("Nothing to import with these columns yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
