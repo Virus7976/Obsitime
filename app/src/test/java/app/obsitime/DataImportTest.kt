@@ -128,6 +128,39 @@ class DataImportTest {
         assertEquals(listOf("tdef456"), TimeDoc.parseDoc(l, "2026-12-19").entries.map { it.id })
     }
 
+    @Test fun putManyWritesDaysInOrderAndKeepsWhatIsThere() {
+        val text = "---\ntags: [hours-log]\n---\n%% hours phone %%\n## 2026-12-19\n- 08:00 – 09:00 **Mine** ^tmine01\n%% /hours phone %%\n\n%% hours import %%\n## 2026-12-18\n- 10:00 – 11:00 **Old** ^told001\n%% /hours import %%\n"
+        val l = Lines(text)
+        val add = (0 until 30).map { i ->
+            val date = if (i % 2 == 0) "2026-12-17" else "2026-12-19"
+            app.obsitime.data.Imported(date, Entry(TimeLine.derivedId(600 + i, "New"), 600 + i, 601 + i, "New", null, ""))
+        }
+        val place = app.obsi.core.time.Place("", true, false)
+        assertTrue(DataTools.putMany(l, "import", add, place))
+        val p = TimeDoc.parseDoc(l)
+        assertEquals(31, p.entries.count { it.device == "import" })
+        // The phone's region is not touched.
+        assertEquals(listOf("tmine01"), p.entries.filter { it.device == "phone" }.map { it.id })
+        val dates = Regex("""## (\d{4}-\d{2}-\d{2})""").findAll(l.toString().substringAfter("%% hours import %%")).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("2026-12-17", "2026-12-18", "2026-12-19"), dates)
+        val starts = p.entries.filter { it.device == "import" && it.date == "2026-12-17" }.map { it.start }
+        assertEquals(starts.sorted(), starts)
+        // Undo of all of them leaves the old line and its day, and no empty headings.
+        assertEquals(30, DataTools.removeMany(l, add.map { Triple("import", it.date, it.entry.id) }.toSet()))
+        val after = l.toString().substringAfter("%% hours import %%")
+        assertFalse(after.contains("2026-12-17"))
+        assertFalse(after.contains("2026-12-19"))
+        assertTrue(after.contains("^told001"))
+    }
+
+    @Test fun putManyLeavesARegionWithAnUnreadableLine() {
+        val text = "%% hours import %%\n## 2026-12-18\n- something odd\n%% /hours import %%\n"
+        val l = Lines(text)
+        val add = listOf(app.obsitime.data.Imported("2026-12-19", Entry("tabc123", 600, 660, "New", null, "")))
+        assertFalse(DataTools.putMany(l, "import", add, app.obsi.core.time.Place("", true, false)))
+        assertEquals(text, l.toString())
+    }
+
     // ------------------------------------------------------------ Automation
 
     @Test fun automationOffDoesNothing() {

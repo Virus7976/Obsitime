@@ -116,10 +116,17 @@ It is off until you pick a folder.
 
 ### Import
 
+A **WorkingHours** backup (`.wh`) is read with its projects and tags: each project is a path, a tag used
+with one project in 80% or more of its uses becomes a level under it (`School/Math`), tags that say how it
+went (Productive, Waste Time) become the rating, and the rest stay #tags. Every choice can be changed
+before anything is written; a renamed project keeps its old name as an alias, and colours come along.
+
 CSV from Toggl Track and Clockify (their Detailed reports), Simple Time Tracker, aTimeLogger and Super
 Productivity is read as it is. Any other CSV gets a column picker with a preview. An ObsiTime JSON file
-imports too. Imported lines go in an `import` region (`%% hours import %%`); in daily-note mode a day with no
-note goes to `Obsi/ObsiTime/Waiting.md`, so no notes are made. Ids come from a hash of start and path, so a
+imports too. Imported lines go in an `import` region (`%% hours import %%`). By default they all go in one
+file, so old time does not fill your daily notes: `Obsi/ObsiTime/Waiting.md` in daily-note mode (read with
+your notes, counted in Log and Review, never moved), or your month or year files. **Into my daily notes**
+puts each day in its note instead, when the note exists. Ids come from a hash of start and path, so a
 second import adds nothing. **Undo last import** takes out exactly those lines.
 
 ### Automation

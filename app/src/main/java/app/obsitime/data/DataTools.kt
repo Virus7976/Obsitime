@@ -4,10 +4,12 @@ import app.obsi.core.time.BuildInput
 import app.obsi.core.time.DayBuild
 import app.obsi.core.time.Entry
 import app.obsi.core.time.Lines
+import app.obsi.core.time.PathRow
 import app.obsi.core.time.SafTimeIo
 import app.obsi.core.time.StorageMode
 import app.obsi.core.time.TimeDoc
 import app.obsi.core.time.TimeIo
+import app.obsi.core.time.TimeLine
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.TimeShared
 import app.obsi.core.time.TimeStore
@@ -109,10 +111,26 @@ class DataTools(private val app: ObsiTimeApp) {
         StorageMode.DailyNote -> "---\ntags: [hours-log]\n---\n"
     }
 
+    /**
+     * Where imported time goes. [OneFile] keeps old time out of the daily notes: in daily-note mode it all goes
+     * in the one file core reads beside them ([archivePath]); month and year files are already apart.
+     * [DailyNotes] puts each day's lines in that day's note when it exists.
+     */
+    enum class Into { OneFile, DailyNotes }
+
+    /**
+     * The one file an import goes in, in daily-note mode. Core reads entries from a date's daily note and from
+     * the Waiting file only, so this is the Waiting file: its `import` region, day headings inside, is counted
+     * by Today, Log and Review like any day, and is never moved into a note. A named archive file
+     * ("Imported from Working Hours.md") needs core to read one more file per date.
+     */
+    fun archivePath(): String? = if (store.shared.storage == StorageMode.DailyNote) TimeStore.WAITING_PATH else null
+
     /** The file an entry of [date] goes in, and whether it has day headings. Never makes a daily note. */
-    private fun target(io: TimeIo, date: String): Pair<String, Boolean> {
+    private fun target(io: TimeIo, date: String, into: Into = Into.DailyNotes): Pair<String, Boolean> {
         val s = store
         if (s.shared.storage != StorageMode.DailyNote) return s.sourceFor(date).let { it.path to it.dayHeadings }
+        if (into == Into.OneFile) return TimeStore.WAITING_PATH to true
         val dp = s.dailyPathFor(date)
         return if (io.readOrNull(dp) != null) dp to false else TimeStore.WAITING_PATH to true
     }
@@ -122,29 +140,35 @@ class DataTools(private val app: ObsiTimeApp) {
      * region (imports go in "import"). An entry already in its region with the same date and id is left alone.
      * Returns how many lines were added.
      */
-    private suspend fun write(list: List<Imported>, kind: Kind, device: String?): Int {
+    private suspend fun write(list: List<Imported>, kind: Kind, device: String?, into: Into = Into.DailyNotes): Int {
         val io = io()
         val log = StringBuilder()
         var n = 0
         val byFile = LinkedHashMap<String, Pair<Boolean, MutableList<Imported>>>()
         for (x in list) {
-            val (path, dayHeadings) = target(io, x.date)
+            val (path, dayHeadings) = target(io, x.date, into)
             byFile.getOrPut(path) { dayHeadings to ArrayList() }.second += x
         }
         try {
             for ((path, v) in byFile) {
                 val (dayHeadings, items) = v
                 if (io.readOrNull(path) == null) io.create(path, header(store.shared.storage, items.first().date))
+                val place = store.place(dayHeadings)
                 io.process(path) { t ->
                     val l = Lines(t)
-                    for (x in items) {
-                        val dev = TimeDoc.cleanDevice(device ?: x.entry.device.ifEmpty { store.device })
-                        val have = TimeDoc.parseDoc(l, if (dayHeadings) "" else x.date).entries.any { it.id == x.entry.id && it.date == x.date }
-                        if (have) continue
-                        val e = x.entry.copy(path = TimePaths.cleanPath(x.entry.path), device = "", date = "", line = -1, hasId = true)
-                        TimeDoc.putEntry(l, dev, x.date, e, store.place(dayHeadings))
-                        n++
-                        log.append(where).append('\t').append(path).append('\t').append(dev).append('\t').append(x.date).append('\t').append(e.id).append('\n')
+                    // What the file has already, read once: an entry with the same date and id is not added again.
+                    val have = TimeDoc.parseDoc(l, if (dayHeadings) "" else items.first().date).entries.map { "${it.date}|${it.id}" }.toHashSet()
+                    val fresh = items.filter { have.add("${it.date}|${it.entry.id}") }.map { x ->
+                        TimeDoc.cleanDevice(device ?: x.entry.device.ifEmpty { store.device }) to
+                            x.copy(entry = x.entry.copy(path = TimePaths.cleanPath(x.entry.path), device = "", date = "", line = -1, hasId = true))
+                    }
+                    for ((dev, group) in fresh.groupBy({ it.first }, { it.second })) {
+                        // Hundreds of lines into one file (a year of imports) are put in at once; a few, one by one.
+                        if (!dayHeadings || group.size < 20 || !putMany(l, dev, group, place)) {
+                            for (x in group) TimeDoc.putEntry(l, dev, x.date, x.entry, place)
+                        }
+                        for (x in group) log.append(where).append('\t').append(path).append('\t').append(dev).append('\t').append(x.date).append('\t').append(x.entry.id).append('\n')
+                        n += group.size
                     }
                     l.toString()
                 }
@@ -157,8 +181,11 @@ class DataTools(private val app: ObsiTimeApp) {
     }
 
     /** Imports rows into the `import` region. Returns how many were added. */
-    suspend fun import(list: List<Imported>): Int = serial {
-        val n = write(list, Kind.Import, Tracker.IMPORT)
+    suspend fun import(list: List<Imported>, into: Into = Into.OneFile, rows: List<PathRow> = emptyList()): Int = serial {
+        // Colours and old names first, so the entries show under their colours as soon as they land.
+        if (rows.isNotEmpty()) mergeRows(io(), rows)
+        val n = write(list, Kind.Import, Tracker.IMPORT, into)
+        if (rows.isNotEmpty()) app.tracker.load()
         runCatching { store.updateTotals(list.map { it.date }.distinct()) }
         app.tracker.refreshSync(recents = true)
         n
@@ -187,11 +214,17 @@ class DataTools(private val app: ObsiTimeApp) {
             val base = file.settings ?: chosenSettings()
             io.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(base))
         }
-        if (file.rows.isEmpty()) return
+        mergeRows(io, file.rows)
+    }
+
+    /** Merges path rows into the settings file (made when missing): what is set stays, the rest is filled in. */
+    private fun mergeRows(io: TimeIo, rows: List<PathRow>) {
+        if (rows.isEmpty()) return
+        if (io.readOrNull(TimeShared.SHARED_PATH) == null) io.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(chosenSettings()))
         io.process(TimeShared.SHARED_PATH) { t ->
             val l = Lines(t)
             val have = TimeShared.readRows(l).associateBy { TimePaths.keyOf(it.path) }
-            for (r in file.rows) Backup.mergeRow(have[TimePaths.keyOf(r.path)], r)?.let { TimeShared.setRow(l, it) }
+            for (r in rows) Backup.mergeRow(have[TimePaths.keyOf(r.path)], r)?.let { TimeShared.setRow(l, it) }
             l.toString()
         }
     }
@@ -215,7 +248,7 @@ class DataTools(private val app: ObsiTimeApp) {
                 if (io.readOrNull(path) == null) continue
                 io.process(path) { t ->
                     val l = Lines(t)
-                    for (r in list) if (removeOne(l, r[2], r[3], r[4])) gone++
+                    gone += removeMany(l, list.map { Triple(it[2], it[3], it[4]) }.toSet())
                     // An import region left empty goes too.
                     val p = TimeDoc.parseDoc(l, "x")
                     for (dev in list.map { it[2] }.distinct()) {
@@ -241,16 +274,46 @@ class DataTools(private val app: ObsiTimeApp) {
          * Removes the line of [id] in [device]'s region on [date]. Ids made from start and path repeat on other
          * days, so the date must match too. A day heading left with nothing under it goes as well.
          */
-        fun removeOne(l: Lines, device: String, date: String, id: String): Boolean {
-            // A daily note has no day headings: its entries take the note's date, which is [date].
-            val p = TimeDoc.parseDoc(l, date)
-            val e = p.entries.firstOrNull { it.id == id && it.device == device && it.date == date } ?: return false
-            l.remove(e.line)
-            val h = e.line - 1
-            if (h >= 0 && DAY_HEADING.matches(l[h])) {
-                val next = l.lines.getOrNull(h + 1)
-                if (next == null || next.isBlank() || DAY_HEADING.matches(next) || MARKER.containsMatchIn(next.trimStart('%', ' '))) l.remove(h)
+        fun removeOne(l: Lines, device: String, date: String, id: String): Boolean = removeMany(l, setOf(Triple(device, date, id))) > 0
+
+        /**
+         * Removes every line in [targets] (device, date, id), reading the file once. Day headings inside our
+         * regions left with nothing under them go too; nothing outside the regions is touched.
+         */
+        fun removeMany(l: Lines, targets: Set<Triple<String, String, String>>): Int {
+            if (targets.isEmpty()) return 0
+            // A daily note has no day headings: its entries take the note's date, the one in the targets.
+            val p = TimeDoc.parseDoc(l, targets.first().second)
+            val lines = p.entries.filter { Triple(it.device, it.date, it.id) in targets }.map { it.line }.distinct().sortedDescending()
+            for (i in lines) l.remove(i)
+            if (lines.isEmpty()) return 0
+            for (r in TimeDoc.findRegions(l).sortedByDescending { it.open }) {
+                for (i in r.end downTo r.open + 1) {
+                    if (i >= l.length || !DAY_HEADING.matches(l[i])) continue
+                    val next = l.lines.getOrNull(i + 1)
+                    if (next == null || next.isBlank() || DAY_HEADING.matches(next) || MARKER.containsMatchIn(next.trimStart('%', ' '))) l.remove(i)
+                }
             }
+            return lines.size
+        }
+
+        /**
+         * Puts many entries into [device]'s region of a file with day headings in one go: the region's lines are
+         * written again, each day under its heading in date order, each day's lines by start. Returns false (and
+         * changes nothing) when the region holds a line it cannot read, so that line is never lost.
+         */
+        fun putMany(l: Lines, device: String, items: List<Imported>, place: app.obsi.core.time.Place): Boolean {
+            if (TimeDoc.findRegions(l).none { it.device == device }) TimeDoc.ensureRegion(l, device, place)
+            val p = TimeDoc.parseDoc(l, "")
+            if (p.bad.any { it.device == device }) return false
+            val r = TimeDoc.findRegions(l).firstOrNull { it.device == device } ?: return false
+            data class Line(val date: String, val start: Int, val text: String)
+            val old = p.entries.filter { it.device == device }.map { Line(it.date, it.start, l[it.line]) }
+            val add = items.map { Line(it.date, it.entry.start, TimeLine.formatLine(it.entry)) }
+            val body = (old + add).groupBy { it.date }.toSortedMap().flatMap { (d, xs) -> listOf("## $d") + xs.sortedBy { it.start }.map { it.text } }
+            val count = r.end - r.open
+            if (count > 0) l.remove(r.open + 1, count)
+            l.insert(r.open + 1, body)
             return true
         }
     }
