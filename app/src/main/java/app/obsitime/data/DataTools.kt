@@ -117,9 +117,10 @@ class DataTools(private val app: ObsiTimeApp) {
     /**
      * Where imported time goes. [OneFile] keeps old time apart: all of it in one archive file ([archivePath]),
      * counted by Today, Log and Review like any day, and gone in one go when the file is deleted.
-     * [DailyNotes] puts each day's lines in that day's note when it exists.
+     * [DailyNotes] puts each day's lines in that day's note when it exists, and days with no note in the one file.
+     * [NotedDays] puts each day's lines in that day's note and leaves out days with no note (daily-note mode only).
      */
-    enum class Into { OneFile, DailyNotes }
+    enum class Into { OneFile, DailyNotes, NotedDays }
 
     /**
      * The one file an import from [source] goes in: "Obsi/ObsiTime/Imported from WorkingHours.md". Entries sit
@@ -129,13 +130,38 @@ class DataTools(private val app: ObsiTimeApp) {
     fun archivePath(source: String): String = store.archivePath(source)
 
     /** The file an entry of [date] goes in, and whether it has day headings. Never makes a daily note. */
-    private fun target(io: TimeIo, date: String, into: Into = Into.DailyNotes, source: String = ""): Pair<String, Boolean> {
+    private fun target(has: (String) -> Boolean, date: String, into: Into = Into.DailyNotes, source: String = ""): Pair<String, Boolean> {
         val s = store
         if (into == Into.OneFile) return s.archivePath(source) to true
         if (s.shared.storage != StorageMode.DailyNote) return s.sourceFor(date).let { it.path to it.dayHeadings }
         val dp = s.dailyPathFor(date)
         // An import's day with no daily note goes into its archive file (a restore still uses Waiting): never hundreds of new notes, never a full Waiting file.
-        return if (io.readOrNull(dp) != null) dp to false else if (source.isNotBlank()) s.archivePath(source) to true else TimeStore.WAITING_PATH to true
+        return if (has(date)) dp to false else if (source.isNotBlank()) s.archivePath(source) to true else TimeStore.WAITING_PATH to true
+    }
+
+    /**
+     * Whether a date has its daily note, asked many times: the daily notes folder is listed once (a year of
+     * imports costs one listing, not a read per entry). If the listing fails, each date's note is read once.
+     */
+    private fun noteLookup(io: TimeIo): (String) -> Boolean {
+        val s = store
+        val listed = runCatching { io.list(s.dailyConfig().folder).mapNotNull { s.dateOf(it) }.toHashSet() }.getOrNull()
+        val asked = HashMap<String, Boolean>()
+        return { d -> listed?.contains(d) ?: asked.getOrPut(d) { io.readOrNull(s.dailyPathFor(d)) != null } }
+    }
+
+    /** Daily-note mode with a vault: the only place "Only days with a daily note" means anything. */
+    private val noteMode get() = linked && store.shared.storage == StorageMode.DailyNote
+
+    /**
+     * For "Only days with a daily note", before importing: how many of [dates]' days have no daily note, and how
+     * many entries that leaves out. (0, 0) outside daily-note mode.
+     */
+    suspend fun withoutNote(dates: List<String>): Pair<Int, Int> = serial {
+        if (!noteMode) return@serial 0 to 0
+        val has = noteLookup(io())
+        val (_, days) = onlyNotedDays(dates, has) { it }
+        days to dates.count { !has(it) }
     }
 
     /**
@@ -143,13 +169,15 @@ class DataTools(private val app: ObsiTimeApp) {
      * region (imports go in "import"). An entry already in its region with the same date and id is left alone.
      * Returns how many lines were added.
      */
-    private suspend fun write(list: List<Imported>, kind: Kind, device: String?, into: Into = Into.DailyNotes, source: String = ""): Int {
+    private suspend fun write(list: List<Imported>, kind: Kind, device: String?, into: Into = Into.DailyNotes, source: String = "", lookup: ((String) -> Boolean)? = null): Int {
         val io = io()
         val log = StringBuilder()
         var n = 0
         val byFile = LinkedHashMap<String, Pair<Boolean, MutableList<Imported>>>()
+        val none: (String) -> Boolean = { false }
+        val has = if (into == Into.OneFile || store.shared.storage != StorageMode.DailyNote) none else lookup ?: noteLookup(io)
         for (x in list) {
-            val (path, dayHeadings) = target(io, x.date, into, source)
+            val (path, dayHeadings) = target(has, x.date, into, source)
             byFile.getOrPut(path) { dayHeadings to ArrayList() }.second += x
         }
         try {
@@ -185,19 +213,32 @@ class DataTools(private val app: ObsiTimeApp) {
         return n
     }
 
+    /** What an import did: [added] lines, and [noNoteDays] days left out because they have no daily note. */
+    data class ImportDone(val added: Int, val noNoteDays: Int = 0)
+
     /**
      * Imports rows into the `import` region: by default into the archive file for [source] (the app the rows
-     * came from, "WorkingHours"). Returns how many were added.
+     * came from, "WorkingHours"). With [Into.NotedDays], days with no daily note are left out and counted.
      */
-    suspend fun import(list: List<Imported>, into: Into = Into.OneFile, rows: List<PathRow> = emptyList(), source: String = "another app"): Int = serial {
+    suspend fun import(list: List<Imported>, into: Into = Into.OneFile, rows: List<PathRow> = emptyList(), source: String = "another app"): ImportDone = serial {
         // Colours and old names first, so the entries show under their colours as soon as they land.
         if (rows.isNotEmpty()) mergeRows(io(), rows)
-        val n = write(list, Kind.Import, Tracker.IMPORT, into, source)
+        var todo = list
+        var noNote = 0
+        var lookup: ((String) -> Boolean)? = null
+        if (into == Into.NotedDays && noteMode) {
+            val has = noteLookup(io())
+            val (keep, days) = onlyNotedDays(list, has) { it.date }
+            todo = keep
+            noNote = days
+            lookup = has
+        }
+        val n = if (todo.isEmpty()) 0 else write(todo, Kind.Import, Tracker.IMPORT, into, source, lookup)
         if (rows.isNotEmpty()) app.tracker.load()
         // Time kept in its archive file writes no totals into the daily notes: they stay as they were.
-        if (into == Into.DailyNotes) runCatching { store.updateTotals(list.map { it.date }.distinct()) }
+        if (into != Into.OneFile) runCatching { store.updateTotals(todo.map { it.date }.distinct()) }
         app.tracker.refreshSync(recents = true)
-        n
+        ImportDone(n, noNote)
     }
 
     /**
@@ -279,6 +320,16 @@ class DataTools(private val app: ObsiTimeApp) {
     }
 
     companion object {
+        /**
+         * "Only days with a daily note": the items whose date has a note ([hasNote] is asked once per date), and
+         * how many dates had none. Order is kept.
+         */
+        fun <T> onlyNotedDays(items: List<T>, hasNote: (String) -> Boolean, dateOf: (T) -> String): Pair<List<T>, Int> {
+            val asked = HashMap<String, Boolean>()
+            val keep = items.filter { asked.getOrPut(dateOf(it)) { hasNote(dateOf(it)) } }
+            return keep to asked.values.count { !it }
+        }
+
         private val DAY_HEADING = Regex("""^#{1,6}\s+\d{4}-\d{2}-\d{2}\s*$""")
 
         /** True when a file holds nothing but front matter and blank lines (an archive emptied by Undo). */

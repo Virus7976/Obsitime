@@ -752,6 +752,27 @@ class Tracker(private val app: ObsiTimeApp) {
         }
     }
 
+    /**
+     * "Every morning" (Settings › Storage): makes today's daily note from its template when it is missing, even
+     * with nothing tracked. Only with a vault linked, in daily-note mode, with making notes on. Entries waiting
+     * for today's note move in. True when a note was made. An existing note is never touched.
+     */
+    suspend fun morningNote(): Boolean {
+        if (!linked || !app.phone.value.morningNote) return false
+        // Woken by the alarm, the app may not have read Obsidian's daily note settings yet.
+        load()
+        return work {
+            val s = store.shared
+            if (s.storage != StorageMode.DailyNote || !s.createDaily) return@work false
+            val today = store.nowPoint().date
+            if (io.readOrNull(store.dailyPathFor(today)) != null) return@work false
+            store.ensureDaily(today) ?: return@work false
+            runCatching { store.flushWaiting() }
+            refreshNow()
+            true
+        }
+    }
+
     /** Midnight: a new day for the widgets and tile. */
     suspend fun midnight() = work {
         Alarms.armDaily(app)

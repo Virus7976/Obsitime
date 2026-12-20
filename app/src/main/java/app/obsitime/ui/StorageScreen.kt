@@ -31,6 +31,7 @@ import app.obsi.core.ui.Section
 import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.SettingChoices
+import app.obsitime.system.MorningNote
 import kotlinx.coroutines.launch
 
 /**
@@ -84,7 +85,27 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
                 TextRow("Date format", s.dailyFormat, daily.format.ifEmpty { "YYYY-MM-DD" }) { v -> set("dailyFormat") { it.copy(dailyFormat = v) } }
                 TextRow("Template", s.dailyTemplate, daily.template.ifEmpty { "none" }) { v -> set("dailyTemplate") { it.copy(dailyTemplate = v) } }
                 TextRow("Section heading", s.dailyHeading, "Time") { v -> set("dailyHeading") { it.copy(dailyHeading = v.ifEmpty { "Time" }) } }
-                SwitchRow("Make missing daily notes", "Off: entries wait until the note exists", s.createDaily) { on -> set("createDaily") { it.copy(createDaily = on) } }
+                if (st.vault) {
+                    val make = when { !s.createDaily -> "never"; phone.morningNote -> "morning"; else -> "track" }
+                    ChoiceRow(
+                        "Make the daily note", SettingChoices.MAKE_DAILY, make,
+                        subtitle = when (make) {
+                            "track" -> "From your template, the first time you track that day"
+                            "morning" -> "From your template each morning, even if you track nothing"
+                            else -> "Entries wait until you make the note"
+                        },
+                    ) { id ->
+                        if ((id != "never") != s.createDaily) set("createDaily") { it.copy(createDaily = id != "never") }
+                        app.phone.update { it.copy(morningNote = id == "morning") }
+                        MorningNote.arm(app)
+                        if (id == "morning") scope.launch {
+                            if (runCatching { app.tracker.morningNote() }.getOrDefault(false)) say.show("Made today's note")
+                        }
+                    }
+                    if (make == "morning") TextRow("Make it at", phone.morningNoteAt, "06:00") { v ->
+                        SettingChoices.clockOrNull(v)?.let { t -> app.phone.update { it.copy(morningNoteAt = t) }; MorningNote.arm(app) }
+                    }
+                }
                 SwitchRow("List entries in the note", "Off: only totals in the front matter", s.listEntries) { on -> set("listEntries") { it.copy(listEntries = on) } }
                 ListRow("Add the Time section to my template", onClick = {
                     scope.launch {

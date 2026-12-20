@@ -43,6 +43,13 @@ Pick one in Settings › Storage. You can move between them later and every entr
 | A file a month | `Obsi/ObsiTime/2026-12.md` |
 | A file a year | `Obsi/ObsiTime/2026.md` |
 
+**Make the daily note** (daily notes, with a vault): **When I track** (default) makes a missing note from your
+template the first time you track that day; **Every morning** also makes today's note at a time you set, even
+if you track nothing (one inexact alarm, no background service); **Never** keeps entries in
+`Obsi/ObsiTime/Waiting.md` until you make the note. Notes are made at the path and from the template your Daily
+notes or Periodic Notes settings give, with `{{date}}`, `{{date:FORMAT}}`, `{{title}}` and `{{time}}` filled,
+and plain Templater tags (`tp.file.title`, `tp.date.now`) too. An existing note is never changed.
+
 Settings both devices share live in `Obsi/ObsiTime/ObsiTime.md`, so the phone and the Obsidian plugin always agree.
 
 ## Your data
@@ -129,7 +136,8 @@ file per app, `Obsi/ObsiTime/Imported from <Source>.md` (`Imported from WorkingH
 such file for every date: Today, Log and Review count it like any day, and an entry in a daily note wins over
 the same entry there. Tracking never writes to it; editing an imported entry changes its line in that file.
 Delete the file and all of that import is gone. **Into my daily notes** puts each day in its note instead,
-when the note exists. Ids come from a hash of start and path, so a second import adds nothing. **Undo last
+when the note exists (days with no note go in the one file). **Only days with a daily note** leaves those days
+out, and says how many. No import makes new notes. Ids come from a hash of start and path, so a second import adds nothing. **Undo last
 import** takes out exactly those lines, and deletes the file when that import was all it held.
 
 ### Automation

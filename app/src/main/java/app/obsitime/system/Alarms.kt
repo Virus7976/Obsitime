@@ -47,5 +47,6 @@ object Alarms {
         // A minute past midnight, so "today" has turned over everywhere. It need not wake the phone.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(1)
         set(context, TimeActions.ALARM_MIDNIGHT, midnight.atZone(zone).toInstant().toEpochMilli(), wake = false)
+        MorningNote.arm(context)
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import app.obsi.core.time.StorageMode
 import app.obsi.core.time.TimeDates
 import app.obsi.core.ui.Caption
 import app.obsi.core.ui.EmptyState
@@ -83,6 +86,10 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
     var wh by remember { mutableStateOf<WorkingHours.Db?>(null) }
     var plan by remember { mutableStateOf<WorkingHours.Plan?>(null) }
     var into by remember { mutableStateOf(DataTools.Into.OneFile) }
+    val st by app.tracker.state.collectAsState()
+    // "Only days with a daily note" means something only with a vault, in daily-note mode.
+    val noteMode = st.vault && st.shared.storage == StorageMode.DailyNote
+    LaunchedEffect(noteMode) { if (!noteMode && into == DataTools.Into.NotedDays) into = DataTools.Into.DailyNotes }
     var renaming by remember { mutableStateOf<WorkingHours.Project?>(null) }
 
     fun reset() { rows = emptyList(); cols = emptyList(); json = null; mapping = false; hours = false; wh = null; plan = null }
@@ -128,6 +135,13 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
         }
     }
     val sum = result?.let { CsvImport.summary(it) }
+    // With "Only days with a daily note": (days with no note, entries that leaves out), counted before importing.
+    var noNote by remember { mutableStateOf(0 to 0) }
+    LaunchedEffect(result, into, noteMode) {
+        val r = result
+        noNote = if (r == null || into != DataTools.Into.NotedDays) 0 to 0
+        else runCatching { tools.withoutNote(r.entries.map { it.date }) }.getOrDefault(0 to 0)
+    }
     // The app the rows came from: names the archive file ("Imported from WorkingHours.md").
     val source = when {
         wh != null -> "WorkingHours"
@@ -163,12 +177,21 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                 Column(Modifier.padding(Space.s)) {
                     val file = tools.archivePath(source)
                     ChoiceCards(
-                        listOf(DataTools.Into.OneFile, DataTools.Into.DailyNotes), into,
-                        label = { if (it == DataTools.Into.OneFile) "One file" else "Into my daily notes" },
+                        listOfNotNull(DataTools.Into.OneFile, DataTools.Into.DailyNotes, DataTools.Into.NotedDays.takeIf { noteMode }), into,
+                        label = {
+                            when (it) {
+                                DataTools.Into.OneFile -> "One file"
+                                DataTools.Into.DailyNotes -> "Into my daily notes"
+                                DataTools.Into.NotedDays -> "Only days with a daily note"
+                            }
+                        },
                         onPick = { into = it },
                         subtitle = {
-                            if (it == DataTools.Into.OneFile) "Goes into ${file.substringAfterLast('/')}, in ${file.substringBeforeLast('/')}. Counted with every day; delete the file and it is gone."
-                            else "Each day goes into its daily note when there is one. Days with no note go into the one file. No new notes are made."
+                            when (it) {
+                                DataTools.Into.OneFile -> "Goes into ${file.substringAfterLast('/')}, in ${file.substringBeforeLast('/')}. Counted with every day; delete the file and it is gone."
+                                DataTools.Into.DailyNotes -> "Each day goes into its daily note when there is one. Days with no note go into the one file. No new notes are made."
+                                DataTools.Into.NotedDays -> "Each day goes into its daily note. Days with no note are left out. No new notes are made."
+                            }
                         },
                     )
                 }
@@ -195,10 +218,11 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                 }
             } else Caption("Nothing to import with these columns yet.")
 
+            val count = (sum?.count ?: 0) - noNote.second
             if (sum != null && sum.count > 0) {
                 Spacer(Modifier.height(Space.xl))
                 PillButton(
-                    when { busy -> "Importing…"; sum.count == 1 -> "Import 1 entry"; else -> "Import ${"%,d".format(sum.count)} entries" },
+                    when { busy -> "Importing…"; count == 1 -> "Import 1 entry"; else -> "Import ${"%,d".format(count)} entries" },
                     {
                         val r = result
                         busy = true
@@ -206,9 +230,16 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                             val keep = wh?.let { db -> plan?.let { pl -> WorkingHours.rows(db, pl) } }.orEmpty()
                             val n = runCatching { tools.import(r.entries, into, keep, source) }
                             busy = false
-                            n.onSuccess { k ->
+                            n.onSuccess { done ->
                                 reset()
-                                val text = when { k == 0 -> "All of it was here already"; k == 1 -> "Imported 1 entry"; else -> "Imported ${"%,d".format(k)} entries" }
+                                val k = done.added
+                                val left = if (done.noNoteDays > 0) " " + noNoteLine(done.noNoteDays) else ""
+                                val text = when {
+                                    k == 0 && done.noNoteDays > 0 -> "Nothing imported." + left
+                                    k == 0 -> "All of it was here already"
+                                    k == 1 -> "Imported 1 entry.$left"
+                                    else -> "Imported ${"%,d".format(k)} entries.$left"
+                                }.let { t -> if (left.isEmpty()) t.removeSuffix(".") else t }
                                 if (k == 0) say.show(text) else say.show(text, "Undo") { scope.launch { runCatching { tools.undo(DataTools.Kind.Import) } } }
                             }.onFailure {
                                 say.show(if (tools.canUndo(DataTools.Kind.Import)) "Import stopped. Undo import takes out what went in." else "Import stopped")
@@ -216,11 +247,14 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                         }
                     },
                     Modifier.padding(horizontal = Space.gutter),
-                    enabled = !busy,
+                    enabled = !busy && count > 0,
                 )
                 val dates = if (sum.first == sum.last) sum.first else "${sum.first} to ${sum.last}"
                 val paths = if (sum.paths == 1) "1 path" else "${sum.paths} paths"
-                Caption("$dates, $paths." + (if (sum.skipped > 0) (if (wh != null) " ${sum.skipped} under a minute left out." else " ${sum.skipped} rows could not be read.") else "") + " A second import adds nothing.")
+                Caption(
+                    "$dates, $paths." + (if (sum.skipped > 0) (if (wh != null) " ${sum.skipped} under a minute left out." else " ${sum.skipped} rows could not be read.") else "") +
+                        (if (noNote.first > 0) " " + noNoteLine(noNote.first) else "") + " A second import adds nothing.",
+                )
             }
         }
     }
@@ -242,6 +276,10 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
         }
     }
 }
+
+/** "40 days have no daily note and are left out." */
+private fun noNoteLine(days: Int): String =
+    if (days == 1) "1 day has no daily note and is left out." else "${"%,d".format(days)} days have no daily note and are left out."
 
 /**
  * The WorkingHours choices: a path for each project (a new name keeps the old one as an old name), and what

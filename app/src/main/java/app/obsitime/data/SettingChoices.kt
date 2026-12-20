@@ -14,6 +14,9 @@ object SettingChoices {
 
     val RATING = listOf("faces" to "Bad · OK · Good", "stars" to "1–5 stars", "off" to "No rating")
 
+    /** Settings › Storage › Make the daily note. "track" and "morning" turn create-daily on; "morning" is this phone's alarm. */
+    val MAKE_DAILY = listOf("track" to "When I track", "morning" to "Every morning", "never" to "Never")
+
     val MODE = listOf("every-minute" to "Every minute of the day", "normal" to "Only what I start")
 
     /** Minutes after which "How was it?" comes for an ask value; null = never at the stop. */

@@ -130,6 +130,11 @@
             android:name=".system.RunAlarms"
             android:exported="false" />
 
+        <!-- "Make the daily note: Every morning": one inexact alarm a day, set again when it fires and at app start. -->
+        <receiver
+            android:name=".system.MorningNote"
+            android:exported="false" />
+
         <receiver
             android:name=".system.SystemReceiver"
             android:exported="true">

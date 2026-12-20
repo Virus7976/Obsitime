@@ -37,6 +37,10 @@ data class PhoneSettings(
     val evening: Boolean = true,
     /** "21:00". */
     val eveningAt: String = "21:00",
+    /** Make today's daily note every morning at [morningNoteAt], even when nothing is tracked (Settings › Storage). */
+    val morningNote: Boolean = false,
+    /** "06:00". */
+    val morningNoteAt: String = "06:00",
     /** Hide the path on the lock screen. */
     val privateLock: Boolean = false,
     /** The tile starts the last path when nothing ran today, instead of opening the picker. */
