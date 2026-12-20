@@ -77,7 +77,11 @@ class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.Cor
     fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
         scope.launch {
             host.currentSnackbarData?.dismiss()
-            val r = host.showSnackbar(text, actionLabel = action, withDismissAction = action == null)
+            // An action alone makes Material keep the message up for ever; it leaves on its own like everywhere else.
+            val r = host.showSnackbar(
+                text, actionLabel = action, withDismissAction = action == null,
+                duration = if (action != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+            )
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
         }
     }
