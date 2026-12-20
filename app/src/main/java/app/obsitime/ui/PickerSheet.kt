@@ -191,11 +191,12 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
         // Held: "started minutes ago" opens out of the row, like a drawer.
         AnimatedVisibility(held, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Space.xl, end = Space.l, bottom = Space.s),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Space.l, end = Space.l, bottom = Space.s),
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                listOf(5, 10, 15, 30).forEach { m -> RowAction("$m min ago", { pick(r.path, m) }) }
+                // Colour first, so it is never the one scrolled off the edge; short times so all fit on a phone.
                 if (onColour != null && !r.isNew) RowAction("Colour", { onColour(r.path) })
+                listOf(5, 10, 15, 30).forEach { m -> RowAction("${m}m ago", { pick(r.path, m) }) }
             }
         }
     }
