@@ -275,6 +275,9 @@
             </intent-filter>
         </receiver>
 
+        <!-- Android's answer to an update install (the Install? prompt, done, failed). Without it the prompt never shows. -->
+        <receiver android:name="app.obsi.core.update.InstallReceiver" android:exported="false" />
+
         <!-- Exports handed to another app (Share): only files in the cache's exports folder. -->
         <provider
             android:name="androidx.core.content.FileProvider"
