@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsitime.ui.PALETTE as TimePalette
 import app.obsitime.system.DndPass
 import android.net.Uri
 import app.obsi.core.ai.Ai
@@ -491,7 +492,7 @@ class Tracker(private val app: ObsiTimeApp) {
         if (st.known.any { TimePaths.keyOf(TimePaths.segments(it).firstOrNull().orEmpty()) == rootKey }) return false
         if (st.rows.containsKey(rootKey) || TimePaths.colourOf(p, st.rows).isNotEmpty()) return false
         val used = st.rows.values.map { it.colour.lowercase() }.toSet()
-        val hex = app.obsitime.ui.PALETTE.firstOrNull { it !in used } ?: app.obsitime.ui.PALETTE[Math.floorMod(rootKey.hashCode(), app.obsitime.ui.PALETTE.size)]
+        val hex = TimePalette.firstOrNull { it !in used } ?: TimePalette[Math.floorMod(rootKey.hashCode(), TimePalette.size)]
         return runCatching { editSettings { it.saveRow(PathRow.empty(root).copy(colour = hex)) } }.isSuccess
     }
 
@@ -730,7 +731,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val idea = TimeTags.suggest(app, e.note, e.path, store.knownPaths(), store.rowMap(), _state.value.tags, corrections.all())
         var next = e
         val said2 = ArrayList<String>()
-        if (idea != null && idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
+        // A note never moves an entry on its own: only with "Add tags for me" on, which the person chose.
+        if (AutoTag.isOn(app) && idea != null && idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
         // Tags are added only with "Add tags for me" on (AI when set up, else your own tags the note names);
         // otherwise the sheets show them as faint chips.
         if (AutoTag.isOn(app)) {

@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.time.PathRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -290,7 +291,7 @@ fun PathColourSheet(path: String, onDismiss: () -> Unit) {
     val s by app.tracker.state.collectAsState()
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val row = s.rows[TimePaths.keyOf(path)]
-    app.obsi.core.ui.SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         ColourStep(path, row?.colour.orEmpty(), onBack = null) { hex ->
             app.tracker.saveRow((row ?: PathRow.empty(path)).copy(colour = hex))
             onDismiss()

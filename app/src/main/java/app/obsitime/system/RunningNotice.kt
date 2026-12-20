@@ -68,7 +68,6 @@ object RunningNotice {
             .setOnlyAlertOnce(true)
             .setCategory(category)
             .setContentIntent(open)
-            .apply { if (Build.VERSION.SDK_INT >= 31) setSilent(true) }
         val b = timer()
             .setContentTitle(run.shown)
             .setContentText(text(run, earlier))
