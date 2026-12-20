@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
@@ -85,16 +86,14 @@ class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.Cor
 /** How high the tab row stands over the navigation bar: 60dp tabs, 4dp around them, 8dp under (core's HomeDock). */
 private val DockHeight = 72.dp
 
-/** Where the time log's big Start and Stop sit over the navigation bar (TodayScreen), and their size. */
-private val ControlsBottom = 88.dp
-private val ControlsSize = 72.dp
 
 /**
  * The frame, the same as ObsiRead's and ObsiTube's: the page's name big at the top with round buttons at the
  * right, the floating tabs at the bottom with the round search beside them, and pages that open over it all.
  *
  * Two tabs: the time log (home) and Review. Search is the Log: every entry, found by path, #tag or note.
- * The time log's Start and Stop rest just above the search circle, in the same thumb spot, never under it.
+ * The time log's Start (or the running block with Stop) rests just above the tabs, in the same thumb spot.
+ * The top bar holds what ObsiRead's holds: add, and Settings. Paths live in Settings; Day off in Start's hold.
  */
 @Composable
 fun TimeApp() {
@@ -144,17 +143,10 @@ fun TimeApp() {
         AnimatedContent(stack.lastOrNull(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "page") { page ->
             when (page) {
                 null -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    val today = state.today?.date.orEmpty()
                     TopBar(
                         title = if (tab == "review") "Review" else "Time log",
                         home = tab == "today",
-                        dayOff = today.isNotEmpty() && today in state.shared.daysOff,
                         onAddPast = { TimeLogNav.addPast() },
-                        onDayOff = { off ->
-                            app.tracker.dayOff(off = off)
-                            say.show(if (off) "Day off. No reminders until tomorrow." else "Reminders are back on")
-                        },
-                        onPaths = { stack.add(Page.Paths) },
                         onSettings = { stack.add(Page.Settings) },
                     )
                     Box(Modifier.weight(1f)) {
@@ -196,22 +188,19 @@ fun TimeApp() {
         // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
         val above = when {
             stack.isNotEmpty() -> Space.s
-            tab == "today" -> ControlsBottom + ControlsSize + Space.s
+            tab == "today" -> ControlsLift + (if (state.running != null) RunningPanelHeight else StartPillHeight) + Space.s
             else -> DockHeight + Space.s
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above))
     }
 }
 
-/** The page's name at the left, round buttons at the right. The time log adds More (Add past entry, Day off). */
+/** The page's name at the left, round buttons at the right: Add past entry on the time log, then Settings, like ObsiRead. */
 @Composable
 private fun TopBar(
     title: String,
     home: Boolean,
-    dayOff: Boolean,
     onAddPast: () -> Unit,
-    onDayOff: (Boolean) -> Unit,
-    onPaths: () -> Unit,
     onSettings: () -> Unit,
 ) {
     Row(
@@ -220,17 +209,7 @@ private fun TopBar(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         Box(Modifier.weight(1f)) { ScreenTitle(title) }
-        if (home) {
-            var open by remember { mutableStateOf(false) }
-            Box {
-                RoundIconButton(Icons.Rounded.MoreVert, "More", { open = true })
-                DrawerMenu(open, { open = false }) {
-                    MenuItem(text = { Text("Add past entry") }, onClick = { open = false; onAddPast() })
-                    MenuItem(text = { Text(if (dayOff) "Not a day off" else "Day off") }, onClick = { open = false; onDayOff(!dayOff) })
-                }
-            }
-            RoundIconButton(Icons.Rounded.AccountTree, "Paths", onPaths)
-        }
+        if (home) RoundIconButton(Icons.Rounded.Add, "Add past entry", onAddPast)
         RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
     }
 }

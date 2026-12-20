@@ -1,0 +1,198 @@
+package app.obsitime.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.obsi.core.time.PathQuery
+import app.obsi.core.time.PathRow
+import app.obsi.core.time.PickRow
+import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimePaths
+import app.obsi.core.ui.Caption
+import app.obsi.core.ui.GroupLabel
+import app.obsi.core.ui.PathDot
+import app.obsi.core.ui.PathText
+import app.obsi.core.ui.RowAction
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
+import app.obsi.core.ui.awaitOpen
+import app.obsi.core.ui.pathColour
+
+/**
+ * The path picker in its own sheet: the sheet comes up first, and the keyboard follows the moment it has landed,
+ * never before it (core's PathPicker asks for the keyboard on a fixed timer, so the keyboard beat the sheet).
+ * Everything it lists is already in memory.
+ */
+@Composable
+fun PathPickerSheet(
+    title: String,
+    known: List<String>,
+    recents: List<String>,
+    rows: Map<String, PathRow>,
+    onDismiss: () -> Unit,
+    onPick: (path: String, minutesAgo: Int) -> Unit,
+    today: Map<String, Int> = emptyMap(),
+    running: String? = null,
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        TimePathPicker(known, recents, rows, onPick, title = title, today = today, running = running, ready = { sheet.awaitOpen() })
+    }
+}
+
+/**
+ * Core's PathPicker (one search box, recents first, fuzzy per segment, "Start …" for a new path, "-15" for
+ * minutes back), with two changes: the keyboard waits for [ready] (the sheet having opened) instead of a timer,
+ * and "started minutes ago" opens under the held row instead of a floating menu.
+ * [ready] null asks for the keyboard at once: right for a step inside a sheet that is already open.
+ */
+@Composable
+fun TimePathPicker(
+    known: List<String>,
+    recents: List<String>,
+    rows: Map<String, PathRow>,
+    onPick: (path: String, minutesAgo: Int) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = "Start",
+    today: Map<String, Int> = emptyMap(),
+    running: String? = null,
+    onBack: (() -> Unit)? = null,
+    ready: (suspend () -> Unit)? = null,
+) {
+    var query by remember { mutableStateOf("") }
+    var held by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { ready?.invoke(); runCatching { focus.requestFocus() } }
+    val parsed = PathQuery.parse(query)
+    val list = remember(query, known, recents, rows) { PathQuery.rows(query, known, recents, rows) }
+    val pick: (String, Int) -> Unit = { p, ago -> onPick(p, if (ago > 0) ago else parsed.minutesAgo) }
+    val scheme = MaterialTheme.colorScheme
+
+    Column(modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        SheetHeader(title, subtitle = if (parsed.minutesAgo > 0) "Started ${parsed.minutesAgo} min ago" else null, onBack = onBack)
+        // The same pill as every search box in the Obsi apps, with Go starting the top row.
+        BasicTextField(
+            value = query, onValueChange = { query = it; held = null }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { list.firstOrNull()?.let { pick(it.path, 0) } }),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = 6.dp).height(48.dp)
+                .clip(RoundedCornerShape(50)).background(scheme.surfaceContainerHigh).focusRequester(focus),
+            decorationBox = { field ->
+                Row(Modifier.fillMaxSize().padding(start = Space.l, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                    Box(Modifier.weight(1f).padding(horizontal = Space.m), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Search or type a new path", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                        field()
+                    }
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Clear", Modifier.size(18.dp)) }
+                }
+            },
+        )
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = Space.l)) {
+            val recentRows = if (query.isBlank()) list.filter { it.recent } else emptyList()
+            val otherRows = if (query.isBlank()) list.filter { !it.recent } else list
+            val key: (PickRow) -> String = { (if (it.isNew) "new:" else "p:") + it.path.lowercase() }
+            if (recentRows.isNotEmpty()) item("recent-label") { GroupLabel("Recent", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
+            items(recentRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick) }
+            if (recentRows.isNotEmpty() && otherRows.isNotEmpty()) item("all-label") { GroupLabel("All", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
+            items(otherRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick) }
+            if (list.isEmpty()) item("empty") { Caption("Type a name to make your first path, like School/Math") }
+        }
+    }
+}
+
+@Composable
+private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .combinedClickable(
+                    onClick = { pick(r.path, 0) },
+                    onLongClickLabel = "Started a while ago",
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+                )
+                .padding(horizontal = Space.l + Space.xs, vertical = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (r.isNew) Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = scheme.primary)
+            else PathDot(pathColour(r.path, rows), Modifier.padding(horizontal = 4.dp))
+            Spacer(Modifier.width(Space.m))
+            if (r.isNew) Text(
+                "Start \"${r.path}\"", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            ) else PathText(r.path, Modifier.weight(1f))
+            val side = when {
+                running -> "now"
+                todayMin > 0 -> TimeDates.duration(todayMin) + " today"
+                else -> null
+            }
+            if (side != null) Text(side, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        // Held: "started minutes ago" opens out of the row, like a drawer.
+        AnimatedVisibility(held, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Space.xl, end = Space.l, bottom = Space.s),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                listOf(5, 10, 15, 30).forEach { m -> RowAction("$m min ago", { pick(r.path, m) }) }
+            }
+        }
+    }
+}

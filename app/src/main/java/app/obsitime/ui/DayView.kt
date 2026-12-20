@@ -30,7 +30,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,7 +49,6 @@ import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.PathDot
-import app.obsi.core.ui.PathPicker
 import app.obsi.core.ui.RoundIconButton
 import app.obsi.core.ui.GroupLabel
 import app.obsi.core.ui.SheetHeader
@@ -67,17 +65,19 @@ import app.obsitime.data.Goals
 import app.obsitime.data.ReviewMath
 import app.obsitime.data.Seg
 
-/** A day of the store, read off the main thread; today comes from the tracker's state so it stays live. */
+/** A day from the tracker's memory (read off the main thread when it is not there yet); today comes from the state so it stays live. */
 @Composable
 fun rememberDay(date: String): Day? {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val today = s.today
-    val other by produceState<Day?>(null, date, today) {
-        value = if (today != null && today.date == date) today else runCatching { app.tracker.days(date, date).firstOrNull() }.getOrNull()
-    }
+    val other = rememberDays(date, date)?.firstOrNull()
     return if (today != null && today.date == date) today else other
 }
+
+/** The three weeks before [date], for the plain gap guesses. From memory, so a gap shows its guess at once. */
+@Composable
+fun rememberPast(date: String): List<Day> = rememberDays(TimeDates.addDays(date, -21), TimeDates.addDays(date, -1)).orEmpty()
 
 /**
  * The day view (brief "The reference"): one day full screen, the strip large with segments you can tap, then the
@@ -101,7 +101,8 @@ fun DayView(
     val density = LocalDensity.current
     val swipe = remember { mutableFloatStateOf(0f) }
     fun step(by: Int) { val next = TimeDates.addDays(date, by); if (next <= today) date = next }
-    val nowMs = rememberTick(30_000L)
+    val tick = rememberTickState(30_000L)
+    val nowMs = tick.value
 
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -128,9 +129,7 @@ fun DayView(
             label = "day",
         ) { d ->
             val day = rememberDay(d)
-            val past by produceState(emptyList<Day>(), d) {
-                value = runCatching { app.tracker.days(TimeDates.addDays(d, -21), TimeDates.addDays(d, -1)) }.getOrDefault(emptyList())
-            }
+            val past = rememberPast(d)
             val isToday = d == today
             val nowMin = if (isToday) minuteNow(nowMs) else null
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 120.dp)) {
@@ -171,7 +170,7 @@ fun DayView(
                         segs.filter { it.entry != null || it.minutes >= 5 }.forEach { seg ->
                             val e = seg.entry
                             if (e != null) EntryRow(
-                                e, s.rows, live = if (e.running) liveDuration(nowMs - s.runningStartMs) else null, picked = null,
+                                e, s.rows, live = if (e.running) ({ liveDuration(tick.value - s.runningStartMs) }) else null, picked = null,
                                 onClick = { onEntry(e) }, onHold = { onEntryHold(e) },
                             ) else {
                                 val guess = (if (isToday) s.guesses[seg.start] else null)?.path
@@ -205,13 +204,8 @@ fun DayView(
 /** The plain guess for a gap (no AI): the path you usually have at that time on that weekday. */
 @Composable
 private fun rememberGuess(date: String, seg: Seg): String? {
-    val app = LocalContext.current.applicationContext as ObsiTimeApp
-    val g by produceState<String?>(null, date, seg) {
-        value = runCatching {
-            GapGuess.guess(date, Gap(seg.start, seg.end), app.tracker.days(TimeDates.addDays(date, -21), TimeDates.addDays(date, -1)))?.path
-        }.getOrNull()
-    }
-    return g
+    val past = rememberPast(date)
+    return remember(date, seg, past) { runCatching { GapGuess.guess(date, Gap(seg.start, seg.end), past)?.path }.getOrNull() }
 }
 
 /**
@@ -261,7 +255,7 @@ fun FillSheet(date: String, seg: Seg, guess: String?, say: Say, onClose: () -> U
     val picks = (listOfNotNull(guess) + s.recents).distinctBy { TimePaths.keyOf(it) }.take(5)
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
-            if (page == "pick") PathPicker(
+            if (page == "pick") TimePathPicker(
                 known = s.known, recents = s.recents, rows = s.rows, title = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)}",
                 onBack = { step = null }, onPick = { p, _ -> fillWith(p) },
             ) else Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {

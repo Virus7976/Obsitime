@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
@@ -170,10 +171,10 @@ private fun runningTiles(e: DayEntry, say: Say, onStopped: (StopResult) -> Unit)
 
 /**
  * The hold menu of Stop: stop without being asked, stop at an earlier time, or discard the run as a mis-tap.
- * Then switch, and the entry's own things.
+ * Then the entry's own things. (Switch task has its own button beside Stop.)
  */
 @Composable
-fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEntry) -> Unit, onSwitch: () -> Unit, onStopped: (StopResult) -> Unit) {
+fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEntry) -> Unit, onStopped: (StopResult) -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -182,7 +183,6 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
         subtitle = "Since ${TimeDates.hhmm(run.start)}",
         tiles = runningTiles(run, say) { r -> onStopped(if (r is StopResult.Ended) StopResult.NotRunning.also { say.show("Stopped") } else r) },
         rows = listOf(
-            HoldRow("Switch", Icons.Rounded.SwapHoriz) { onSwitch() },
             HoldRow("Edit", Icons.Rounded.Edit) { onEdit(run) },
             HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
         ),
@@ -201,10 +201,11 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
 
 /**
  * The hold menu of Start: start a few minutes back, or start with a focus ping ("Start for 25 min": one ping
- * when the time is up, the entry keeps running). Every choice then opens the path picker.
+ * when the time is up, the entry keeps running). Every choice then opens the path picker. Then the two things
+ * about the day itself: add a past entry, and day off.
  */
 @Composable
-fun StartHoldSheet(onDismiss: () -> Unit, onPick: (minutesAgo: Int, focus: Int) -> Unit, onAddPast: () -> Unit) {
+fun StartHoldSheet(dayOff: Boolean, onDismiss: () -> Unit, onPick: (minutesAgo: Int, focus: Int) -> Unit, onAddPast: () -> Unit, onDayOff: (Boolean) -> Unit) {
     HoldSheet(
         title = "Start",
         subtitle = null,
@@ -214,6 +215,7 @@ fun StartHoldSheet(onDismiss: () -> Unit, onPick: (minutesAgo: Int, focus: Int) 
             HoldRow("Start for 50 min", Icons.Rounded.Timer) { onPick(0, 50) },
             HoldRow("Start for…", Icons.Rounded.Timer, step = "focus"),
             HoldRow("Add past entry", Icons.AutoMirrored.Rounded.Undo) { onAddPast() },
+            HoldRow("Day off", Icons.Rounded.BeachAccess, value = if (dayOff) "On" else null) { onDayOff(!dayOff) },
         ),
         onDismiss = onDismiss,
         steps = { step, back, close ->

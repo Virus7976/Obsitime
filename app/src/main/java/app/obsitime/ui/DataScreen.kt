@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.obsi.core.ui.BackRow
 import app.obsi.core.time.Entry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.ui.Caption
@@ -96,14 +97,9 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** A back button and the page's name, the way every inner Settings page starts. */
+/** A back button and the page's name: core's BackRow, the way every inner Settings page starts (core's own too). */
 @Composable
-internal fun DataPageTop(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
-        RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
-        Text(title, Modifier.padding(start = Space.l), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-    }
-}
+internal fun DataPageTop(title: String, onBack: () -> Unit) = BackRow(title, onBack)
 
 /** Makes a file with the type of the format picked, not one type fixed when the screen opened. */
 private class SaveAs : ActivityResultContracts.CreateDocument("application/octet-stream") {

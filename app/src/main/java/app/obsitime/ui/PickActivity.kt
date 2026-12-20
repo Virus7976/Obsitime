@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.TimePaths
-import app.obsi.core.ui.PathPicker
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Shortcuts
 import kotlinx.coroutines.launch
@@ -63,13 +62,14 @@ class PickActivity : ComponentActivity() {
                             .clickable(remember { MutableInteractionSource() }, null) {},
                     ) {
                         Box(Modifier.navigationBarsPadding().imePadding().padding(top = 8.dp)) {
-                            PathPicker(
+                            TimePathPicker(
                                 known = s.known,
                                 recents = s.recents,
                                 rows = s.rows,
                                 title = if (s.running != null) "Switch" else "Start",
                                 today = s.today?.rolled.orEmpty(),
                                 running = s.running?.shown,
+                                ready = { kotlinx.coroutines.delay(220) },
                                 onPick = { path, ago ->
                                     val p = TimePaths.cleanPath(path)
                                     app.tracker.scope.launch { app.tracker.startNow(p, java.time.LocalDateTime.now().minusMinutes(ago.toLong())) }

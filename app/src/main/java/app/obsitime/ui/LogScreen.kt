@@ -75,19 +75,19 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
 
     // With no range, read back in windows as you scroll, like the time log.
     var span by rememberSaveable { mutableIntStateOf(60) }
-    var days by remember { mutableStateOf<List<Day>?>(null) }
     val from = f.range?.from ?: TimeDates.addDays(today, -span)
     val to = minOf(f.range?.to ?: today, today)
-    var exhausted by remember { mutableStateOf(false) }
-    LaunchedEffect(from, to, s.today) {
-        val got = runCatching { app.tracker.days(from, to) }.getOrNull() ?: return@LaunchedEffect
-        days = got
-        // A long empty stretch at the far end: there is nothing older to read.
-        exhausted = f.range == null && span >= 240 && got.none { it.date < TimeDates.addDays(from, 120) && it.entries.isNotEmpty() }
+    // From the tracker's memory: the first frame already has the days, and an edit changes only its own day.
+    val days = rememberDays(from, to)
+    // A long empty stretch at the far end: there is nothing older to read.
+    val exhausted = remember(days, span) {
+        // Judged only on the window just read, not on the last one still on screen while it reads.
+        f.range == null && span >= 240 && days?.firstOrNull()?.date == from &&
+            days.none { it.date < TimeDates.addDays(from, 120) && it.entries.isNotEmpty() }
     }
-    val shown = f.apply(days.orEmpty().asReversed())
-    val matched = shown.sumOf { (_, list) -> list.size }
-    val minutes = shown.sumOf { (_, list) -> list.sumOf { it.min } }
+    val shown = remember(days, f) { f.apply(days.orEmpty().asReversed()) }
+    val matched = remember(shown) { shown.sumOf { (_, list) -> list.size } }
+    val minutes = remember(shown) { shown.sumOf { (_, list) -> list.sumOf { it.min } } }
 
     val open = remember { mutableStateMapOf<String, Boolean>() }
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -95,17 +95,12 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
     var choose by remember { mutableStateOf<String?>(null) }
     var stopSheet by remember { mutableStateOf<DayEntry?>(null) }
     var holdRun by remember { mutableStateOf<DayEntry?>(null) }
-    val nowMs = rememberTick(if (s.running != null) 1000L else 60_000L)
+    val tick = rememberTickState(if (s.running != null) 1000L else 60_000L)
+    val nowMs = remember(tick) { { tick.value } }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 120.dp)) {
-            if (onBack != null) item("back") {
-                Row(Modifier.fillMaxWidth().padding(vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
-                    RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
-                    Spacer(Modifier.width(Space.m))
-                    Text("Log", style = MaterialTheme.typography.titleLarge)
-                }
-            }
+            if (onBack != null) item("back") { DataPageTop("Log", onBack) }
             item("search") { SearchField(query, { query = it }, "Search paths, #tags and notes", Modifier.padding(vertical = Space.s)) }
             item("chips") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s)) {

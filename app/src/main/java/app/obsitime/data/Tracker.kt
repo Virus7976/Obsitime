@@ -83,6 +83,9 @@ sealed class StopResult {
     object NotRunning : StopResult()
 }
 
+/** The days kept in memory ([Tracker.cachedDays]); [version] bumps when one changes, [from] is the oldest kept warm. */
+data class History(val version: Long = 0, val from: String = "")
+
 /** Everything the screens, widgets and notification show. */
 data class TrackState(
     /** A vault folder is linked. Without one, entries are kept on the phone ([PhoneLog]) and tracking works the same. */
@@ -166,6 +169,125 @@ class Tracker(private val app: ObsiTimeApp) {
     private val _state = MutableStateFlow(TrackState())
     val state: StateFlow<TrackState> = _state.asStateFlow()
 
+    // ------------------------------------------------------------ The days, kept warm
+
+    /**
+     * Every day read so far, kept in memory, so Today, Log, Review and the sheets draw at once and never wait on
+     * the vault. The first read at start fills the last [WARM_DAYS] days; the rest of the year follows in the
+     * background, a window at a time, so taps never queue behind a long read. A change re-reads only the days it
+     * touched (and the days either side, for entries that run past midnight). Opening the app again re-reads the
+     * recent window in small jobs, because the desktop may have written; the old days stay on screen until then.
+     */
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Day>()
+    /** Days a change touched since the last sync. */
+    private val dirty: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** The oldest day kept warm; "" before the first read. Days older than it are cached only when asked for. */
+    @Volatile private var warmFrom = ""
+    /** The recent window must be read again (the app opened, a new day, the desktop may have written). */
+    @Volatile private var stale = true
+    /** Everything kept must be read again (another vault, an import, a rename, a move). */
+    @Volatile private var deep = false
+    private val _history = MutableStateFlow(History())
+    /** Bumps whenever a kept day changes. Read days with [cachedDays]. */
+    val history: StateFlow<History> = _history.asStateFlow()
+
+    /** Days from..to straight from memory, or null when one of them has not been read yet. Never blocks. */
+    fun cachedDays(from: String, to: String): List<Day>? {
+        if (to < from) return emptyList()
+        val n = TimeDates.daysBetween(from, to)
+        val out = ArrayList<Day>(n + 1)
+        for (i in 0..n) out += cache[TimeDates.addDays(from, i)] ?: return null
+        return out
+    }
+
+    /** Reads days from..to into memory if they are not there yet (off the main thread). */
+    fun warm(from: String, to: String) {
+        if (cachedDays(from, to) != null) return
+        scope.launch { runCatching { days(from, to) } }
+    }
+
+    private fun touch(date: String) {
+        dirty += date
+        dirty += TimeDates.addDays(date, -1)
+        dirty += TimeDates.addDays(date, 1)
+    }
+
+    private fun sEdit(date: String, id: String, change: Edit) { touch(date); store.edit(date, id, change) }
+    private fun sRemove(date: String, id: String) { touch(date); store.remove(date, id) }
+    private fun sAdd(date: String, e: Entry, id: String = ""): Entry { touch(date); return store.add(date, e, id) }
+
+    private fun keep(days: List<Day>) {
+        if (days.isEmpty()) return
+        for (d in days) { cache[d.date] = d; dirty -= d.date }
+        _history.update { it.copy(version = it.version + 1, from = warmFrom) }
+    }
+
+    /** Brings the kept days up to date. Runs on the worker, after the change that called it. */
+    private fun syncHistory() {
+        val today = store.nowPoint().date
+        if (stale || warmFrom.isEmpty()) {
+            // The recent window again, a few days per job, newest first, so a tap never waits long behind it.
+            // Older kept days stay (the desktop seldom changes them) unless the change was deep (another vault,
+            // an import, a rename): then they go and the background reads them again.
+            val from = TimeDates.addDays(today, -WARM_DAYS)
+            if (deep || warmFrom.isEmpty()) {
+                cache.keys.retainAll { it >= from && it <= today }
+                warmFrom = from
+            } else warmFrom = minOf(warmFrom, from)
+            stale = false
+            deep = false
+            dirty.clear()
+            reread(today, from, today)
+            return
+        }
+        val todo = dirty.filter { cache.containsKey(it) || it == today }.sorted()
+        dirty.clear()
+        if (todo.isEmpty()) return
+        // One read per run of days next to each other.
+        var i = 0
+        val got = ArrayList<Day>()
+        while (i < todo.size) {
+            var j = i
+            while (j + 1 < todo.size && todo[j + 1] == TimeDates.addDays(todo[j], 1)) j++
+            got += store.days(todo[i], todo[j])
+            i = j + 1
+        }
+        keep(got)
+    }
+
+    /** Reads from..to again, [CHUNK] days per job, newest first; then carries on with the rest of the year. */
+    private fun reread(today: String, from: String, to: String) {
+        scope.launch {
+            runCatching {
+                work {
+                    if (stale) return@work // a newer reload starts over
+                    val a = maxOf(from, TimeDates.addDays(to, -(CHUNK - 1)))
+                    keep(store.days(a, to))
+                    if (a > from) reread(today, from, TimeDates.addDays(a, -1)) else warmRest(today)
+                }
+            }
+        }
+    }
+
+    /** The rest of the year, a window at a time, each its own job so taps go first. */
+    private fun warmRest(today: String) {
+        val floor = TimeDates.addDays(today, -YEAR_DAYS)
+        if (warmFrom <= floor) return
+        scope.launch {
+            runCatching {
+                work {
+                    if (stale || warmFrom <= floor) return@work
+                    val to = TimeDates.addDays(warmFrom, -1)
+                    val from = maxOf(floor, TimeDates.addDays(warmFrom, -WARM_STEP))
+                    val read = store.days(from, to)
+                    warmFrom = from
+                    keep(read)
+                    warmRest(today)
+                }
+            }
+        }
+    }
+
     init {
         // The settings and paths read last time, so the first screen and widgets show at once.
         val cached = app.phone.value.cachedShared
@@ -225,6 +347,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Reads Obsidian's daily-note and template settings, the shared settings, then today. */
     suspend fun load() = work {
+        stale = true; deep = true
         if (!linked) { preparePhone(); refreshNow(recents = true); return@work }
         io.clear()
         daily = DailyNote.dailyConfig(
@@ -254,6 +377,9 @@ class Tracker(private val app: ObsiTimeApp) {
         val run = store.running()
         val nowP = store.nowPoint()
         if (recents) recentDays = days
+        // An entry that ran past midnight changes the day it started on too.
+        _state.value.running?.date?.let { if (it != today) touch(it) }
+        run?.date?.let { if (it != today) touch(it) }
         val next = if (recents) NextPaths.rank(days, nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown)) else _state.value.next
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
@@ -269,6 +395,9 @@ class Tracker(private val app: ObsiTimeApp) {
             )
         }
         publish()
+        keep(days)
+        // The days a change touched, and the whole window when it is stale, after the screens have the new today.
+        if (stale || dirty.isNotEmpty()) scope.launch { runCatching { work { syncHistory() } } }
     }
 
     /** What usually comes after [path] at this hour: the actions on the cards after a stop. */
@@ -278,9 +407,9 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
-    fun refresh(recents: Boolean = false) = launch { clearCache(); refreshNow(recents) }
+    fun refresh(recents: Boolean = false) = launch { clearCache(); if (recents) stale = true; refreshNow(recents) }
 
-    suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); refreshNow(recents) }
+    suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); if (recents) stale = true; refreshNow(recents) }
 
     /**
      * The daily notes folder of the linked vault and how many daily notes are in it, read fresh from Obsidian's
@@ -300,7 +429,8 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /** The days from..to, for Log and Review. */
-    suspend fun days(from: String, to: String): List<Day> = work { store.days(from, to) }
+    suspend fun days(from: String, to: String): List<Day> =
+        cachedDays(from, to) ?: work { cachedDays(from, to) ?: store.days(from, to).also { keep(it) } }
 
     fun msOf(date: String, minute: Int): Long =
         (TimeDates.parseYmd(date) ?: LocalDate.now()).atStartOfDay(zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
@@ -420,7 +550,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Keep on the "Under a minute" notice: the run comes back as one minute, with its id and note. */
     fun keepShort(run: DayEntry) = launch {
-        store.add(run.date, run.entry.copy(end = EntryMath.keptEnd(run.start), device = "", date = "", line = -1), run.id)
+        sAdd(run.date, run.entry.copy(end = EntryMath.keptEnd(run.start), device = "", date = "", line = -1), run.id)
         refreshNow()
     }
 
@@ -434,7 +564,7 @@ class Tracker(private val app: ObsiTimeApp) {
     fun saveStop(date: String, id: String, rating: Int?, note: String, before: String) = launch {
         val n = note.trim()
         val change = Edit(rating = rating, note = n.takeIf { it != before.trim() })
-        if (change.rating != null || change.note != null) store.edit(date, id, change)
+        if (change.rating != null || change.note != null) sEdit(date, id, change)
         refreshNow()
         if (change.note != null && n.isNotEmpty()) scope.launch { runCatching { work { afterNote(date, id, n, false) } } }
     }
@@ -444,7 +574,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val r = store.running() ?: return@work null
         val e = find(r.date, r.id) ?: return@work null
         TimeNotifications.cancelRunning(app)
-        store.remove(r.date, r.id)
+        sRemove(r.date, r.id)
         refreshNow()
         r.date to e
     }
@@ -465,10 +595,10 @@ class Tracker(private val app: ObsiTimeApp) {
         // The note changed: the background may move or tag it, as after any saved note.
         var tagFor: String? = null
         if (id.isEmpty()) {
-            if (end != null) store.add(date, Entry("", start, end, path, rating, clean)).let { if (clean.isNotEmpty()) tagFor = it.id }
+            if (end != null) sAdd(date, Entry("", start, end, path, rating, clean)).let { if (clean.isNotEmpty()) tagFor = it.id }
         } else {
             val before = find(date, id)?.note
-            store.edit(date, id, Edit(path = path, start = start, end = end, rating = rating, clearRating = rating == null, note = clean))
+            sEdit(date, id, Edit(path = path, start = start, end = end, rating = rating, clearRating = rating == null, note = clean))
             if (clean.isNotEmpty() && clean != before) tagFor = id
         }
         refreshNow(recents = true)
@@ -481,13 +611,13 @@ class Tracker(private val app: ObsiTimeApp) {
         for (t in trims) {
             val o = t.other
             when (t) {
-                is Trim.End -> store.edit(o.date, o.id, Edit(end = t.end))
-                is Trim.Start -> store.edit(o.date, o.id, Edit(start = t.start))
-                is Trim.Remove -> find(o.date, o.id)?.let { e -> store.remove(o.date, o.id); gone += o.date to e }
+                is Trim.End -> sEdit(o.date, o.id, Edit(end = t.end))
+                is Trim.Start -> sEdit(o.date, o.id, Edit(start = t.start))
+                is Trim.Remove -> find(o.date, o.id)?.let { e -> sRemove(o.date, o.id); gone += o.date to e }
                 is Trim.Cut -> {
                     val tail = o.until
-                    store.edit(o.date, o.id, Edit(end = t.cutFrom))
-                    store.add(o.date, Entry("", t.cutTo, tail, o.path, o.rating, o.note))
+                    sEdit(o.date, o.id, Edit(end = t.cutFrom))
+                    sAdd(o.date, Entry("", t.cutTo, tail, o.path, o.rating, o.note))
                 }
             }
         }
@@ -499,7 +629,7 @@ class Tracker(private val app: ObsiTimeApp) {
         for ((date, id) in keys) {
             val e = find(date, id) ?: continue
             val c = change(e) ?: continue
-            runCatching { store.edit(date, id, c) }
+            runCatching { sEdit(date, id, c) }
         }
         refreshNow(recents = true)
     }
@@ -509,14 +639,14 @@ class Tracker(private val app: ObsiTimeApp) {
         val out = ArrayList<Pair<String, Entry>>()
         for ((date, id) in keys) {
             val e = find(date, id) ?: continue
-            runCatching { store.remove(date, id); out += date to e }
+            runCatching { sRemove(date, id); out += date to e }
         }
         refreshNow()
         out
     }
 
     fun restoreMany(list: List<Pair<String, Entry>>) = launch {
-        for ((date, e) in list) runCatching { store.add(date, e.copy(device = "", date = "", line = -1), e.id) }
+        for ((date, e) in list) runCatching { sAdd(date, e.copy(device = "", date = "", line = -1), e.id) }
         refreshNow(recents = true)
     }
 
@@ -528,7 +658,7 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     suspend fun rateNow(date: String, id: String, rating: Int) = work {
-        store.edit(date, id, Edit(rating = rating))
+        sEdit(date, id, Edit(rating = rating))
         app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
         val path = store.day(date).entries.firstOrNull { it.id == id }?.shown
         TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
@@ -536,7 +666,7 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     fun rate(date: String, id: String, rating: Int?) = launch {
-        store.edit(date, id, if (rating == null) Edit(clearRating = true) else Edit(rating = rating))
+        sEdit(date, id, if (rating == null) Edit(clearRating = true) else Edit(rating = rating))
         refreshNow()
     }
 
@@ -550,7 +680,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val before = e.note
         val add = text.trim()
         val note = if (before.isBlank()) add else "$before $add"
-        store.edit(d, i, Edit(note = note))
+        sEdit(d, i, Edit(note = note))
         refreshNow()
         scope.launch { runCatching { work { afterNote(d, i, add, spoken) } } }
         d to before
@@ -560,7 +690,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Puts a note back as it was (the Undo on the speaking card). */
     fun setNote(date: String, id: String, note: String) = launch {
-        store.edit(date, id, Edit(note = note))
+        sEdit(date, id, Edit(note = note))
         refreshNow()
     }
 
@@ -577,7 +707,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val e = find(date, id) ?: return
             if (tidy.isNotEmpty() && tidy != said && e.note.endsWith(said)) {
                 val next = e.copy(note = e.note.removeSuffix(said) + tidy)
-                store.edit(date, id, Edit(note = next.note))
+                sEdit(date, id, Edit(note = next.note))
                 record(AiChange(date, id, "Tidied your note", e, next))
             }
         }
@@ -597,7 +727,7 @@ class Tracker(private val app: ObsiTimeApp) {
             }
         }
         if (next != e) {
-            store.edit(date, id, Edit(path = next.path, note = next.note))
+            sEdit(date, id, Edit(path = next.path, note = next.note))
             record(AiChange(date, id, said2.joinToString(" · "), e, next))
         }
         if (idea != null && !idea.apply && idea.path != null) _state.update { it.copy(ideas = it.ideas + ("$date|$id" to idea.path!!)) }
@@ -608,7 +738,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Undoes a background change and remembers it, so the same move is not made again. */
     fun undo(c: AiChange) = launch {
-        store.edit(c.date, c.id, Edit(path = c.before.path, note = c.before.note))
+        sEdit(c.date, c.id, Edit(path = c.before.path, note = c.before.note))
         if (c.before.path != c.after.path) corrections.add(TimeCorrection(c.before.note.take(200), c.after.path, c.before.path, System.currentTimeMillis()))
         _state.update { s -> s.copy(changes = s.changes - c) }
         refreshNow()
@@ -620,7 +750,7 @@ class Tracker(private val app: ObsiTimeApp) {
     fun takeIdea(date: String, id: String) = launch {
         val p = _state.value.ideas["$date|$id"] ?: return@launch
         val e = find(date, id)
-        store.edit(date, id, Edit(path = p))
+        sEdit(date, id, Edit(path = p))
         _state.update { it.copy(ideas = it.ideas - "$date|$id") }
         if (e != null && e.path != p) corrections.add(TimeCorrection(e.note.take(200), e.path, p, System.currentTimeMillis()))
         refreshNow()
@@ -630,7 +760,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     fun edit(date: String, id: String, change: Edit) = launch {
         val before = find(date, id)
-        store.edit(date, id, change)
+        sEdit(date, id, change)
         // A path changed by hand after a suggestion teaches the suggester too.
         if (before != null && change.path != null && TimePaths.keyOf(change.path!!) != TimePaths.keyOf(before.path) && _state.value.changes.any { it.id == id })
             corrections.add(TimeCorrection(before.note.take(200), before.path, change.path!!, System.currentTimeMillis()))
@@ -640,19 +770,19 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Removes an entry. Returns it, so Undo can put it back with the same id. */
     suspend fun removeNow(date: String, id: String): Entry? = work {
         val e = find(date, id) ?: return@work null
-        store.remove(date, id)
+        sRemove(date, id)
         refreshNow()
         e
     }
 
     fun restore(date: String, e: Entry) = launch {
-        store.add(date, e.copy(device = "", date = "", line = -1), e.id)
+        sAdd(date, e.copy(device = "", date = "", line = -1), e.id)
         refreshNow()
     }
 
     /** Adds a finished entry: filling a gap. */
     fun add(date: String, path: String, start: Int, end: Int) = launch {
-        store.add(date, Entry("", start, end, path, null, ""))
+        sAdd(date, Entry("", start, end, path, null, ""))
         refreshNow(recents = true)
     }
 
@@ -661,16 +791,16 @@ class Tracker(private val app: ObsiTimeApp) {
         // An entry with no end of its own (closed by the next start) splits at its counted end.
         val end = e.end ?: e.until.takeIf { !e.running } ?: return@launch
         if (at <= e.start || at >= end) return@launch
-        store.edit(date, e.id, Edit(end = at))
-        store.add(date, Entry("", at, end, e.path, e.rating, ""))
+        sEdit(date, e.id, Edit(end = at))
+        sAdd(date, Entry("", at, end, e.path, e.rating, ""))
         refreshNow()
     }
 
     /** Joins an entry with the next one: this one runs to the next one's end, and the next one goes. */
     fun mergeNext(date: String, e: DayEntry, next: DayEntry) = launch {
         val note = listOf(e.note, next.note).filter { it.isNotBlank() }.joinToString(" ")
-        if (next.end == null) store.edit(date, e.id, Edit(clearEnd = true, note = note)) else store.edit(date, e.id, Edit(end = next.end, note = note))
-        store.remove(next.date, next.id)
+        if (next.end == null) sEdit(date, e.id, Edit(clearEnd = true, note = note)) else sEdit(date, e.id, Edit(end = next.end, note = note))
+        sRemove(next.date, next.id)
         refreshNow()
     }
 
@@ -690,7 +820,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     fun saveRow(row: PathRow) = launch { editSettings { it.saveRow(row) }; afterShared() }
 
-    fun rename(from: String, to: String) = launch { editSettings { it.rename(from, to) }; afterShared(recents = true) }
+    fun rename(from: String, to: String) = launch { editSettings { it.rename(from, to) }; stale = true; deep = true; afterShared(recents = true) }
 
     /**
      * This phone takes a new device name. Its place in the settings file's devices (and the totals writer, when it
@@ -719,11 +849,11 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun countIn(from: StorageMode): Int = work { store.countIn(from) }
 
     /** Moves every entry from the old storage mode to the one set now. */
-    suspend fun move(from: StorageMode) = work { store.moveEntries(from).also { refreshNow(recents = true) } }
+    suspend fun move(from: StorageMode) = work { store.moveEntries(from).also { stale = true; deep = true; refreshNow(recents = true) } }
 
     suspend fun conflicts() = work { store.conflictCopies() }
 
-    suspend fun merge(copy: String, original: String) = work { store.mergeCopy(copy, original).also { refreshNow() } }
+    suspend fun merge(copy: String, original: String) = work { store.mergeCopy(copy, original).also { stale = true; deep = true; refreshNow() } }
 
     /** Adds the Time section to the daily template. Returns the template's path, or null when there is none. */
     suspend fun addSectionToTemplate(): String? = work { store.addSectionToTemplate() }
@@ -794,6 +924,7 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun midnight() = work {
         Alarms.armDaily(app)
         clearCache()
+        stale = true
         refreshNow(recents = true)
     }
 
@@ -832,6 +963,7 @@ class Tracker(private val app: ObsiTimeApp) {
             }
         }
         runCatching { importLog.appendText(log.toString()) }
+        stale = true; deep = true
         refreshNow(recents = true)
         n
     }
@@ -858,6 +990,7 @@ class Tracker(private val app: ObsiTimeApp) {
             n += here
         }
         importLog.delete()
+        stale = true; deep = true
         refreshNow(recents = true)
         n
     }
@@ -865,6 +998,16 @@ class Tracker(private val app: ObsiTimeApp) {
     companion object {
         /** The region imported lines go in: `%% hours import %%`. */
         const val IMPORT = "import"
+
+        /** Days read at start, before anything shows: Log's first window and a month of Review. */
+        const val WARM_DAYS = 62
+
+        /** How far back the background keeps reading, a window of [WARM_STEP] days at a time. */
+        const val YEAR_DAYS = 400
+        const val WARM_STEP = 30
+
+        /** Days per job when the recent window is read again. */
+        const val CHUNK = 16
     }
 }
 

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import app.obsi.core.ui.Tabular
 import app.obsi.core.share.SharedSettings
 import app.obsi.core.share.SharedStyle
 import app.obsi.core.time.Entry
@@ -216,11 +218,16 @@ private fun WhatPage() {
             },
         ) { s ->
             when (s) {
-                0 -> BigControl(Icons.Rounded.PlayArrow, "Start", main = true, onClick = { step = 1 }, onHold = null, holdLabel = "")
-                1 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                    Text("School › Math", style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant)
-                    Text("0:42:%02d".format(sec % 60), style = MaterialTheme.typography.displaySmall)
-                    BigControl(Icons.Rounded.Stop, "Stop", main = true, onClick = { step = 2 }, onHold = null, holdLabel = "", size = 56.dp)
+                // The same Start and running block as the time log, so the first screen after this looks familiar.
+                0 -> HoldPill("Start", onClick = { step = 1 }, onHold = null, holdLabel = "", modifier = Modifier.width(220.dp))
+                1 -> Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text("School › Math", style = MaterialTheme.typography.titleMedium)
+                    Text("42:%02d".format(sec % 60), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
+                    Text("Since 10:52", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                    Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        HoldPill("Stop", onClick = { step = 2 }, onHold = null, holdLabel = "", modifier = Modifier.weight(1f))
+                        PillButton("Switch task", { step = 2 }, Modifier.weight(1f), tone = PillTone.Quiet)
+                    }
                 }
                 2 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.m)) {
                     Text("How did it go?", style = MaterialTheme.typography.titleMedium)

@@ -21,7 +21,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -36,7 +35,6 @@ import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.NoticeCard
 import app.obsi.core.ui.PathDot
-import app.obsi.core.ui.PathPicker
 import app.obsi.core.ui.PillButton
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SheetPages
@@ -90,9 +88,8 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     var step by remember { mutableStateOf<String?>(null) }
 
     // The other entries of the day, to say what saving would trim.
-    val others by produceState(emptyList<DayEntry>(), draft.date, s.today) {
-        value = runCatching { app.tracker.days(draft.date, draft.date).firstOrNull()?.entries.orEmpty() }.getOrDefault(emptyList())
-    }
+    // From memory, so the sheet opens with them; today is the live one.
+    val others = rememberDay(draft.date)?.entries.orEmpty()
     val trims = end?.let { EntryMath.overlaps(others, src?.id, start, it) }.orEmpty()
     val valid = TimePaths.cleanPath(path).isNotEmpty() && (if (running) true else (end ?: 0) > start)
     val minutes = (end ?: src?.until ?: start) - start
@@ -115,7 +112,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
             when (page) {
-                "path" -> PathPicker(
+                "path" -> TimePathPicker(
                     known = s.known, recents = s.recents, rows = s.rows, title = "Path",
                     today = s.today?.rolled.orEmpty(), onBack = { step = null },
                     onPick = { p, _ -> path = TimePaths.cleanPath(p); step = null },
@@ -165,7 +162,6 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     if (s.shared.rating != "off") { CapsLabel("How it went"); RatingRow(rating, { rating = it }) }
                     CapsLabel("Tags")
                     TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)
-                    CapsLabel("Note")
                     NoteField(note, { note = it })
                     PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
                     if (src != null) GroupCard(Modifier.padding(top = Space.s)) {

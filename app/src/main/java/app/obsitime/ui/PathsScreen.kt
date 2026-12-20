@@ -61,6 +61,7 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.PathDot
 import app.obsi.core.ui.SearchField
 import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.TextStep
@@ -84,11 +85,8 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     val phone by app.phone.state.collectAsState()
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
-    var week by remember { mutableStateOf<List<Day>>(emptyList()) }
-    LaunchedEffect(s.today) {
-        val r = Ranges.of("week", s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now()))
-        week = runCatching { app.tracker.days(r.from, minOf(r.to, s.today?.date ?: r.to)) }.getOrDefault(emptyList())
-    }
+    val weekRange = Ranges.of("week", s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now()))
+    val week = rememberDays(weekRange.from, minOf(weekRange.to, s.today?.date ?: weekRange.to)).orEmpty()
     val totals = remember(week) { HashMap<String, Int>().also { m -> week.forEach { d -> d.rolled.forEach { (k, v) -> m[k] = (m[k] ?: 0) + v } } } }
     val all = remember(s.known, s.rows) {
         (s.known + s.rows.values.map { it.path }).flatMap { TimePaths.ancestors(it) }.distinctBy { TimePaths.keyOf(it) }.sortedBy { it.lowercase() }
@@ -96,7 +94,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     val shown = if (query.isBlank()) all else all.filter { TimePaths.matchPath(query, it, s.rows[TimePaths.keyOf(it)]?.let { r -> r.keywords + r.aliases }.orEmpty()) > 0 }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        SheetHeader("Paths", onBack = onBack)
+        DataPageTop("Paths", onBack)
         SearchField(query, { query = it }, "Search paths", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
         if (all.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from Today. Type a path like School/Math to make it.")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
@@ -131,8 +129,9 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
     var page by remember { mutableStateOf(PPage.Main) }
     val fav = phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(path) }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
-        AnimatedContent(page, label = "path") { p ->
-            when (p) {
+        // Steps slide in the same sheet, like every Obsi sheet (core's SheetPages).
+        SheetPages(if (page == PPage.Main) null else page, onBack = { page = PPage.Main }) { at ->
+            when (at ?: PPage.Main) {
                 PPage.Main -> Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l)) {
                     SheetHeader(path, subtitle = row.aliases.takeIf { it.isNotEmpty() }?.let { "Also: " + it.joinToString(", ") })
                     GroupCard {
@@ -163,25 +162,8 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                 PPage.Keywords -> TextStep("Keywords", initial = row.keywords.joinToString(", "), placeholder = "eat, food, lunch", onBack = { page = PPage.Main }) { t ->
                     app.tracker.saveRow(row.copy(path = path, keywords = t.split(',').map { it.trim() }.filter { it.isNotEmpty() })); page = PPage.Main
                 }
-                PPage.Colour -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.xl)) {
-                    SheetHeader("Colour", onBack = { page = PPage.Main })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                        PALETTE.forEach { hex ->
-                            val c = Color(android.graphics.Color.parseColor(hex))
-                            val picked = row.colour.equals(hex, true)
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(c)
-                                    .then(if (picked) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                    .clickable { app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main },
-                            )
-                        }
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable { app.tracker.saveRow(row.copy(path = path, colour = "")); page = PPage.Main },
-                            contentAlignment = Alignment.Center,
-                        ) { Text("None", style = MaterialTheme.typography.labelSmall) }
-                    }
-                    Text("Paths under it take its colour, unless they have their own.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.l))
+                PPage.Colour -> ColourStep(path, row.colour, onBack = { page = PPage.Main }) { hex ->
+                    app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main
                 }
             }
         }

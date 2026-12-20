@@ -1,6 +1,7 @@
 package app.obsitime.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -8,10 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +26,10 @@ import app.obsi.core.time.ConflictCopy
 import app.obsi.core.time.KeyName
 import app.obsi.core.time.StorageMode
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.PillTone
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
 import app.obsi.core.ui.Section
 import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
@@ -53,7 +56,7 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
     fun set(field: String, f: (app.obsi.core.time.TimeSettings) -> app.obsi.core.time.TimeSettings) = app.tracker.setShared(field, f)
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        SheetHeader("Storage", onBack = onBack)
+        DataPageTop("Storage", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
             Section("Where entries go", footer = when (s.storage) {
                 StorageMode.DailyNote -> "In a Time section of each daily note, with totals in its front matter. No new files."
@@ -150,20 +153,27 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
     }
 
     moveFrom?.let { (from, n) ->
-        AlertDialog(
-            onDismissRequest = { moveFrom = null },
-            title = { Text("Move $n entries?") },
-            text = { Text("They are still in the old place. Move them so everything is in one place. Each one is checked before the old copy goes.") },
-            confirmButton = {
-                TextButton(onClick = {
+        // A question about the screen's own data: a sheet with one main answer, like every Obsi sheet.
+        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        SmoothSheet(onDismissRequest = { moveFrom = null }, sheetState = sheet) {
+            Column(
+                Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                SheetHeader(if (n == 1) "Move 1 entry?" else "Move $n entries?")
+                Text(
+                    "They are still in the old place. Moving puts everything in one place, and checks each one before the old copy goes.",
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PillButton("Move", {
                     moveFrom = null
                     scope.launch {
                         val r = runCatching { app.tracker.move(from) }.getOrNull()
                         say.show(if (r == null) "Could not move them" else if (r.kept > 0) "Moved ${r.moved}. ${r.kept} kept in the old place." else "Moved ${r.moved}")
                     }
-                }) { Text("Move") }
-            },
-            dismissButton = { TextButton(onClick = { moveFrom = null }) { Text("Leave them") } },
-        )
+                }, Modifier.padding(top = Space.s))
+                PillButton("Leave them", { moveFrom = null }, tone = PillTone.Quiet)
+            }
+        }
     }
 }

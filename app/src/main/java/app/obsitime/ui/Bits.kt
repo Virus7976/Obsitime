@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.obsi.core.ui.PillTone
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.notify.TimeActions
 import app.obsi.core.ui.DrawerMenu
@@ -120,19 +121,35 @@ fun Modifier.holdable(onHold: (() -> Unit)?, holdLabel: String = "More", onClick
 }
 
 /**
- * The big round-cornered control at the bottom right of the time log (Start, Stop, Switch), in thumb reach.
- * [main] is the one thing that needs you, in the accent; the other is quiet.
+ * Core's PillButton (full width, 52dp, fully round) that also has a hold: tap does the usual, hold opens its hold
+ * menu. Start and Stop on the time log. Main is inverse colours, like the main action of every Obsi sheet.
  */
 @Composable
-fun BigControl(icon: ImageVector, label: String, main: Boolean, onClick: () -> Unit, onHold: (() -> Unit)?, holdLabel: String, modifier: Modifier = Modifier, size: Dp = 72.dp) {
+fun HoldPill(
+    text: String,
+    onClick: () -> Unit,
+    onHold: (() -> Unit)?,
+    holdLabel: String,
+    modifier: Modifier = Modifier,
+    tone: PillTone = PillTone.Main,
+) {
     val scheme = MaterialTheme.colorScheme
+    val (bg, fg) = when (tone) {
+        PillTone.Main -> scheme.onSurface to scheme.surface
+        PillTone.Quiet -> scheme.surfaceContainerHighest to scheme.onSurface
+        PillTone.Danger -> scheme.error to scheme.onError
+    }
     Box(
-        modifier.size(size).clip(RoundedCornerShape(Radius.group))
-            .background(if (main) scheme.primary else scheme.surfaceContainerHigh)
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(bg)
             .holdable(onHold, holdLabel, onClick)
-            .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button },
+            .semantics(mergeDescendants = true) { role = Role.Button },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(if (size >= 64.dp) 32.dp else 24.dp), tint = if (main) scheme.onPrimary else scheme.onSurface) }
+    ) {
+        Text(
+            text, Modifier.padding(horizontal = Space.xl, vertical = Space.m),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = fg,
+        )
+    }
 }
 
 // ------------------------------------------------------------ The calm hold menu

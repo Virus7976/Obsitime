@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -155,7 +156,8 @@ fun DayGroup(
     today: String,
     open: Boolean,
     rows: Map<String, PathRow>,
-    nowMs: Long,
+    /** The clock; read only by the live parts (the running row, today's strip and total), so the rest stays still. */
+    nowMs: () -> Long,
     runningStartMs: Long,
     picked: Set<String>,
     onToggle: () -> Unit,
@@ -167,7 +169,8 @@ fun DayGroup(
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
-    val sum = total ?: liveTotal(day, nowMs, runningStartMs)
+    val live = day.entries.any { it.running }
+    val sorted = remember(entries) { entries.sortedByDescending { it.start } }
     GroupCard(modifier) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -179,31 +182,54 @@ fun DayGroup(
                 Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.m))
                 Text(dayTitle(day.date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                if (sum > 0) RowValue(TimeDates.duration(sum))
+                if (total != null) { if (total > 0) RowValue(TimeDates.duration(total)) }
+                else if (live) LiveTotal(day, nowMs, runningStartMs)
+                else if (day.total > 0) RowValue(TimeDates.duration(day.total))
             }
             // The strip: a larger target than it looks, so a thumb can open the day view.
             Box(
                 Modifier.fillMaxWidth().height(20.dp).clickable(onClickLabel = "Open the day", onClick = onStrip)
                     .padding(start = Space.l + 24.dp + Space.m, end = Space.l, top = 4.dp, bottom = 12.dp),
-            ) { DayStripBar(day, rows, nowMin = if (isToday) minuteNow(nowMs) else null) }
+            ) { if (isToday) TodayStrip(day, rows, nowMs) else DayStripBar(day, rows) }
             AnimatedVisibility(
                 open && entries.isNotEmpty(),
                 enter = expandVertically(LocalSpring.current.spec()) + fadeIn(),
                 exit = shrinkVertically(LocalSpring.current.spec()) + fadeOut(),
             ) {
                 Column {
-                    entries.sortedByDescending { it.start }.forEach { e ->
-                        EntryRow(
+                    sorted.forEach { e ->
+                        androidx.compose.runtime.key(e.date, e.id) { EntryRow(
                             e, rows,
-                            live = if (e.running) liveDuration(nowMs - runningStartMs) else null,
+                            live = if (e.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
                             picked = if (picked.isEmpty()) null else key(e) in picked,
                             onClick = { onEntry(e) }, onHold = { onEntryHold(e) },
-                        )
+                        ) }
                     }
                 }
             }
         }
     }
+}
+
+/** A day total that counts the running entry up to now. Only this redraws as the clock ticks. */
+@Composable
+private fun LiveTotal(day: Day, nowMs: () -> Long, startMs: Long) {
+    val sum = liveTotal(day, nowMs(), startMs)
+    if (sum > 0) RowValue(TimeDates.duration(sum))
+}
+
+/** Today's strip, growing with the running entry: it redraws when the minute changes, not every second. */
+@Composable
+private fun TodayStrip(day: Day, rows: Map<String, PathRow>, nowMs: () -> Long) {
+    val clock by androidx.compose.runtime.rememberUpdatedState(nowMs)
+    val minute by remember { androidx.compose.runtime.derivedStateOf { minuteNow(clock()) } }
+    DayStripBar(day, rows, nowMin = minute)
+}
+
+/** The ticking duration of the running row. Only this redraws each second. */
+@Composable
+private fun LiveDuration(live: () -> String, modifier: Modifier = Modifier) {
+    RollingText(live(), MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular), modifier, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** The key of an entry in a pick: "date|id". */
@@ -215,7 +241,7 @@ fun key(e: DayEntry): String = e.date + "|" + e.id
  * [picked] non-null shows the pick state (picking many).
  */
 @Composable
-fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: String?, picked: Boolean?, onClick: () -> Unit, onHold: () -> Unit) {
+fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, picked: Boolean?, onClick: () -> Unit, onHold: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colour = pathColour(e.shown, rows)
     val face = faceName(e.rating)
@@ -241,7 +267,7 @@ fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: String?, picked: Boo
             Text(line, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (live != null) {
-            RollingText(live, MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular), Modifier.padding(start = Space.m), color = scheme.onSurface)
+            LiveDuration(live, Modifier.padding(start = Space.m))
             Icon(Icons.Rounded.Timer, null, Modifier.padding(start = Space.s).size(22.dp), tint = scheme.primary)
         } else RowValue(TimeDates.duration(e.min))
         if (picked == true) Icon(Icons.Rounded.CheckCircle, null, Modifier.padding(start = Space.s).size(22.dp), tint = scheme.primary)

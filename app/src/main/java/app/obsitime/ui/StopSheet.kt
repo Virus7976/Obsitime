@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import app.obsi.core.ui.ObsiField
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
@@ -44,12 +45,12 @@ fun breadcrumb(path: String): String = TimePaths.segments(path).joinToString(" â
 /** The one-line note. The keyboard's own mic dictates into it. Tags typed as #words stay in it. */
 @Composable
 fun NoteField(note: String, onNote: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "What did you do?") {
-    OutlinedTextField(
-        note, { onNote(it.replace('\n', ' ')) },
-        modifier.fillMaxWidth(),
-        placeholder = { Text(placeholder) },
-        maxLines = 3,
-        shape = RoundedCornerShape(Radius.tile),
+    // Core's one text box, the same as every Obsi sheet's.
+    ObsiField(
+        note, { onNote(it.replace('\n', ' ')) }, label = "Note",
+        modifier = modifier,
+        placeholder = placeholder,
+        singleLine = false, maxLines = 3,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
     )
 }
@@ -92,7 +93,6 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                     if (rates) RatingRow(rating, { rating = it })
                     CapsLabel("Tags")
                     TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)
-                    CapsLabel("Note")
                     NoteField(note, { note = it })
                     PillButton("Save", ::save, Modifier.padding(top = Space.s))
                     Caption("The time is already saved.")

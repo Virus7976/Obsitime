@@ -2,7 +2,6 @@ package app.obsitime.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,12 +36,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,8 +62,9 @@ import app.obsi.core.time.DayEntry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.EmptyState
+import app.obsi.core.ui.MenuChip
+import app.obsi.core.ui.MenuChoice
 import app.obsi.core.ui.ListRow
-import app.obsi.core.ui.LocalSpring
 import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPick
 import app.obsi.core.ui.RoundIconButton
@@ -82,7 +80,6 @@ import app.obsitime.data.LogFilter
 import app.obsitime.data.Range
 import app.obsitime.data.Ranges
 import app.obsitime.data.ReviewMath
-import app.obsitime.data.YearCell
 
 /**
  * Review (brief "Review"): was the time worth it? A range you step or swipe (day, week, month, year or your own
@@ -115,13 +112,15 @@ fun ReviewScreen() {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                listOf("day" to "Day", "week" to "Week", "month" to "Month", "year" to "Year", "custom" to "Custom").forEach { (k, label) ->
-                    FilterChip(selected = kind == k, onClick = { if (k == "custom") choose = "from" else kind = k }, label = { Text(label) })
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
-                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            // One chip for the kind of range (core's rule: one chip that opens its choices, not a row of buttons),
+            // the range itself, and the arrows to step it.
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                MenuChip(
+                    listOf(MenuChoice("week", "Week"), MenuChoice("day", "Day"), MenuChoice("month", "Month"), MenuChoice("year", "Year"), MenuChoice("custom", "Your dates")),
+                    kind, { k -> if (k == "custom") choose = "from" else kind = k },
+                )
+                Spacer(Modifier.width(Space.m))
+                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Earlier", { step(-1) })
                 Spacer(Modifier.width(Space.s))
                 if (range.to < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Later", { step(1) })
@@ -197,21 +196,16 @@ object ReviewSnack {
     val host = androidx.compose.material3.SnackbarHostState()
 }
 
-/** One range's review. Numbers count up once when it opens. */
+/** One range's review. */
 @Composable
 private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
-    val days by produceState<List<Day>?>(null, r, s.today) {
-        value = runCatching { app.tracker.days(r.from, minOf(r.to, today)) }.getOrNull() ?: value
-    }
-    val list = days ?: return
+    // From the tracker's memory, so stepping ranges and switching tabs draw at once.
+    val list = rememberDays(r.from, minOf(r.to, today)) ?: return
     var open by rememberSaveable(r) { mutableStateOf("") }
-    val (good, total) = ReviewMath.worth(list)
-    val rated = ReviewMath.rated(list)
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val count by animateIntAsState(if (shown) total else 0, LocalSpring.current.spec(), label = "total")
+    val (good, total) = remember(list) { ReviewMath.worth(list) }
+    val rated = remember(list) { ReviewMath.rated(list) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
         if (total == 0) {
@@ -222,7 +216,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
         // The one number, and the ring that says how much of it was good.
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s).clickable { onLog(LogFilter(range = r)) }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(TimeDates.duration(count), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
+                Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
                 Text("tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (rated > 0) ValueRing(
@@ -231,7 +225,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             )
         }
 
-        val where = ReviewMath.where(list, open)
+        val where = remember(list, open) { ReviewMath.where(list, open) }
         Section(
             if (open.isEmpty()) "Where it went" else breadcrumb(open),
             action = if (open.isEmpty()) null else ({ RowAction("Up", { open = TimePaths.parentOf(open) }) }),
@@ -255,7 +249,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             } else ListRow("Nothing rated yet", value = null)
         }
 
-        val tags = ReviewMath.byTag(list)
+        val tags = remember(list) { ReviewMath.byTag(list) }
         if (tags.isNotEmpty()) Section("By tag") {
             val max = tags.first().second.coerceAtLeast(1)
             tags.take(8).forEach { (t, m) ->
@@ -264,12 +258,12 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             }
         }
 
-        val hours = ReviewMath.ratingByHour(list)
+        val hours = remember(list) { ReviewMath.ratingByHour(list) }
         if (hours.any { it != null }) Section("When it goes well", footer = "Each cell is an hour of the day. Brighter is better rated.") {
             HourStrip(hours) { h -> onLog(LogFilter(hour = h, range = r)) }
         }
 
-        val gaps = ReviewMath.gaps(list).filter { it.second >= 5 }
+        val gaps = remember(list) { ReviewMath.gaps(list).filter { it.second >= 5 } }
         if (gaps.isNotEmpty()) Section("Untracked") {
             gaps.take(7).forEach { (d, m) -> ListRow(dayTitle(d, today), value = TimeDates.duration(m), onClick = { onDay(d) }) }
         }
@@ -308,15 +302,9 @@ private fun HourStrip(hours: List<Double?>, onHour: (Int) -> Unit) {
  */
 @Composable
 private fun YearOfWorth(r: Range, today: String, onDay: (String) -> Unit) {
-    val app = LocalContext.current.applicationContext as ObsiTimeApp
     val year = r.from.take(4).toIntOrNull() ?: return
-    val cells by produceState<List<YearCell>?>(null, year) {
-        value = runCatching {
-            val last = minOf("%04d-12-31".format(year), today)
-            ReviewMath.year(app.tracker.days("%04d-01-01".format(year), last), year, today)
-        }.getOrNull()
-    }
-    val list = cells ?: return
+    val yearDays = rememberDays("%04d-01-01".format(year), minOf("%04d-12-31".format(year), today)) ?: return
+    val list = remember(yearDays, year, today) { runCatching { ReviewMath.year(yearDays, year, today) }.getOrNull() } ?: return
     if (list.none { it.tracked > 0 }) return
     val scheme = MaterialTheme.colorScheme
     val goodDays = list.count { (it.good ?: 0f) >= 0.5f }

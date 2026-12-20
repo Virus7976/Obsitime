@@ -62,7 +62,7 @@ fun RemindersScreen(onBack: () -> Unit) {
     fun set(field: String, f: (app.obsi.core.time.TimeSettings) -> app.obsi.core.time.TimeSettings) = app.tracker.setShared(field, f)
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        SheetHeader("Notifications", onBack = onBack)
+        DataPageTop("Notifications", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
             if (!allowed) Section("Off", footer = "Without notifications, ObsiTime cannot show what runs or ask how it went.") {
                 ListRow("Allow notifications", onClick = { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) })

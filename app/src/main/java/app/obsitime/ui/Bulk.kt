@@ -24,7 +24,7 @@ import app.obsi.core.time.Edit
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.BulkWords
 import app.obsi.core.ui.Caption
-import app.obsi.core.ui.PathPicker
+import app.obsi.core.ui.awaitOpen
 import app.obsi.core.ui.SelectAction
 import app.obsi.core.ui.SelectBar
 import app.obsi.core.ui.SheetHeader
@@ -83,8 +83,8 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     SmoothSheet(onDismissRequest = { step = null }, sheetState = sheet) {
         when (page) {
-            "path" -> PathPicker(
-                known = s.known, recents = s.recents, rows = s.rows, title = "Change path",
+            "path" -> TimePathPicker(
+                known = s.known, recents = s.recents, rows = s.rows, title = "Change path", ready = { sheet.awaitOpen() },
                 onPick = { p, _ ->
                     val path = TimePaths.cleanPath(p)
                     val n = keys.size
