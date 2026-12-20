@@ -20,11 +20,21 @@ class TimeReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
+        // A path started from a card after a stop ("Start Eating"): that card has done its job.
+        if (act is Act.Start && extras[TimeActions.EXTRA_FROM] == "notification") {
+            app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
+        }
         val done = goAsync()
         app.tracker.scope.launch {
             try {
                 // A broadcast has about 10 seconds; a slow cloud folder must not get the app stopped.
                 withTimeoutOrNull(9_000) { handle(app, act) }
+                // Every start from a notification, widget or alarm teaches the launcher's ranking too.
+                when (act) {
+                    is Act.Start -> Shortcuts.used(app, act.path)
+                    is Act.Toggle -> if (app.tracker.state.value.running != null) Shortcuts.used(app, act.path)
+                    else -> {}
+                }
             } finally {
                 done.finish()
             }

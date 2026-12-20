@@ -115,6 +115,17 @@
             android:text="@string/widget_good" />
     </LinearLayout>
 
+    <!-- Today on a 24-hour track (wide widget only, once something was tracked today). -->
+    <ImageView
+        android:id="@+id/ot_strip"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

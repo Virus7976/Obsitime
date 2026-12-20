@@ -7,36 +7,91 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimePaths
+import app.obsitime.ObsiTimeApp
 import app.obsitime.R
 import app.obsitime.ui.StartActivity
 
 /**
- * The launcher shortcuts: the top 4 paths on a long press of the icon, and any path pinned to the home screen.
- * A shortcut starts its path and shows nothing (design §2).
+ * The launcher shortcuts (long press on the icon): while something runs, **Stop** first, then the likeliest paths
+ * for this hour and weekday; while idle, the top 4 paths. Each can be pinned to the home screen. A shortcut acts
+ * and shows nothing but a toast (design §2). Every tap is reported to the launcher ([used]), so launchers that
+ * learn from it (and Android's own suggestions) rank them too.
+ *
+ * Every intent carries the [Trust] token, so StartActivity knows a shortcut is ours even with Automation off.
  */
 object Shortcuts {
+    /** The dynamic Stop shortcut's id (not "stop": that was the old static one, now gone from shortcuts.xml). */
+    const val STOP_ID = "stop-now"
+    /** Launchers show about four shortcuts with the static "Start…" one. */
+    private const val MAX = 4
+
     @Volatile private var last: List<String> = emptyList()
+    @Volatile private var pinsMarked = false
 
     fun idOf(path: String) = "path:" + TimePaths.keyOf(path)
 
-    fun info(context: Context, path: String, rank: Int = 0): ShortcutInfoCompat {
-        val i = Intent(context, StartActivity::class.java).setAction(StartActivity.ACTION_START).putExtra(StartActivity.EXTRA_PATH, path)
-        return ShortcutInfoCompat.Builder(context, idOf(path))
+    private fun startIntent(context: Context, path: String) =
+        Trust.mark(context, Intent(context, StartActivity::class.java).setAction(StartActivity.ACTION_START).putExtra(StartActivity.EXTRA_PATH, path))
+
+    fun info(context: Context, path: String, rank: Int = 0): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, idOf(path))
             .setShortLabel(TimePaths.leafOf(path).ifEmpty { path }.take(25))
             .setLongLabel("Start $path".take(45))
             .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_path))
-            .setIntent(i)
+            .setIntent(startIntent(context, path))
             .setRank(rank)
             .build()
+
+    private fun stopInfo(context: Context, running: String): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, STOP_ID)
+            .setShortLabel("Stop")
+            .setLongLabel("Stop ${TimePaths.leafOf(running).ifEmpty { running }}".take(45))
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_widget_stop))
+            .setIntent(Trust.mark(context, Intent(context, StartActivity::class.java).setAction(StartActivity.ACTION_STOP)))
+            .setRank(0)
+            .build()
+
+    /**
+     * What the icon's long press lists, in order: "stop:<path>" while [running], then paths. Pure, so the rule is
+     * tested: archived paths and the running one never show, never one path twice, at most [max] in all.
+     */
+    fun plan(ranked: List<String>, rows: Map<String, PathRow>, running: String?, max: Int = MAX): List<String> {
+        val runKey = running?.let { TimePaths.keyOf(it) }
+        val paths = ranked.filter { rows[TimePaths.keyOf(it)]?.archived != true && TimePaths.keyOf(it) != runKey }
+            .distinctBy { TimePaths.keyOf(it) }
+        return if (running != null) listOf("stop:$running") + paths.take(max - 1) else paths.take(max)
     }
 
-    /** Sets the top 4 recent paths as the icon's shortcuts. Does nothing when they did not change. */
-    fun update(context: Context, recents: List<String>, rows: Map<String, PathRow>) {
-        val top = recents.filter { rows[TimePaths.keyOf(it)]?.archived != true }.take(4)
-        if (top == last) return
-        last = top
+    /**
+     * Sets the icon's shortcuts from [ranked] (the likeliest paths now, best first). Does nothing when nothing
+     * changed. The running path is read from the tracker.
+     */
+    fun update(context: Context, ranked: List<String>, rows: Map<String, PathRow>) {
+        val running = (context.applicationContext as? ObsiTimeApp)?.tracker?.state?.value?.running?.shown
+        val want = plan(ranked, rows, running)
+        markPins(context)
+        if (want == last) return
+        last = want
         runCatching {
-            ShortcutManagerCompat.setDynamicShortcuts(context, top.mapIndexed { i, p -> info(context, p, i) })
+            val list = want.mapIndexed { i, w ->
+                if (w.startsWith("stop:")) stopInfo(context, w.removePrefix("stop:")) else info(context, w, i)
+            }
+            ShortcutManagerCompat.setDynamicShortcuts(context, list)
+        }
+    }
+
+    /**
+     * Once per run: pinned path shortcuts made before the token existed get it now (updateShortcuts reaches
+     * pinned ones), so they keep working with Automation off on phones before Android 14.
+     */
+    private fun markPins(context: Context) {
+        if (pinsMarked) return
+        pinsMarked = true
+        runCatching {
+            val pins = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+                .filter { it.id.startsWith("path:") }
+                .mapNotNull { s -> s.intent?.getStringExtra(StartActivity.EXTRA_PATH)?.takeIf { it.isNotBlank() }?.let { info(context, it) } }
+            if (pins.isNotEmpty()) ShortcutManagerCompat.updateShortcuts(context, pins)
         }
     }
 
@@ -51,5 +106,10 @@ object Shortcuts {
     /** Tells the launcher a path was used, so it ranks it (and may suggest it). */
     fun used(context: Context, path: String) {
         runCatching { ShortcutManagerCompat.reportShortcutUsed(context, idOf(path)) }
+    }
+
+    /** Tells the launcher Stop was used. */
+    fun usedStop(context: Context) {
+        runCatching { ShortcutManagerCompat.reportShortcutUsed(context, STOP_ID) }
     }
 }

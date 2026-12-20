@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The two fixed shortcuts on the app icon. The top 4 paths are added beside them while you use the app. -->
+<!-- The one fixed shortcut on the app icon. Stop (while something runs) and the likeliest paths are added
+     beside it by system/Shortcuts.kt, with the app's own token, so they work with Automation off. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -10,17 +11,6 @@
         <intent
             android:action="app.obsitime.PICK"
             android:targetClass="app.obsitime.ui.PickActivity"
-            android:targetPackage="app.obsitime" />
-    </shortcut>
-    <shortcut
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_path"
-        android:shortcutId="stop"
-        android:shortcutLongLabel="@string/shortcut_stop_long"
-        android:shortcutShortLabel="@string/shortcut_stop">
-        <intent
-            android:action="app.obsitime.STOP"
-            android:targetClass="app.obsitime.ui.StartActivity"
             android:targetPackage="app.obsitime" />
     </shortcut>
 </shortcuts>

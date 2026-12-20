@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.core.widget.RemoteViewsCompat
 import app.obsi.core.time.PathRow
+import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.notify.TimeActions
 import app.obsitime.ObsiTimeApp
@@ -109,6 +110,7 @@ object Widgets {
             // Gone again in 2 minutes (an inexact alarm that does not wake the phone).
             WidgetState.rateEndsAt(p.lastStop, now)?.let { Alarms.set(app, TimeActions.ALARM_WIDGET, it + 1_000, wake = false) }
         }
+        drawStrip(app, v, wid, narrow)
         val config = p.tasks[wid] ?: TasksConfig()
         val archived = s.rows.filterValues { it.archived }.keys
         val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run?.shown, archived)
@@ -133,6 +135,24 @@ object Widgets {
         )
         v.setPendingIntentTemplate(R.id.ot_list, template)
         return v
+    }
+
+    /** Today's strip on a wide Tasks widget, only once something was tracked today. */
+    private fun drawStrip(app: ObsiTimeApp, v: RemoteViews, wid: Int, narrow: Boolean) {
+        val s = app.tracker.state.value
+        val day = s.today
+        val show = !narrow && day != null && (day.total > 0 || s.running != null)
+        v.setViewVisibility(R.id.ot_strip, if (show) View.VISIBLE else View.GONE)
+        if (!show || day == null) return
+        val dm = app.resources.displayMetrics
+        val opts = runCatching { AppWidgetManager.getInstance(app).getAppWidgetOptions(wid) }.getOrNull()
+        val wDp = (opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0).takeIf { it > 0 } ?: 250
+        val wPx = ((wDp - 20) * dm.density).toInt().coerceIn(40, 1600)
+        val hPx = (6 * dm.density).toInt().coerceAtLeast(3)
+        val nowMin = TimeDates.minuteOf(java.time.LocalDateTime.now())
+        val bmp = WidgetStrip.draw(WidgetStrip.parts(day, nowMin), wPx, hPx, app.getColor(R.color.ot_widget_pill)) { colour(app, it, s.rows) }
+        v.setImageViewBitmap(R.id.ot_strip, bmp)
+        v.setContentDescription(R.id.ot_strip, "Today, ${TimeDates.duration(day.total)} tracked")
     }
 
     // ------------------------------------------------------------ One task
