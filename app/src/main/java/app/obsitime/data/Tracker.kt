@@ -1,6 +1,6 @@
 package app.obsitime.data
 
-import android.app.NotificationManager
+import app.obsitime.system.DndPass
 import android.net.Uri
 import app.obsi.core.ai.Ai
 import app.obsi.core.ai.NoteTidy
@@ -871,8 +871,9 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
         val s = _state.value
         val nowPoint = store.nowPoint()
-        val nm = app.getSystemService(NotificationManager::class.java)
-        val dnd = (nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL) > NotificationManager.INTERRUPTION_FILTER_ALL
+        // Do Not Disturb holds a nudge back only when the phone would hide it: not when its channel may override
+        // DND, nor when DND lets reminders through.
+        val dnd = DndPass.hidesNudge(app)
         val block = TimeActions.nudgeBlock(s.shared, nowPoint.date, nowPoint.minute, s.running != null, dnd, p.nudgeStep, p.nudges)
         if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
         if (block == null) {

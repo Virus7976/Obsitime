@@ -77,7 +77,7 @@ class RunAlarms : BroadcastReceiver() {
         private const val EXTRA_ID = "id"
         private const val EXTRA_MINUTES = "minutes"
         private const val EXTRA_AT = "at"
-        private const val CHANNEL = "left-running"
+        const val CHANNEL = "left-running"
         private const val NOTE_LEFT = 7301
         private const val NOTE_FOCUS = 7302
         private const val PREFS = "run-alarms"
@@ -143,16 +143,21 @@ class RunAlarms : BroadcastReceiver() {
             pi(c, ACTION_FOCUS, runId, { putExtra(EXTRA_MINUTES, minutes) })?.let { set(c, it, System.currentTimeMillis() + minutes * 60_000L) }
         }
 
-        private fun channel(c: Context) {
+        /** Made each time before posting (cheap). With Do Not Disturb access it may also pass DND (see DndPass). */
+        fun ensureChannel(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = c.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL) != null) return
+            val dnd = DndPass.hasAccess(c)
+            if (nm.getNotificationChannel(CHANNEL) != null && !dnd) return
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Left running and focus", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "A timer that ran for hours, and the end of a focus stretch"
+                    if (dnd) setBypassDnd(true)
                 },
             )
         }
+
+        private fun channel(c: Context) = ensureChannel(c)
 
         private fun open(c: Context): PendingIntent =
             PendingIntent.getActivity(c, NOTE_LEFT, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -171,6 +176,7 @@ class RunAlarms : BroadcastReceiver() {
             val n = NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(app.targets.smallIcon)
                 .setContentTitle("Still $name?")
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentText(TimeDates.duration(minutes) + " so far")
                 .setContentIntent(open(app))
                 .setAutoCancel(true)
@@ -189,6 +195,7 @@ class RunAlarms : BroadcastReceiver() {
             val n = NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(app.targets.smallIcon)
                 .setContentTitle("$minutes min of $name is up")
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentText("Still running. Stop when you are done.")
                 .setContentIntent(open(app))
                 .setAutoCancel(true)

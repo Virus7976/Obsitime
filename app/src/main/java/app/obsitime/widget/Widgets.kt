@@ -23,6 +23,7 @@ import app.obsitime.data.TasksConfig
 import app.obsitime.data.WidgetState
 import app.obsitime.system.Alarms
 import app.obsitime.system.TimeReceiver
+import app.obsitime.ui.EntryActivity
 import app.obsitime.ui.PickActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,10 @@ object Widgets {
 
     private fun send(context: Context, code: Int, action: String, extras: Bundle.() -> Unit = {}): PendingIntent =
         PendingIntent.getBroadcast(context, code, Intent(context, TimeReceiver::class.java).setAction(action).putExtras(Bundle().apply(extras).apply { putString(TimeActions.EXTRA_FROM, "widget") }), IMMUTABLE)
+
+    /** The entry sheet over the home screen: edit what runs ([EntryActivity.MODE_EDIT]) or stop it and say how it went. */
+    private fun entry(context: Context, code: Int, mode: String): PendingIntent =
+        PendingIntent.getActivity(context, code, EntryActivity.intent(context, mode).putExtra(TimeActions.EXTRA_FROM, "widget"), IMMUTABLE)
 
     private fun picker(context: Context, code: Int): PendingIntent =
         PendingIntent.getActivity(context, code, Intent(context, PickActivity::class.java).putExtra(TimeActions.EXTRA_FROM, "widget").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE)
@@ -92,9 +97,11 @@ object Widgets {
             v.setTextViewText(R.id.ot_running_path, run.shown)
             v.setChronometer(R.id.ot_running_time, base(s.runningStartMs), null, true)
             v.setInt(R.id.ot_running_dot, "setColorFilter", colour(app, run.shown, s.rows))
-            v.setOnClickPendingIntent(R.id.ot_running_stop, send(app, WidgetState.code(wid, 1), TimeActions.STOP))
-            v.setOnClickPendingIntent(R.id.ot_running, picker(app, WidgetState.code(wid, 2)))
-            v.setContentDescription(R.id.ot_running, "Tracking ${run.shown}. Tap to switch.")
+            // Stop opens the same "How did it go?" sheet as Stop in the app; the row opens the entry for tags and a note.
+            // Switching is a tap on another path in the list below.
+            v.setOnClickPendingIntent(R.id.ot_running_stop, entry(app, WidgetState.code(wid, 1), EntryActivity.MODE_STOP))
+            v.setOnClickPendingIntent(R.id.ot_running, entry(app, WidgetState.code(wid, 2), EntryActivity.MODE_EDIT))
+            v.setContentDescription(R.id.ot_running, "Tracking ${run.shown}. Tap to add tags or a note.")
         }
         v.setOnClickPendingIntent(R.id.ot_start, picker(app, WidgetState.code(wid, 3)))
         if (rate) {
@@ -194,8 +201,8 @@ object Widgets {
             v.setViewVisibility(R.id.ot_now_dot, View.VISIBLE)
             v.setChronometer(R.id.ot_now_time, base(n.startMs), null, true)
             v.setInt(R.id.ot_now_dot, "setColorFilter", colour(app, n.path, s.rows))
-            v.setOnClickPendingIntent(R.id.ot_now_stop, send(app, WidgetState.code(wid, 1), TimeActions.STOP))
-            v.setOnClickPendingIntent(R.id.ot_now_body, picker(app, WidgetState.code(wid, 2)))
+            v.setOnClickPendingIntent(R.id.ot_now_stop, entry(app, WidgetState.code(wid, 1), EntryActivity.MODE_STOP))
+            v.setOnClickPendingIntent(R.id.ot_now_body, entry(app, WidgetState.code(wid, 2), EntryActivity.MODE_EDIT))
         } else {
             v.setViewVisibility(R.id.ot_now_time, View.GONE)
             v.setViewVisibility(R.id.ot_now_stop, View.GONE)

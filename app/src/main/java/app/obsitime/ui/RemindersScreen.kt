@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.obsi.core.time.notify.TimeChannels
 import app.obsi.core.ui.ListRow
+import app.obsitime.system.DndPass
 import app.obsi.core.ui.Section
 import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
@@ -55,6 +56,8 @@ fun RemindersScreen(onBack: () -> Unit) {
     var autoTags by remember { mutableStateOf(AutoTag.isOn(ctx)) }
     var leftOn by remember { mutableStateOf(RunAlarms.isOn(ctx)) }
     var leftHours by remember { mutableIntStateOf(RunAlarms.hours(ctx)) }
+    // Coming back from the phone's Do Not Disturb access page: make the channels again so a new grant counts now.
+    val dndOn = remember(tick) { DndPass.apply(ctx); DndPass.passes(ctx) }
     val leftChannel = remember(tick) {
         ctx.getSystemService(android.app.NotificationManager::class.java)?.getNotificationChannel("left-running") != null
     }
@@ -84,7 +87,7 @@ fun RemindersScreen(onBack: () -> Unit) {
                 }
             }
 
-            Section("Reminders", footer = "Nudges come after 20, 40 and 80 minutes with nothing running, then stop. Never on a day off, outside your hours, or in Do not disturb.") {
+            Section("Reminders", footer = "Nudges come after 20, 40 and 80 minutes with nothing running, then stop. Never on a day off or outside your hours.") {
                 ChoiceRow("Tracking", SettingChoices.MODE, s.mode,
                     subtitle = if (s.mode == "normal") "No nudges, no gaps" else null) { v -> set("mode") { it.copy(mode = v) } }
                 if (s.mode == "every-minute") SwitchRow("Nudge me when nothing runs", null, phone.nudges) { on -> app.phone.update { it.copy(nudges = on) } }
@@ -98,6 +101,10 @@ fun RemindersScreen(onBack: () -> Unit) {
                 if (phone.evening) TextRow("Evening check at", phone.eveningAt, "21:00") { v ->
                     SettingChoices.clockOrNull(v)?.let { t -> app.phone.update { it.copy(eveningAt = t) }; Alarms.armDaily(app) }
                 }
+                ListRow(
+                    "Show during Do Not Disturb", subtitle = "Lets reminders and the evening check through Do Not Disturb.",
+                    value = if (dndOn) "On" else "Off", onClick = { DndPass.open(ctx) },
+                )
             }
 
             Section("Lock screen and shade") {

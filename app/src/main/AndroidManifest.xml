@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only if you turn ObsiTime on in the phone's Do Not Disturb access page: lets its reminder channels pass DND. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Android 16: the running timer may show as a Live Update (status bar chip, lock screen). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Re-arms the inexact nudge, evening and midnight alarms after a restart. -->
@@ -83,6 +85,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- A widget's running row: the entry sheet (path, start, tags, note) over the home screen; its Stop too. -->
+        <activity
+            android:name=".ui.EntryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.ObsiTime.Floating" />
 
         <activity
             android:name=".ui.SpeakActivity"

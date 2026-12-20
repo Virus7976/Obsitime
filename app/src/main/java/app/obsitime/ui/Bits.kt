@@ -86,7 +86,14 @@ import kotlinx.coroutines.delay
 fun TimeTheme(content: @Composable () -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.settings.state.collectAsState()
-    MarginaliaTheme(s, content)
+    MarginaliaTheme(s) {
+        // Untinted text (the page titles) reads LocalContentColor, black until a Surface sets it: black on a dark look.
+        // Core's theme does this too from the next core pin; kept here so it holds either way.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+            content = content,
+        )
+    }
 }
 
 /** A row with a switch. The whole row toggles it. */

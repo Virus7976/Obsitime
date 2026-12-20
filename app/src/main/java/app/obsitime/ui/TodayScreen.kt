@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -364,16 +365,19 @@ private fun RunningPanel(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(Space.l)) {
-            Row(
+            // The task and its big time are one tap target: it opens the entry (path, start, tags, note) and the
+            // timer keeps running. "Since" under it has its own tap, for the start time alone.
+            Column(
                 Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile))
                     .clickable(onClickLabel = "Edit this entry", onClick = onOpen).padding(vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                PathDot(pathColour(run.shown, rows), size = 12)
-                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
-                PathText(run.shown, Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PathDot(pathColour(run.shown, rows), size = 12)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
+                    PathText(run.shown, Modifier.weight(1f))
+                }
+                LiveClock(nowMs, startMs)
             }
-            LiveClock(nowMs, startMs)
             Text(
                 "Since ${TimeDates.hhmm(run.start)}",
                 Modifier.clip(CircleShape).clickable(onClickLabel = "Change the start time", onClick = onSince)

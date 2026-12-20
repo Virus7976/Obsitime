@@ -165,7 +165,8 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     NoteField(note, { note = it })
                     PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
                     if (src != null) GroupCard(Modifier.padding(top = Space.s)) {
-                        ListRow("Continue", subtitle = "Start ${TimePaths.leafOf(src.shown)} again now", icon = Icons.Rounded.PlayArrow, onClick = {
+                        // Continue starts it again: nothing to do for the one that runs now.
+                        if (!running) ListRow("Continue", subtitle = "Start ${TimePaths.leafOf(src.shown)} again now", icon = Icons.Rounded.PlayArrow, onClick = {
                             app.tracker.start(src.shown); onClose(); say.show("Started ${TimePaths.leafOf(src.shown)}")
                         })
                         if (!running && minutes >= 2) ListRow("Split", icon = Icons.Rounded.ContentCut, onClick = { step = "split" })
