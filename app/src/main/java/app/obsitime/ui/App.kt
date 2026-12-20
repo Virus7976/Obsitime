@@ -59,6 +59,8 @@ import app.obsi.core.time.notify.TimeLinks
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import app.obsi.core.ui.AiPanel
+import app.obsi.core.ui.UpdateReadySheet
+import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.FloatingTabs
 import app.obsi.core.ui.MenuItem
@@ -121,6 +123,17 @@ fun TimeApp() {
             scope.launch { runCatching { app.tracker.load() } }
         })
         return
+    }
+
+    // What changed after an update, then "Update ready" with Install when a new release is out: the same
+    // sheets as ObsiTube and ObsiRead. Each time the app comes to the front it looks again (at most every 12 h).
+    WhatsNewAfterUpdate()
+    UpdateReadySheet()
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) app.updates.onAppFront() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
     }
 
     var tab by rememberSaveable { mutableStateOf("today") }

@@ -61,6 +61,8 @@ class ObsiTimeApp : Application(), ObsiHost {
         settings = SettingsStore(this)
         vaults = VaultStore(this) { settings.value.vaultFolders }
         updates = SelfUpdate(this, settings)
+        // Like the other Obsi apps: look for a new release on start (at most every 12 hours).
+        updates.checkIfDue()
         SharedSetup.source = { SharedSetup.of(settings.value) }
         SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         SharedSettings.source = { settings.value }
