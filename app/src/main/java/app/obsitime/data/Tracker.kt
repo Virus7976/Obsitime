@@ -828,13 +828,17 @@ class Tracker(private val app: ObsiTimeApp) {
         var n = 0
         for ((path, ids) in lines.groupBy({ it[0] }, { it[1] })) {
             if (io.readOrNull(path) == null) continue
+            // Counted inside and added after: a vault write may run the change again on a fresher read.
+            var here = 0
             io.process(path) { t ->
                 val l = Lines(t)
-                for (id in ids) if (TimeDoc.removeEntry(l, id, IMPORT)) n++
-                val p = TimeDoc.parseDoc(l, "x")
-                if (p.entries.none { it.device == IMPORT }) TimeDoc.removeRegion(l, IMPORT)
+                here = 0
+                for (id in ids) if (TimeDoc.removeEntry(l, id, IMPORT)) here++
+                // A line typed into the region by hand keeps the region (and itself).
+                DataTools.dropIfEmpty(l, IMPORT)
                 l.toString()
             }
+            n += here
         }
         importLog.delete()
         refreshNow(recents = true)

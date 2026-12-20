@@ -41,6 +41,9 @@ data class Made(val text: String, val count: Int, val name: String, val format: 
  * ("Obsi/ObsiTime/Imported from WorkingHours.md") that core reads for every date. A restore puts each entry
  * back in its own device's region. In daily-note mode a day with no note goes to the Waiting file, so neither
  * makes a pile of new notes.
+ *
+ * Before an import or restore changes a file, a copy of it as it was is kept on the phone (time-snapshots/),
+ * until Undo has taken every line out again.
  */
 class DataTools(private val app: ObsiTimeApp) {
     enum class Kind(val log: String) { Import("time-data-import.tsv"), Restore("time-data-restore.tsv") }
@@ -183,10 +186,17 @@ class DataTools(private val app: ObsiTimeApp) {
         try {
             for ((path, v) in byFile) {
                 val (dayHeadings, items) = v
+                // A copy of the file as it was, on the phone, before the first line goes in.
+                snapshot(kind, path, io.readOrNull(path))
                 if (io.readOrNull(path) == null) io.create(path, header(path, items.first().date))
                 val place = store.place(dayHeadings)
+                // Filled inside the change and taken after it: a vault write may run the change again on a fresher read.
+                var fileLog = ""
+                var fileN = 0
                 io.process(path) { t ->
                     val l = Lines(t)
+                    val logHere = StringBuilder()
+                    var nHere = 0
                     // What the file has already, read once: an entry with the same date and id is not added again.
                     val have = TimeDoc.parseDoc(l, if (dayHeadings) "" else items.first().date).entries.map { "${it.date}|${it.id}" }.toHashSet()
                     val fresh = items.filter { have.add("${it.date}|${it.entry.id}") }.map { x ->
@@ -198,11 +208,15 @@ class DataTools(private val app: ObsiTimeApp) {
                         if (!dayHeadings || group.size < 20 || !putMany(l, dev, group, place)) {
                             for (x in group) TimeDoc.putEntry(l, dev, x.date, x.entry, place)
                         }
-                        for (x in group) log.append(where).append('\t').append(path).append('\t').append(dev).append('\t').append(x.date).append('\t').append(x.entry.id).append('\n')
-                        n += group.size
+                        for (x in group) logHere.append(where).append('\t').append(path).append('\t').append(dev).append('\t').append(x.date).append('\t').append(x.entry.id).append('\n')
+                        nHere += group.size
                     }
+                    fileLog = logHere.toString()
+                    fileN = nHere
                     l.toString()
                 }
+                log.append(fileLog)
+                n += fileN
             }
         } finally {
             // Whatever went in is listed, even when a later file failed, so Undo can still take it out.
@@ -279,6 +293,15 @@ class DataTools(private val app: ObsiTimeApp) {
         }
     }
 
+    // ------------------------------------------------------------ Snapshots
+
+    /** Copies of each file an import (or restore) changed, as it was before, kept on the phone until Undo. */
+    fun snapshots(kind: Kind) = Snapshots(File(app.filesDir, "time-snapshots/${kind.name.lowercase()}"))
+
+    private fun snapshot(kind: Kind, path: String, text: String?) = snapshots(kind).take(where, path, text)
+
+    private fun clearSnapshots(kind: Kind) = snapshots(kind).clear()
+
     // ------------------------------------------------------------ Undo
 
     /** True when there is an import (or restore) to undo, here or from before 1.0. */
@@ -294,23 +317,31 @@ class DataTools(private val app: ObsiTimeApp) {
             val mine = rows.filter { it[0] == where }
             val io = io()
             var gone = 0
+            var failed = false
             for ((path, list) in mine.groupBy { it[1] }) {
                 if (io.readOrNull(path) == null) continue
-                io.process(path) { t ->
+                var goneHere = 0
+                val r = runCatching { io.process(path) { t ->
                     val l = Lines(t)
-                    gone += removeMany(l, list.map { Triple(it[2], it[3], it[4]) }.toSet())
+                    goneHere = removeMany(l, list.map { Triple(it[2], it[3], it[4]) }.toSet())
                     // An import region left empty goes too.
-                    val p = TimeDoc.parseDoc(l, "x")
-                    for (dev in list.map { it[2] }.distinct()) {
-                        if (p.entries.none { it.device == dev } && p.bad.none { it.device == dev } && p.regions.any { it.device == dev }) TimeDoc.removeRegion(l, dev)
-                    }
+                    for (dev in list.map { it[2] }.distinct()) dropIfEmpty(l, dev)
                     l.toString()
-                }
+                } }
+                if (r.isFailure) { failed = true; continue }
+                gone += goneHere
                 // An archive file that held only this import goes as a whole.
                 if (store.isArchive(path) && io.readOrNull(path)?.let { onlyHeader(it) } == true) runCatching { io.delete(path) }
             }
             store.clearCache()
-            f.delete()
+            if (failed) {
+                // What could not be taken out stays listed (and its copy kept), so Undo can try again.
+                val left = mine.filter { row -> io.readOrNull(row[1])?.let { t -> TimeDoc.parseDoc(t, row[3]).entries.any { it.device == row[2] && it.date == row[3] && it.id == row[4] } } == true }
+                runCatching { f.writeText((rows.filter { it[0] != where } + left).joinToString("") { it.joinToString("\t") + "\n" }) }
+            } else {
+                f.delete()
+                clearSnapshots(kind)
+            }
             runCatching { store.updateTotals(mine.filter { !store.isArchive(it[1]) }.map { it[3] }.distinct()) }
             app.tracker.refreshSync(recents = true)
             gone
@@ -328,6 +359,16 @@ class DataTools(private val app: ObsiTimeApp) {
             val asked = HashMap<String, Boolean>()
             val keep = items.filter { asked.getOrPut(dateOf(it)) { hasNote(dateOf(it)) } }
             return keep to asked.values.count { !it }
+        }
+
+        /**
+         * Removes [device]'s region when nothing is left in it. A line in it that ObsiTime cannot read (typed there
+         * by hand) keeps the region, and itself. True when the region went.
+         */
+        fun dropIfEmpty(l: Lines, device: String): Boolean {
+            val p = TimeDoc.parseDoc(l, "x")
+            if (p.regions.none { it.device == device } || p.entries.any { it.device == device } || p.bad.any { it.device == device }) return false
+            return TimeDoc.removeRegion(l, device)
         }
 
         private val DAY_HEADING = Regex("""^#{1,6}\s+\d{4}-\d{2}-\d{2}\s*$""")
