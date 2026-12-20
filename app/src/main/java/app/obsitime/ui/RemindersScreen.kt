@@ -33,7 +33,7 @@ import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.SettingChoices
 import app.obsitime.system.Alarms
-import app.obsitime.system.AutoTag
+import app.obsi.core.ai.Ai
 import app.obsitime.system.RunAlarms
 
 /**
@@ -41,7 +41,7 @@ import app.obsitime.system.RunAlarms
  * lock screen, and a link to each of Android's own channel pages.
  */
 @Composable
-fun RemindersScreen(onBack: () -> Unit) {
+fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as ObsiTimeApp
     val st by app.tracker.state.collectAsState()
@@ -52,8 +52,9 @@ fun RemindersScreen(onBack: () -> Unit) {
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
     val allowed = remember(tick) { Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++; app.tracker.refresh() }
-    // These two live in the phone's own preferences, not in the shared settings, so the screen keeps its own copy.
-    var autoTags by remember { mutableStateOf(AutoTag.isOn(ctx)) }
+    // Tags from your note are Auto's job now (Settings › AI service, shared by every Obsi app): this row opens it.
+    val ai by remember { Ai.store(ctx) }.state.collectAsState()
+    // These live in the phone's own preferences, not in the shared settings, so the screen keeps its own copy.
     var leftOn by remember { mutableStateOf(RunAlarms.isOn(ctx)) }
     var leftHours by remember { mutableIntStateOf(RunAlarms.hours(ctx)) }
     // Coming back from the phone's Do Not Disturb access page: make the channels again so a new grant counts now.
@@ -74,7 +75,7 @@ fun RemindersScreen(onBack: () -> Unit) {
             Section("After you stop", footer = "Bad, OK or Good right on the notification, then say or type what you did. It goes away by itself.") {
                 ChoiceRow("Ask how it went", SettingChoices.ASK, s.ask) { v -> set("ask") { it.copy(ask = v) } }
                 ChoiceRow("Rate with", SettingChoices.RATING, s.rating) { v -> set("rating") { it.copy(rating = v) } }
-                SwitchRow("Add tags for me", "Adds up to 3 #tags from your note", autoTags) { on -> AutoTag.setOn(ctx, on); autoTags = on }
+                ListRow("Add tags for me", subtitle = "Auto in AI service", value = if (ai.auto) "On" else "Off", onClick = openAi)
             }
 
             Section("While it runs", footer = "One quiet notification with Stop at the time you put the phone down, or Keep. Always overnight too.") {

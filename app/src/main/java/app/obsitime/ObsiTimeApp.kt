@@ -21,6 +21,7 @@ import app.obsi.core.update.SelfUpdate
 import app.obsitime.data.PhoneStore
 import app.obsitime.data.Tracker
 import app.obsitime.system.Alarms
+import app.obsitime.system.AutoTag
 import app.obsitime.system.TimeReceiver
 import app.obsitime.ui.MainActivity
 import app.obsitime.ui.PickActivity
@@ -76,6 +77,8 @@ class ObsiTimeApp : Application(), ObsiHost {
         TimeChannels.ensure(this)
         Alarms.armDaily(this)
         tracker.scope.launch { runCatching { tracker.load() } }
+        // "Add tags for me" moved to Auto in AI service: an old switch that was on turns Auto on, once.
+        tracker.scope.launch { runCatching { AutoTag.migrate(this@ObsiTimeApp) } }
         // A vault linked (or changed, or unlinked) anywhere, in the first run or in Settings: read it again. The
         // time kept on the phone until now moves into it then.
         tracker.scope.launch {

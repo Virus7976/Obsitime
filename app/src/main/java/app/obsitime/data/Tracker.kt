@@ -731,9 +731,9 @@ class Tracker(private val app: ObsiTimeApp) {
         val idea = TimeTags.suggest(app, e.note, e.path, store.knownPaths(), store.rowMap(), _state.value.tags, corrections.all())
         var next = e
         val said2 = ArrayList<String>()
-        // A note never moves an entry on its own: only with "Add tags for me" on, which the person chose.
+        // A note never moves an entry on its own: only with Auto on (Settings › AI service), which the person chose.
         if (AutoTag.isOn(app) && idea != null && idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
-        // Tags are added only with "Add tags for me" on (AI when set up, else your own tags the note names);
+        // Tags are added only with Auto on (AI when set up, else your own tags the note names);
         // otherwise the sheets show them as faint chips.
         if (AutoTag.isOn(app)) {
             val known = (_state.value.recentTags + _state.value.tags).distinctBy { it.lowercase() }

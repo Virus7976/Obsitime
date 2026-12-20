@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.notify.TimeLinks
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import app.obsi.core.ui.AiPanel
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.FloatingTabs
 import app.obsi.core.ui.MenuItem
@@ -70,7 +73,7 @@ import app.obsitime.ObsiTimeApp
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope) {
@@ -182,7 +185,12 @@ fun TimeApp() {
                     },
                 )
                 Page.Storage -> StorageScreen(say, onBack = back)
-                Page.Reminders -> RemindersScreen(onBack = back)
+                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) })
+                // Core's AI service page on its own, from Notifications' "Add tags for me": Back returns there.
+                Page.Ai -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
+                    DataPageTop("AI service", back)
+                    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) { AiPanel() }
+                }
                 Page.Import -> ImportScreen(say, onBack = back)
                 Page.Data -> DataScreen(say, onBack = back, openImport = { stack.add(Page.Import) })
                 Page.Paths -> PathsScreen(say, onBack = back)
