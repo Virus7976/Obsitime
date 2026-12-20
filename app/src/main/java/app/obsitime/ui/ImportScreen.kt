@@ -168,7 +168,7 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                         onPick = { into = it },
                         subtitle = {
                             if (it == DataTools.Into.OneFile) "Goes into ${file.substringAfterLast('/')}, in ${file.substringBeforeLast('/')}. Counted with every day; delete the file and it is gone."
-                            else "Each day goes into its daily note when there is one."
+                            else "Each day goes into its daily note when there is one. Days with no note go into the one file. No new notes are made."
                         },
                     )
                 }
@@ -220,7 +220,7 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                 )
                 val dates = if (sum.first == sum.last) sum.first else "${sum.first} to ${sum.last}"
                 val paths = if (sum.paths == 1) "1 path" else "${sum.paths} paths"
-                Caption("$dates, $paths." + (if (sum.skipped > 0) " ${sum.skipped} rows could not be read." else "") + " A second import adds nothing.")
+                Caption("$dates, $paths." + (if (sum.skipped > 0) (if (wh != null) " ${sum.skipped} under a minute left out." else " ${sum.skipped} rows could not be read.") else "") + " A second import adds nothing.")
             }
         }
     }

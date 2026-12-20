@@ -92,6 +92,8 @@ object WorkingHours {
             byProject.maxByOrNull { it.value }?.let { home[t.id] = it.key }
             val r = ratingOf(t.name)
             if (r != null) { roles[t.id] = r; continue }
+            // A tag named like the project it lives in ("School" on School) adds nothing: never School/School.
+            if (home[t.id]?.let { paths[it] }?.equals(t.name.trim(), ignoreCase = true) == true) { roles[t.id] = Role.Tag; continue }
             val total = byProject.values.sum()
             val top = byProject.values.maxOrNull() ?: 0
             roles[t.id] = if (total > 0 && top * 5 >= total * 4) Role.Level else Role.Tag
@@ -122,7 +124,7 @@ object WorkingHours {
             if (projects[u.projectId] == null || base.isEmpty() || minutes < 1) { skipped++; continue }
             val start = time(u.start)
             val startMin = start.hour * 60 + start.minute
-            val unitTags = u.tagIds.distinct().mapNotNull { tags[it] }
+            val unitTags = u.tagIds.distinct().mapNotNull { tags[it] }.filterNot { it.name.trim().equals(base, ignoreCase = true) }
             // The level: a Level tag at home in this project; the lowest SortIndex wins, the rest become #tags.
             val level = unitTags.filter { plan.roles[it.id] == Role.Level && plan.home[it.id] == u.projectId }.minByOrNull { it.sortIndex }
             val good = unitTags.any { plan.roles[it.id] == Role.Good }

@@ -134,7 +134,8 @@ class DataTools(private val app: ObsiTimeApp) {
         if (into == Into.OneFile) return s.archivePath(source) to true
         if (s.shared.storage != StorageMode.DailyNote) return s.sourceFor(date).let { it.path to it.dayHeadings }
         val dp = s.dailyPathFor(date)
-        return if (io.readOrNull(dp) != null) dp to false else TimeStore.WAITING_PATH to true
+        // An import's day with no daily note goes into its archive file (a restore still uses Waiting): never hundreds of new notes, never a full Waiting file.
+        return if (io.readOrNull(dp) != null) dp to false else if (source.isNotBlank()) s.archivePath(source) to true else TimeStore.WAITING_PATH to true
     }
 
     /**

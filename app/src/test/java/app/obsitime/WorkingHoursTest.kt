@@ -51,6 +51,15 @@ class WorkingHoursTest {
     )
     private val db = WorkingHours.Db(projects, tags, units)
 
+    @Test fun aTagNamedLikeItsProjectAddsNothing() {
+        val d = WorkingHours.Db(projects, tags + Tag(40, "Lessons", sortIndex = 9), listOf(unit(1, 1, t(2025, 3, 2, 9, 0), 60, tags = listOf(40, 10))))
+        val plan = WorkingHours.defaultPlan(d)
+        assertEquals(WorkingHours.Role.Tag, plan.roles[40L])
+        val e = WorkingHours.entries(d, plan).entries.single().entry
+        assertEquals("Lessons/Algebra", e.path)
+        assertEquals("", e.note)
+    }
+
     @Test fun ticksAreWallClock() {
         assertEquals(LocalDateTime.of(2025, 3, 2, 9, 0), WorkingHours.time(t(2025, 3, 2, 9, 0)))
         // 2025-03-02 09:00 in .NET ticks.

@@ -56,7 +56,7 @@ fun NoteField(note: String, onNote: (String) -> Unit, modifier: Modifier = Modif
 
 /**
  * The Stop sheet (brief "Stop"): opens after Stop in the app. The entry is already saved; this only adds how it
- * went, tags and a note. Save keeps what you chose; Skip or a swipe down keeps the entry with no rating.
+ * went, tags and a note. Save, a swipe down or Back keep what you chose; Skip keeps the entry as it was.
  */
 @Composable
 fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
@@ -72,7 +72,11 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
         onClose()
         if (rating != null || note.trim() != e.note.trim()) say.show("Saved")
     }
-    SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
+    fun dismiss() {
+        // The sheet is already hiding here, so never keep it open: keep what was chosen, then close.
+        if (rating != e.rating || note.trim() != e.note.trim()) save() else onClose()
+    }
+    SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
             when (page) {
                 "tag" -> TagPickPanel(s.recentTags, onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })

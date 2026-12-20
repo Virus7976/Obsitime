@@ -108,7 +108,8 @@ fun DayStripBar(
 ) {
     val segs = DayStrip.segments(day, nowMin, gaps)
     val colours = segs.mapNotNull { it.entry }.associate { it.id to pathColour(it.shown, rows) }
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    // On a group card the lighter track vanishes; the small strip uses the outline tone so the 24 hours read.
+    val track = if (gaps) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val dash = MaterialTheme.colorScheme.outline
     val tracked = TimeDates.duration(segs.filter { it.entry != null }.sumOf { it.minutes })
     Canvas(
@@ -128,7 +129,7 @@ fun DayStripBar(
         val w = size.width
         val h = size.height
         val r = CornerRadius(minOf(h / 2, 8.dp.toPx()))
-        if (gaps) drawRoundRect(track, size = size, cornerRadius = r)
+        drawRoundRect(track, size = size, cornerRadius = r)
         for (s in segs) {
             val a = DayStrip.x(s.start, w)
             val b = maxOf(DayStrip.x(s.end, w), a + 2.dp.toPx())
