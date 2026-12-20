@@ -2,6 +2,7 @@ package app.obsitime.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -44,7 +45,9 @@ import app.obsi.core.ui.pathColour
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.EntryMath
 import app.obsitime.data.Tags
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What the entry sheet works on: an entry being edited ([source] set) or a new one (Add past entry, a gap).
@@ -97,20 +100,24 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     fun save() {
         // An end you did not touch, on an entry closed by the next start, stays unwritten.
         val endToSave = if (src != null && src.end == null && end == draft.end) null else end
-        scope.launch {
+        // Close at once: the write can wait a few seconds for GitSync to pull first, and a sheet that stays
+        // open looks like Save did nothing. The write goes on in the tracker's own scope after the sheet is gone.
+        onClose()
+        app.tracker.scope.launch {
             val gone = app.tracker.saveEntry(draft.date, src?.id.orEmpty(), path, start, endToSave, rating, note, trims)
-            onClose()
-            when {
+            withContext(Dispatchers.Main) { when {
                 gone.isNotEmpty() -> say.show(if (gone.size == 1) "Saved. 1 entry removed" else "Saved. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
                 trims.isNotEmpty() -> say.show("Saved. Overlaps trimmed")
                 src == null -> say.show("Added ${TimePaths.leafOf(path)}")
                 else -> say.show("Saved")
-            }
+            } }
         }
     }
 
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
-        SheetPages(step, onBack = { step = null }) { page ->
+        // Every step keeps the sheet at one height. A sheet that grows back after the clock step is still moving
+        // when you tap, and a tap on a moving sheet stops it instead of pressing the row under your finger.
+        SheetPages(step, onBack = { step = null }, modifier = Modifier.fillMaxHeight()) { page ->
             when (page) {
                 "path" -> TimePathPicker(
                     known = s.known, recents = s.recents, rows = s.rows, title = "Path",
