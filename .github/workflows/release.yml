@@ -97,5 +97,13 @@ jobs:
             echo '```'
             if [ -s "$log" ]; then grep -nE "^e: |error:|FAILED|What went wrong|Exception|> Task .*FAILED" "$log" | head -60; echo "..."; tail -40 "$log"; else echo "The failure came before the build: the description or version check, or the Android setup."; fi
             echo '```'
+            # A failed test names only its line; its report holds the expected and actual values.
+            if ls app/build/test-results/testDebugUnitTest/*.xml core/build/test-results/testDebugUnitTest/*.xml >/dev/null 2>&1; then
+              echo
+              echo "Failed tests:"
+              echo '```'
+              grep -h -A4 "<failure" app/build/test-results/testDebugUnitTest/*.xml core/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | head -80
+              echo '```'
+            fi
           } > "$RUNNER_TEMP/issue.md"
           gh issue create --title "Release ${TAG} failed" --body-file "$RUNNER_TEMP/issue.md" || true
