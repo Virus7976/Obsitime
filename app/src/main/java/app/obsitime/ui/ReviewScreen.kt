@@ -1,6 +1,20 @@
 package app.obsitime.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,143 +23,334 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.Day
+import app.obsi.core.time.DayEntry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
+import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.ListRow
-import app.obsi.core.ui.PathDot
+import app.obsi.core.ui.LocalSpring
+import app.obsi.core.ui.PickItem
+import app.obsi.core.ui.QuickPick
+import app.obsi.core.ui.RoundIconButton
+import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.Section
 import app.obsi.core.ui.Space
-import app.obsi.core.ui.pathColour
+import app.obsi.core.ui.Tabular
+import app.obsi.core.ui.ValueRing
+import app.obsi.core.ui.pageSlide
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.Faces
+import app.obsitime.data.LogFilter
+import app.obsitime.data.Range
 import app.obsitime.data.Ranges
+import app.obsitime.data.ReviewMath
+import app.obsitime.data.YearCell
 
 /**
- * Review (design §9): was the time worth it? Good hours against hours tracked, the average rating per top path,
- * where the time went (tap a path to open its level), and the gaps.
+ * Review (brief "Review"): was the time worth it? A range you step or swipe (day, week, month, year or your own
+ * dates), then where it went (tap to go down a level), worth it as a ring, by tag, when in the day it goes well,
+ * the gaps, and the year as one cell a day. Every number opens the log filtered to exactly those entries.
  */
 @Composable
 fun ReviewScreen() {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
-    val today = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
+    val today = s.today?.date ?: todayYmd()
     var kind by rememberSaveable { mutableStateOf("week") }
     var anchor by rememberSaveable { mutableStateOf(today) }
-    var open by rememberSaveable { mutableStateOf("") }
-    var days by remember { mutableStateOf<List<Day>>(emptyList()) }
-    val range = Ranges.of(kind, anchor)
-    LaunchedEffect(range, s.today) {
-        days = runCatching { app.tracker.days(range.from, minOf(range.to, today)) }.getOrDefault(emptyList())
+    var custom by remember { mutableStateOf<Range?>(null) }
+    val range = if (kind == "custom") custom ?: Ranges.custom(TimeDates.addDays(today, -13), today) else Ranges.of(kind, anchor)
+    var logFor by remember { mutableStateOf<LogFilter?>(null) }
+    var dayFor by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<EntryDraft?>(null) }
+    var holding by remember { mutableStateOf<DayEntry?>(null) }
+    var choose by remember { mutableStateOf<String?>(null) }
+    var pickedFrom by remember { mutableStateOf<String?>(null) }
+    val say = rememberReviewSay()
+    val density = LocalDensity.current
+    val swipe = remember { mutableFloatStateOf(0f) }
+    fun step(by: Int) {
+        val next = Ranges.step(range, by)
+        if (next.from > today) return
+        if (kind == "custom") custom = next else anchor = next.from
     }
-    val (good, total) = Ranges.worth(days)
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                listOf("day" to "Day", "week" to "Week", "month" to "Month", "year" to "Year", "custom" to "Custom").forEach { (k, label) ->
+                    FilterChip(selected = kind == k, onClick = { if (k == "custom") choose = "from" else kind = k }, label = { Text(label) })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Earlier", { step(-1) })
+                Spacer(Modifier.width(Space.s))
+                if (range.to < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Later", { step(1) })
+            }
+            AnimatedContent(
+                range,
+                transitionSpec = { pageSlide(deeper = targetState.from > initialState.from) },
+                modifier = Modifier.fillMaxSize().pointerInput(range) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipe.floatValue = 0f },
+                        onDragEnd = {
+                            val line = with(density) { 96.dp.toPx() }
+                            if (swipe.floatValue > line) step(-1) else if (swipe.floatValue < -line) step(1)
+                        },
+                    ) { _, dx -> swipe.floatValue += dx }
+                },
+                label = "range",
+            ) { r ->
+                RangeReview(r, today, onLog = { logFor = it }, onDay = { dayFor = it })
+            }
+        }
+
+        AnimatedVisibility(logFor != null, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) {
+            val shownLog = remember { mutableStateOf<LogFilter?>(null) }
+            if (logFor != null) shownLog.value = logFor
+            shownLog.value?.let { f ->
+                androidx.activity.compose.BackHandler { logFor = null }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { LogScreen(say, f, onBack = { logFor = null }) }
+            }
+        }
+        AnimatedVisibility(dayFor != null, enter = scaleIn(initialScale = 0.94f) + fadeIn(), exit = scaleOut(targetScale = 0.94f) + fadeOut()) {
+            val shownDay = remember { mutableStateOf<String?>(null) }
+            if (dayFor != null) shownDay.value = dayFor
+            shownDay.value?.let { d -> DayView(d, say, onBack = { dayFor = null }, onEntry = { editing = draftOf(it) }, onEntryHold = { holding = it }, onAdd = { editing = it }) }
+        }
+        // Review's own notices (Undo after an edit made from here), above the tab bar like the app's.
+        androidx.compose.material3.SnackbarHost(
+            ReviewSnack.host,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp),
+        )
+    }
+
+    // Your own dates: pick the first day, then the last, from an Omni-style list of days you can type into.
+    when (choose) {
+        "from", "to" -> {
+            val first = pickedFrom
+            val days = (0..730).map { TimeDates.addDays(today, -it) }.filter { choose == "from" || first == null || it >= first }
+            QuickPick(
+                if (choose == "from") "From" else "To",
+                days.map { PickItem(it, dayTitle(it, today), subtitle = it) }, null,
+                onPick = { p ->
+                    if (choose == "from") { pickedFrom = p.id; choose = "to" }
+                    else { custom = Ranges.custom(first ?: p.id, p.id); kind = "custom"; choose = null; pickedFrom = null }
+                },
+                onDismiss = { choose = null; pickedFrom = null },
+                placeholder = "Type a date, like dec 3",
+            )
+        }
+    }
+    editing?.let { d -> EntrySheet(d, say, onClose = { editing = null }) }
+    holding?.let { e -> EntryHoldSheet(e, say, onDismiss = { holding = null }, onEdit = { editing = draftOf(it) }, onStopped = {}) }
+}
+
+/** Review's notices: App does not hand Review its snackbar, so Review shows its own, in the same place. */
+@Composable
+private fun rememberReviewSay(): Say {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return remember { Say(ReviewSnack.host, scope) }
+}
+
+/** The host Review's notices go to. */
+object ReviewSnack {
+    val host = androidx.compose.material3.SnackbarHostState()
+}
+
+/** One range's review. Numbers count up once when it opens. */
+@Composable
+private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val s by app.tracker.state.collectAsState()
+    val days by produceState<List<Day>?>(null, r, s.today) {
+        value = runCatching { app.tracker.days(r.from, minOf(r.to, today)) }.getOrNull() ?: value
+    }
+    val list = days ?: return
+    var open by rememberSaveable(r) { mutableStateOf("") }
+    val (good, total) = ReviewMath.worth(list)
+    val rated = ReviewMath.rated(list)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val count by animateIntAsState(if (shown) total else 0, LocalSpring.current.spec(), label = "total")
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            listOf("week" to "Week", "month" to "Month").forEach { (k, label) -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(label) }) }
-            Box(Modifier.weight(1f))
-            IconButton(onClick = { anchor = Ranges.step(range, -1).from }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Earlier") }
-            IconButton(onClick = { anchor = Ranges.step(range, 1).from }, enabled = range.to < today) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Later") }
+        if (total == 0) {
+            EmptyState(Icons.Rounded.Insights, "Nothing tracked here", "Track a few days and this fills in. Step back with the arrow or a swipe.")
+            YearOfWorth(r, today, onDay)
+            return@Column
         }
-        Text(range.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
+        // The one number, and the ring that says how much of it was good.
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s).clickable { onLog(LogFilter(range = r)) }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(TimeDates.duration(count), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
+                Text("tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (rated > 0) ValueRing(
+                "${ReviewMath.percent(good, rated)}%", good.toFloat() / rated, size = 64.dp,
+                label = "${ReviewMath.percent(good, rated)} percent of rated time was good",
+            )
+        }
 
-        Section("Worth it", footer = if (days.none { it.rated > 0 }) "Rate entries Bad, OK or Good when you stop, and this fills in." else null) {
-            Column(Modifier.padding(Space.l)) {
-                Text(
-                    if (total == 0) "Nothing tracked" else "${TimeDates.duration(good)} good of ${TimeDates.duration(total)}",
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Spacer(Modifier.height(Space.m))
-                Bars(days)
-                val r = Ranges.ratings(days).take(5)
-                if (r.isNotEmpty()) Text(
-                    r.joinToString(" · ") { (p, v) -> "$p ★${"%.1f".format(v)}" },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Space.m),
-                )
+        val where = ReviewMath.where(list, open)
+        Section(
+            if (open.isEmpty()) "Where it went" else breadcrumb(open),
+            action = if (open.isEmpty()) null else ({ RowAction("Up", { open = TimePaths.parentOf(open) }) }),
+        ) {
+            val sum = (if (open.isEmpty()) total else list.sumOf { it.rolled[TimePaths.keyOf(open)] ?: 0 }).coerceAtLeast(1)
+            if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = TimeDates.duration(sum), onClick = { onLog(LogFilter(path = open, range = r)) })
+            where.forEach { p ->
+                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) })
             }
         }
 
-        val where = Ranges.whereItWent(days, open)
-        Section(if (open.isEmpty()) "Where it went" else open) {
-            if (open.isNotEmpty()) ListRow("Back to ${TimePaths.parentOf(open).ifEmpty { "all" }}", onClick = { open = TimePaths.parentOf(open) })
-            if (where.isEmpty()) ListRow("Nothing here yet")
-            val max = where.maxOfOrNull { it.second } ?: 1
-            where.forEach { (p, min) ->
-                val hasKids = s.known.any { TimePaths.isUnder(it, p) && TimePaths.keyOf(it) != TimePaths.keyOf(p) }
+        Section("Worth it", footer = if (rated == 0) "Rate entries Bad, OK or Good when you stop, and this fills in." else null) {
+            if (rated > 0) {
                 ListRow(
-                    title = TimePaths.leafOf(p),
-                    subtitle = "${(min * 100 / maxOf(1, total))}% of the time",
-                    value = TimeDates.duration(min),
-                    onClick = if (hasKids) ({ open = p }) else null,
-                    trailing = { Share(min.toFloat() / max, pathColour(p, s.rows)) },
+                    "Good", subtitle = "${ReviewMath.percent(good, rated)}% of rated time", value = TimeDates.duration(good),
+                    onClick = { onLog(LogFilter(face = Faces.GOOD, range = r)) },
                 )
+                Ranges.ratings(list).take(6).forEach { (p, v) ->
+                    ListRow(TimePaths.leafOf(p).ifEmpty { p }, value = "★" + ReviewMath.stars(v), onClick = { onLog(LogFilter(path = p, range = r)) })
+                }
+            } else ListRow("Nothing rated yet", value = null)
+        }
+
+        val tags = ReviewMath.byTag(list)
+        if (tags.isNotEmpty()) Section("By tag") {
+            val max = tags.first().second.coerceAtLeast(1)
+            tags.take(8).forEach { (t, m) ->
+                ListRow("#$t", value = TimeDates.duration(m), onClick = { onLog(LogFilter(tag = t, range = r)) },
+                    trailing = { ShareBar(m.toFloat() / max, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.width(48.dp).padding(start = Space.m)) })
             }
         }
 
-        Section("Not tracked") {
-            val gaps = days.filter { it.untracked > 0 }
-            if (gaps.isEmpty()) ListRow("No gaps")
-            gaps.reversed().forEach { d -> ListRow(Ranges.of("day", d.date).title, value = TimeDates.duration(d.untracked)) }
+        val hours = ReviewMath.ratingByHour(list)
+        if (hours.any { it != null }) Section("When it goes well", footer = "Each cell is an hour of the day. Brighter is better rated.") {
+            HourStrip(hours) { h -> onLog(LogFilter(hour = h, range = r)) }
+        }
+
+        val gaps = ReviewMath.gaps(list).filter { it.second >= 5 }
+        if (gaps.isNotEmpty()) Section("Untracked") {
+            gaps.take(7).forEach { (d, m) -> ListRow(dayTitle(d, today), value = TimeDates.duration(m), onClick = { onDay(d) }) }
+        }
+
+        YearOfWorth(r, today, onDay)
+    }
+}
+
+/** The average rating by hour of day as 24 cells; tap one to see its entries. */
+@Composable
+private fun HourStrip(hours: List<Double?>, onHour: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(Space.l)) {
+        Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            hours.forEachIndexed { h, v ->
+                val c = if (v == null) scheme.surfaceContainerHighest else scheme.primary.copy(alpha = (0.15f + 0.85f * ((v - 1) / 4).toFloat()).coerceIn(0.15f, 1f)).compositeOver(scheme.surfaceContainer)
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(4.dp)).background(c)
+                        .then(if (v != null) Modifier.clickable { onHour(h) } else Modifier)
+                        .semantics { contentDescription = "%02d:00, ".format(h) + (v?.let { "rated " + ReviewMath.stars(it) } ?: "nothing rated") },
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
+            listOf("00", "06", "12", "18", "24").forEachIndexed { i, t ->
+                Text(t, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                if (i < 4) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }
 
-/** Good (filled) against tracked (soft) per day. */
+/**
+ * The Year of worth it: one small cell per day of the range's year, brighter for a bigger share of Good minutes,
+ * a faint cell for a day tracked but not rated. Tap a cell for that day.
+ */
 @Composable
-private fun Bars(days: List<Day>) {
-    val good = MaterialTheme.colorScheme.primary
-    val soft = MaterialTheme.colorScheme.surfaceContainerHighest
-    val max = maxOf(60, days.maxOfOrNull { it.total } ?: 60)
-    Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-        if (days.isEmpty()) return@Canvas
-        val slot = size.width / days.size
-        val w = (slot * 0.6f).coerceAtMost(28.dp.toPx())
-        days.forEachIndexed { i, d ->
-            val x = i * slot + (slot - w) / 2
-            val ht = size.height * d.total / max
-            val hg = size.height * d.good / max
-            drawRoundRect(soft, Offset(x, size.height - ht), Size(w, ht), CornerRadius(6f))
-            if (hg > 0) drawRoundRect(good, Offset(x, size.height - hg), Size(w, hg), CornerRadius(6f))
-        }
+private fun YearOfWorth(r: Range, today: String, onDay: (String) -> Unit) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val year = r.from.take(4).toIntOrNull() ?: return
+    val cells by produceState<List<YearCell>?>(null, year) {
+        value = runCatching {
+            val last = minOf("%04d-12-31".format(year), today)
+            ReviewMath.year(app.tracker.days("%04d-01-01".format(year), last), year, today)
+        }.getOrNull()
     }
-}
-
-/** A short bar for a path's share. */
-@Composable
-private fun Share(f: Float, colour: androidx.compose.ui.graphics.Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        PathDot(colour, size = 8)
-        Spacer(Modifier.width(6.dp))
-        Canvas(Modifier.width(48.dp).height(6.dp)) {
-            drawRoundRect(colour.copy(alpha = 0.25f), size = size, cornerRadius = CornerRadius(size.height / 2))
-            drawRoundRect(colour, size = Size(size.width * f.coerceIn(0f, 1f), size.height), cornerRadius = CornerRadius(size.height / 2))
+    val list = cells ?: return
+    if (list.none { it.tracked > 0 }) return
+    val scheme = MaterialTheme.colorScheme
+    val goodDays = list.count { (it.good ?: 0f) >= 0.5f }
+    Section("$year, a cell a day", footer = if (goodDays > 0) "$goodDays days mostly good" else "Rate entries to colour the days.") {
+        val first = TimeDates.parseYmd(list.first().date) ?: return@Section
+        val lead = first.dayOfWeek.value - 1
+        Canvas(
+            Modifier.fillMaxWidth().height(96.dp).padding(Space.l)
+                .semantics { contentDescription = "$year, one cell a day. $goodDays days mostly good." }
+                .pointerInput(list) {
+                    detectTapGestures { o ->
+                        val cols = (lead + list.size + 6) / 7
+                        val cw = size.width / cols.toFloat()
+                        val ch = size.height / 7f
+                        val i = (o.x / cw).toInt() * 7 + (o.y / ch).toInt() - lead
+                        list.getOrNull(i)?.let { onDay(it.date) }
+                    }
+                },
+        ) {
+            val cols = (lead + list.size + 6) / 7
+            val cw = size.width / cols
+            val ch = size.height / 7f
+            val gap = minOf(cw, ch) * 0.18f
+            list.forEachIndexed { i, c ->
+                val k = i + lead
+                val col = k / 7
+                val row = k % 7
+                val colour: Color = when {
+                    c.good != null -> scheme.primary.copy(alpha = 0.2f + 0.8f * c.good)
+                    c.tracked > 0 -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
+                    else -> scheme.surfaceContainerHighest
+                }
+                drawRoundRect(colour, Offset(col * cw, row * ch), Size(cw - gap, ch - gap), CornerRadius(gap))
+            }
         }
     }
 }

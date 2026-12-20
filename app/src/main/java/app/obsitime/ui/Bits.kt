@@ -1,33 +1,84 @@
 package app.obsitime.ui
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.obsi.core.time.TimeDates
 import app.obsi.core.time.notify.TimeActions
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.LocalSpring
 import app.obsi.core.ui.MarginaliaTheme
+import app.obsi.core.ui.MenuItem
+import app.obsi.core.ui.MenuTile
+import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.Radius
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SheetPages
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
+import app.obsi.core.ui.Wheel
+import app.obsi.core.ui.selectedFill
 import app.obsitime.ObsiTimeApp
+import kotlinx.coroutines.delay
 
 /** The app in core's theme (look, colours and motion from Settings › Look, shared with the other Obsi apps). */
 @Composable
@@ -43,35 +94,238 @@ fun SwitchRow(title: String, subtitle: String? = null, on: Boolean, onChange: (B
     ListRow(title = title, subtitle = subtitle, onClick = { onChange(!on) }, trailing = { Switch(checked = on, onCheckedChange = onChange) })
 }
 
-/** "Bad · OK · Good" as three soft pills; the picked one is filled. */
-@Composable
-fun RatingPills(rating: Int?, onRate: (Int?) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Bad" to TimeActions.BAD, "OK" to TimeActions.OK, "Good" to TimeActions.GOOD).forEach { (label, r) ->
-            val picked = rating != null && faceOf(rating) == r
-            val bg by animateColorAsState(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest, label = "rate")
-            Surface(
-                onClick = { onRate(if (picked) null else r) },
-                shape = CircleShape, color = bg,
-                contentColor = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (picked) "$label, picked" else label },
-            ) { Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge) } }
-        }
-    }
-}
-
 /** A 1–5 rating as one of the three faces (1–2 Bad, 3 OK, 4–5 Good). */
 fun faceOf(r: Int): Int = when { r <= 2 -> TimeActions.BAD; r == 3 -> TimeActions.OK; else -> TimeActions.GOOD }
 
 /** "Bad", "OK", "Good" for a rating. */
 fun faceName(r: Int?): String? = r?.let { when (faceOf(it)) { TimeActions.BAD -> "Bad"; TimeActions.OK -> "OK"; else -> "Good" } }
 
-/** A small round tinted label, like a rating or "Moved". */
+// ------------------------------------------------------------ Tap and hold
+
+/**
+ * The Obsi way for one control to do two things: tap does the usual, hold opens its hold menu. A soft tick on
+ * hold, and screen readers get the hold as a named action.
+ */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun Modifier.holdable(onHold: (() -> Unit)?, holdLabel: String = "More", onClick: () -> Unit): Modifier {
+    val haptic = LocalHapticFeedback.current
+    return this
+        .combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = androidx.compose.material3.ripple(),
+            onLongClickLabel = if (onHold != null) holdLabel else null,
+            onLongClick = onHold?.let { h -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); h() } },
+            onClick = onClick,
+        )
+}
+
+/**
+ * The big round-cornered control at the bottom right of the time log (Start, Stop, Switch), in thumb reach.
+ * [main] is the one thing that needs you, in the accent; the other is quiet.
+ */
+@Composable
+fun BigControl(icon: ImageVector, label: String, main: Boolean, onClick: () -> Unit, onHold: (() -> Unit)?, holdLabel: String, modifier: Modifier = Modifier, size: Dp = 72.dp) {
+    val scheme = MaterialTheme.colorScheme
     Box(
-        modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        modifier.size(size).clip(RoundedCornerShape(Radius.group))
+            .background(if (main) scheme.primary else scheme.surfaceContainerHigh)
+            .holdable(onHold, holdLabel, onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(if (size >= 64.dp) 32.dp else 24.dp), tint = if (main) scheme.onPrimary else scheme.onSurface) }
+}
+
+// ------------------------------------------------------------ The calm hold menu
+
+/** A square at the top of a hold menu: an icon over a short name. [step] opens a deeper step instead of running. */
+class HoldTile(val label: String, val icon: ImageVector, val on: Boolean = false, val step: String? = null, val run: () -> Unit = {})
+
+/** A row of a hold menu. [value] sits at the right; [danger] colours a row that removes something. */
+class HoldRow(
+    val label: String,
+    val icon: ImageVector,
+    val value: String? = null,
+    val danger: Boolean = false,
+    val step: String? = null,
+    val run: () -> Unit = {},
+)
+
+/**
+ * The hold menu every Obsi app uses: what it is about at the top, up to three tiles, up to four rows, and More
+ * for the rest, all in one sheet. A tile or row with a step slides a deeper step in ([steps] draws it); any
+ * other runs and closes the sheet. [extra] sits between the tiles and the rows (a rating row, tag chips).
+ */
+@Composable
+fun HoldSheet(
+    title: String,
+    subtitle: String?,
+    tiles: List<HoldTile>,
+    rows: List<HoldRow>,
+    onDismiss: () -> Unit,
+    extra: (@Composable () -> Unit)? = null,
+    steps: @Composable (step: String, back: () -> Unit, close: () -> Unit) -> Unit = { _, _, _ -> },
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var step by remember { mutableStateOf<String?>(null) }
+    val top = if (rows.size > 5) rows.take(4) else rows
+    val more = rows.drop(top.size)
+    fun go(s: String?, run: () -> Unit) { if (s != null) step = s else { run(); onDismiss() } }
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        SheetPages(step, onBack = { step = null }, depth = { if (it == null) 0 else if (it == MORE) 1 else 2 }) { page ->
+            when (page) {
+                null -> Column(
+                    Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
+                    verticalArrangement = Arrangement.spacedBy(Space.m),
+                ) {
+                    SheetHeader(title, subtitle)
+                    if (tiles.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        tiles.take(3).forEach { t -> MenuTile(t.label, t.icon, t.on, modifier = Modifier.weight(1f)) { go(t.step, t.run) } }
+                    }
+                    extra?.invoke()
+                    if (top.isNotEmpty()) GroupCard {
+                        top.forEach { r -> HoldListRow(r) { go(r.step, r.run) } }
+                        if (more.isNotEmpty()) ListRow("More", icon = Icons.Rounded.MoreHoriz, onClick = { step = MORE })
+                    }
+                }
+                MORE -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                    SheetHeader("More", onBack = { step = null })
+                    GroupCard { more.forEach { r -> HoldListRow(r) { go(r.step, r.run) } } }
+                }
+                else -> steps(page, { step = null }, onDismiss)
+            }
+        }
+    }
+}
+
+private const val MORE = "__more"
+
+@Composable
+private fun HoldListRow(r: HoldRow, onClick: () -> Unit) {
+    val tint = if (r.danger) MaterialTheme.colorScheme.error else Color.Unspecified
+    ListRow(r.label, icon = r.icon, titleColor = tint, value = r.value, onClick = onClick)
+}
+
+// ------------------------------------------------------------ Rating
+
+/**
+ * Bad · OK · Good as three equal choices. The picked one has the Obsi pick look (accent tint, accent name);
+ * tap it again to clear. 52dp tall, so a thumb finds it.
+ */
+@Composable
+fun RatingRow(rating: Int?, onRate: (Int?) -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        listOf("Bad" to TimeActions.BAD, "OK" to TimeActions.OK, "Good" to TimeActions.GOOD).forEach { (label, r) ->
+            val picked = rating != null && faceOf(rating) == r
+            Box(
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(Radius.tile))
+                    .background(if (picked) selectedFill() else scheme.surfaceContainerHigh)
+                    .holdable(null) { onRate(if (picked) null else r) }
+                    .semantics(mergeDescendants = true) { contentDescription = if (picked) "$label, picked" else label; role = Role.RadioButton },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, style = MaterialTheme.typography.titleMedium, color = if (picked) scheme.primary else scheme.onSurface) }
+        }
+    }
+}
+
+// ------------------------------------------------------------ Live time
+
+/**
+ * The wall clock in milliseconds, ticking on the period's edge, and only while the screen is started: nothing
+ * runs with the screen off or the app in the background.
+ */
+@Composable
+fun rememberTick(periodMs: Long = 1000L): Long {
+    val owner = LocalLifecycleOwner.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(owner, periodMs) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(periodMs - now % periodMs)
+            }
+        }
+    }
+    return now
+}
+
+/**
+ * Text whose characters roll when they change, like a mechanical counter: a digit going up slides in from below.
+ * Each character animates on its own, so 12:59 → 13:00 rolls only what changed.
+ */
+@Composable
+fun RollingText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    Row(modifier.semantics(mergeDescendants = true) { contentDescription = text }) {
+        text.forEachIndexed { i, c ->
+            androidx.compose.runtime.key(text.length - i) {
+                AnimatedContent(
+                    c,
+                    transitionSpec = {
+                        val up = targetState > initialState
+                        (slideInVertically { h -> if (up) h else -h } + fadeIn()) togetherWith (slideOutVertically { h -> if (up) -h else h } + fadeOut())
+                    },
+                    label = "roll",
+                ) { ch -> Text(ch.toString(), style = style, color = color) }
+            }
+        }
+    }
+}
+
+/** "31 sec", "12m", "1h 17m": a live duration, read like the reference's time log. */
+fun liveDuration(ms: Long): String {
+    val s = maxOf(0L, ms / 1000)
+    if (s < 60) return "$s sec"
+    return TimeDates.duration((s / 60).toInt())
+}
+
+// ------------------------------------------------------------ Times of day
+
+/**
+ * A step that asks for a time of day with two core wheels (hours, minutes). [nextDay] non-null shows a "Next day"
+ * switch for an end after midnight; [onSave] gets the minute of the day and whether it is the next day.
+ */
+@Composable
+fun ClockStep(
+    title: String,
+    minute: Int,
+    onBack: (() -> Unit)?,
+    saveLabel: String = "Save",
+    nextDay: Boolean? = null,
+    caption: String? = null,
+    onSave: (minute: Int, nextDay: Boolean) -> Unit,
+) {
+    var h by remember { mutableIntStateOf(Math.floorMod(minute, TimeDates.DAY) / 60) }
+    var m by remember { mutableIntStateOf(Math.floorMod(minute, 60)) }
+    var plus by remember { mutableStateOf(nextDay == true) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        SheetHeader(title, subtitle = caption, onBack = onBack)
+        Row(Modifier.fillMaxWidth().height(184.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Wheel(24, h, { h = it }, Modifier.weight(1f))
+            Text(":", style = MaterialTheme.typography.headlineMedium)
+            Wheel(60, m, { m = it }, Modifier.weight(1f))
+        }
+        if (nextDay != null) GroupCard { SwitchRow("Next day", subtitle = "Ends after midnight", on = plus) { plus = it } }
+        PillButton(saveLabel, { onSave(h * 60 + m, plus) })
+    }
+}
+
+// ------------------------------------------------------------ Menus and bars
+
+/** A small "more" menu for the top of a screen: core's drawer menu, unrolling from its button. */
+@Composable
+fun MoreMenu(items: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, "More") }
+        DrawerMenu(open, { open = false }) { items.forEach { (label, act) -> MenuItem(text = { Text(label) }, onClick = { open = false; act() }) } }
+    }
+}
+
+/** A thin bar that fills to [fraction] in [colour], for a share of time. Grows with the user's spring. */
+@Composable
+fun ShareBar(fraction: Float, colour: Color, modifier: Modifier = Modifier) {
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), LocalSpring.current.spec(), label = "share")
+    Box(modifier.height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.fillMaxWidth(f).height(6.dp).clip(CircleShape).background(colour))
+    }
 }

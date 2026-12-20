@@ -1,0 +1,284 @@
+package app.obsitime.ui
+
+import app.obsi.core.time.PathRow
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import app.obsi.core.time.Day
+import app.obsi.core.time.DayEntry
+import app.obsi.core.time.Gap
+import app.obsi.core.time.GapGuess
+import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimePaths
+import app.obsi.core.ui.EmptyState
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.PathDot
+import app.obsi.core.ui.PathPicker
+import app.obsi.core.ui.RoundIconButton
+import app.obsi.core.ui.GroupLabel
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SheetPages
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
+import app.obsi.core.ui.Tabular
+import app.obsi.core.ui.ValueRing
+import app.obsi.core.ui.pageSlide
+import app.obsi.core.ui.pathColour
+import app.obsitime.ObsiTimeApp
+import app.obsitime.data.DayStrip
+import app.obsitime.data.Goals
+import app.obsitime.data.ReviewMath
+import app.obsitime.data.Seg
+
+/** A day of the store, read off the main thread; today comes from the tracker's state so it stays live. */
+@Composable
+fun rememberDay(date: String): Day? {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val s by app.tracker.state.collectAsState()
+    val today = s.today
+    val other by produceState<Day?>(null, date, today) {
+        value = if (today != null && today.date == date) today else runCatching { app.tracker.days(date, date).firstOrNull() }.getOrNull()
+    }
+    return if (today != null && today.date == date) today else other
+}
+
+/**
+ * The day view (brief "The reference"): one day full screen, the strip large with segments you can tap, then the
+ * day in order with its gaps (tap one to fill it), and where the day went. Step days with the arrows or a swipe;
+ * the day slides in from the side it comes from.
+ */
+@Composable
+fun DayView(
+    startDate: String,
+    say: Say,
+    onBack: () -> Unit,
+    onEntry: (DayEntry) -> Unit,
+    onEntryHold: (DayEntry) -> Unit,
+    onAdd: (EntryDraft) -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val s by app.tracker.state.collectAsState()
+    val today = s.today?.date ?: todayYmd()
+    var date by rememberSaveable { mutableStateOf(startDate) }
+    var fill by remember { mutableStateOf<Pair<String, Seg>?>(null) }
+    val density = LocalDensity.current
+    val swipe = remember { mutableFloatStateOf(0f) }
+    fun step(by: Int) { val next = TimeDates.addDays(date, by); if (next <= today) date = next }
+    val nowMs = rememberTick(30_000L)
+
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+            Spacer(Modifier.width(Space.m))
+            Text(dayTitle(date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Day before", { step(-1) })
+            Spacer(Modifier.width(Space.s))
+            if (date < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next day", { step(1) })
+        }
+        AnimatedContent(
+            date,
+            transitionSpec = { pageSlide(deeper = targetState > initialState) },
+            modifier = Modifier.fillMaxSize().pointerInput(date) {
+                detectHorizontalDragGestures(
+                    onDragStart = { swipe.floatValue = 0f },
+                    onDragEnd = {
+                        val line = with(density) { 96.dp.toPx() }
+                        if (swipe.floatValue > line) step(-1) else if (swipe.floatValue < -line) step(1)
+                    },
+                ) { _, dx -> swipe.floatValue += dx }
+            },
+            label = "day",
+        ) { d ->
+            val day = rememberDay(d)
+            val past by produceState(emptyList<Day>(), d) {
+                value = runCatching { app.tracker.days(TimeDates.addDays(d, -21), TimeDates.addDays(d, -1)) }.getOrDefault(emptyList())
+            }
+            val isToday = d == today
+            val nowMin = if (isToday) minuteNow(nowMs) else null
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 120.dp)) {
+                if (day == null) return@LazyColumn
+                val segs = DayStrip.segments(day, nowMin, gaps = true)
+                val total = if (isToday) liveTotal(day, nowMs, s.runningStartMs) else day.total
+                if (day.entries.isEmpty() && day.spill.isEmpty()) {
+                    item("empty") {
+                        EmptyState(
+                            Icons.Rounded.Today, "Nothing tracked", "Add what you did, and it shows here.",
+                            action = "Add past entry", onAction = { onAdd(EntryDraft(d, "", 9 * 60, 10 * 60)) },
+                        )
+                    }
+                    return@LazyColumn
+                }
+                item("total") {
+                    Column(Modifier.padding(vertical = Space.s)) {
+                        Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
+                        if (day.untracked >= 5) Text("${TimeDates.duration(day.untracked)} untracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item("strip") {
+                    Column(Modifier.padding(vertical = Space.s)) {
+                        DayStripBar(day, s.rows, nowMin = nowMin, height = 48.dp, gaps = true, onTap = { seg ->
+                            val e = seg.entry
+                            if (e != null) onEntry(e) else fill = d to seg
+                        })
+                        Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
+                            listOf("00", "06", "12", "18", "24").forEachIndexed { i, t ->
+                                Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (i < 4) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                item("list") {
+                    GroupCard(Modifier.padding(top = Space.s)) {
+                        segs.filter { it.entry != null || it.minutes >= 5 }.forEach { seg ->
+                            val e = seg.entry
+                            if (e != null) EntryRow(
+                                e, s.rows, live = if (e.running) liveDuration(nowMs - s.runningStartMs) else null, picked = null,
+                                onClick = { onEntry(e) }, onHold = { onEntryHold(e) },
+                            ) else {
+                                val guess = (if (isToday) s.guesses[seg.start] else null)?.path
+                                    ?: GapGuess.guess(d, Gap(seg.start, seg.end), past)?.path
+                                GapRow(seg, guess, onFill = { fill = d to seg }, onGuess = guess?.let { g ->
+                                    { app.tracker.add(d, g, seg.start, seg.end); say.show("Filled with ${TimePaths.leafOf(g)}") }
+                                })
+                            }
+                        }
+                    }
+                }
+                val where = ReviewMath.where(listOf(day), "")
+                if (where.isNotEmpty()) item("where") {
+                    Column(Modifier.padding(top = Space.m)) {
+                        GroupLabel("Where it went")
+                        GroupCard {
+                            val sum = where.sumOf { it.minutes }.coerceAtLeast(1)
+                            where.forEach { p -> PathShareRow(p.path, p.minutes, sum, listOf(day), s.rows) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fill?.let { (d, seg) ->
+        FillSheet(d, seg, rememberGuess(d, seg), say, onClose = { fill = null }, onDetails = { draft -> fill = null; onAdd(draft) })
+    }
+}
+
+/** The plain guess for a gap (no AI): the path you usually have at that time on that weekday. */
+@Composable
+private fun rememberGuess(date: String, seg: Seg): String? {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val g by produceState<String?>(null, date, seg) {
+        value = runCatching {
+            GapGuess.guess(date, Gap(seg.start, seg.end), app.tracker.days(TimeDates.addDays(date, -21), TimeDates.addDays(date, -1)))?.path
+        }.getOrNull()
+    }
+    return g
+}
+
+/**
+ * A path's row in "Where it went": its name, a bar for its share, the time at the right, and its goal as a ring
+ * when it has one (the ring fills toward the goal; a passed limit shows in the error colour).
+ */
+@Composable
+fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null) {
+    val goal = rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)
+    val prog = goal?.let { Goals.progress(it, path, days) }
+    ListRow(
+        TimePaths.leafOf(path).ifEmpty { path },
+        subtitle = goal?.words,
+        value = TimeDates.duration(minutes),
+        onClick = onClick,
+        trailing = {
+            ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = Space.m))
+            if (goal != null && prog != null) {
+                val (done, target) = prog
+                val over = Goals.over(goal, done, target)
+                ValueRing(
+                    "${ReviewMath.percent(done, target).coerceAtMost(99)}", Goals.fill(done, target),
+                    Modifier.padding(start = Space.m, end = Space.s),
+                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",
+                )
+            }
+        },
+    )
+}
+
+/**
+ * Filling a gap (brief "Day timeline"): "What were you doing?", the usual path at that time first, then recents,
+ * one tap fills the whole gap. Something else opens the picker; With details opens the full entry sheet.
+ */
+@Composable
+fun FillSheet(date: String, seg: Seg, guess: String?, say: Say, onClose: () -> Unit, onDetails: (EntryDraft) -> Unit) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val s by app.tracker.state.collectAsState()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var step by remember { mutableStateOf<String?>(null) }
+    fun fillWith(p: String) {
+        app.tracker.add(date, TimePaths.cleanPath(p), seg.start, seg.end)
+        onClose()
+        say.show("Filled with ${TimePaths.leafOf(p).ifEmpty { p }}")
+    }
+    val picks = (listOfNotNull(guess) + s.recents).distinctBy { TimePaths.keyOf(it) }.take(5)
+    SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
+        SheetPages(step, onBack = { step = null }) { page ->
+            if (page == "pick") PathPicker(
+                known = s.known, recents = s.recents, rows = s.rows, title = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)}",
+                onBack = { step = null }, onPick = { p, _ -> fillWith(p) },
+            ) else Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                SheetHeader("What were you doing?", subtitle = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)} · ${TimeDates.duration(seg.minutes)}")
+                GroupCard {
+                    picks.forEach { p ->
+                        ListRow(
+                            TimePaths.leafOf(p).ifEmpty { p },
+                            subtitle = if (guess != null && TimePaths.keyOf(p) == TimePaths.keyOf(guess)) "Usually at this time" else TimePaths.parentOf(p).ifEmpty { null },
+                            onClick = { fillWith(p) },
+                            trailing = { PathDot(pathColour(p, s.rows), Modifier.padding(end = Space.s), size = 12) },
+                        )
+                    }
+                    ListRow("Something else", icon = Icons.Rounded.Search, onClick = { step = "pick" })
+                    ListRow("With details", subtitle = "Rating, tags, note", icon = Icons.Rounded.Edit, onClick = { onDetails(EntryDraft(date, guess.orEmpty(), seg.start, seg.end)) })
+                }
+            }
+        }
+    }
+}

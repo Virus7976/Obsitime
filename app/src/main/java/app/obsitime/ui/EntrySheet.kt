@@ -1,127 +1,188 @@
 package app.obsitime.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.TimePicker
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
-import app.obsi.core.time.Edit
 import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimePaths
+import app.obsi.core.ui.CapsLabel
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.NoticeCard
+import app.obsi.core.ui.PathDot
 import app.obsi.core.ui.PathPicker
 import app.obsi.core.ui.PillButton
 import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
-import app.obsi.core.ui.TextStep
+import app.obsi.core.ui.pathColour
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.EntryMath
+import app.obsitime.data.Tags
 import kotlinx.coroutines.launch
 
-private enum class EPage { Main, Path, Start, End, Note, Split }
+/**
+ * What the entry sheet works on: an entry being edited ([source] set) or a new one (Add past entry, a gap).
+ * Minutes are of [date]; an [end] at or past 1440 is the next day.
+ */
+data class EntryDraft(
+    val date: String,
+    val path: String,
+    val start: Int,
+    val end: Int?,
+    val rating: Int? = null,
+    val note: String = "",
+    val source: DayEntry? = null,
+)
+
+/** The draft for an existing entry, with its counted end when it has none of its own. */
+fun draftOf(e: DayEntry) = EntryDraft(e.date, e.path, e.start, if (e.running) null else e.end ?: e.until, e.rating, e.note, e)
+
+/** Edit [e]. */
+@Composable
+fun EntrySheet(e: DayEntry, @Suppress("UNUSED_PARAMETER") day: Day?, say: Say, onClose: () -> Unit) = EntrySheet(draftOf(e), say, onClose)
 
 /**
- * One entry (design §8): path, times, rating and note; split it, join it with the next one, or delete it with
- * Undo. Any device's entry can be edited here: it is an edit you asked for.
+ * The entry sheet (brief "Entry sheet" and "Add past entry"): path, from and to on wheels (to may be the next
+ * day), how it went, tags and the note. Editing also offers Continue, Split and Delete (with Undo). When the
+ * new times overlap other entries, the sheet says exactly what saving will change, before you save.
  */
 @Composable
-fun EntrySheet(e: DayEntry, day: Day?, say: Say, onClose: () -> Unit) {
+fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var page by remember { mutableStateOf(EPage.Main) }
-    val next = day?.entries?.let { list -> list.getOrNull(list.indexOfFirst { it.id == e.id && it.device == e.device } + 1) }
-    fun edit(c: Edit) = app.tracker.edit(e.date, e.id, c)
+    val src = draft.source
+    val running = src?.running == true
+    var path by remember { mutableStateOf(draft.path) }
+    var start by remember { mutableIntStateOf(draft.start) }
+    var end by remember { mutableStateOf(draft.end) }
+    var rating by remember { mutableStateOf(draft.rating) }
+    var note by remember { mutableStateOf(draft.note) }
+    var step by remember { mutableStateOf<String?>(null) }
 
-    SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
-        AnimatedContent(page, label = "entry") { p ->
-            when (p) {
-                EPage.Main -> Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = Space.l)) {
-                    SheetHeader(e.shown, subtitle = listOfNotNull(e.date.takeIf { it != day?.date }, "${TimeDates.hhmm(e.start)}–${if (e.running) "now" else TimeDates.hhmm(e.until)}", TimeDates.duration(e.min)).joinToString(" · "))
-                    RatingPills(e.rating, { r -> app.tracker.rate(e.date, e.id, r) }, Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
-                    Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s)) {
-                        GroupCard {
-                            ListRow("Path", value = e.path, icon = Icons.Rounded.Route, onClick = { page = EPage.Path })
-                            ListRow("Start", value = TimeDates.hhmm(e.start), icon = Icons.Rounded.Schedule, onClick = { page = EPage.Start })
-                            if (!e.running) ListRow("End", value = TimeDates.hhmm(e.until), icon = Icons.Rounded.Schedule, onClick = { page = EPage.End })
-                            ListRow("Note", subtitle = e.note.ifBlank { "What did you do?" }, icon = Icons.AutoMirrored.Rounded.Notes, onClick = { page = EPage.Note })
-                        }
-                    }
-                    Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s)) {
-                        GroupCard {
-                            if (!e.running && e.min >= 2) ListRow("Split", icon = Icons.Rounded.ContentCut, onClick = { page = EPage.Split })
-                            if (next != null) ListRow("Join with ${next.shown}", icon = Icons.AutoMirrored.Rounded.CallMerge, onClick = {
-                                app.tracker.mergeNext(e.date, e, next); onClose(); say.show("Joined")
-                            })
-                            ListRow("Delete", icon = Icons.Rounded.Delete, titleColor = Color(0xFFD9534F), onClick = {
-                                onClose()
-                                scope.launch {
-                                    val gone = app.tracker.removeNow(e.date, e.id) ?: return@launch
-                                    say.show("Deleted ${e.shown}", "Undo") { app.tracker.restore(e.date, gone) }
-                                }
-                            })
-                        }
-                    }
-                }
-                EPage.Path -> PathPicker(
-                    known = s.known, recents = s.recents, rows = s.rows, title = "Path", onBack = { page = EPage.Main },
-                    onPick = { path, _ -> edit(Edit(path = path)); page = EPage.Main },
-                )
-                EPage.Start -> ClockStep("Start", e.start, onBack = { page = EPage.Main }) { m -> edit(Edit(start = m)); page = EPage.Main }
-                EPage.End -> ClockStep("End", e.until % TimeDates.DAY, onBack = { page = EPage.Main }) { m ->
-                    // An end before the start is the next day ("+1").
-                    edit(Edit(end = if (m <= e.start) m + TimeDates.DAY else m)); page = EPage.Main
-                }
-                EPage.Split -> ClockStep("Split at", (e.start + e.min / 2) % TimeDates.DAY, onBack = { page = EPage.Main }) { m ->
-                    val at = if (m < e.start) m + TimeDates.DAY else m
-                    app.tracker.split(e.date, e, at); onClose(); say.show("Split at ${TimeDates.hhmm(m)}")
-                }
-                EPage.Note -> TextStep("Note", initial = e.note, placeholder = "What did you do?", onBack = { page = EPage.Main }) { t ->
-                    edit(Edit(note = t.trim())); page = EPage.Main
-                }
+    // The other entries of the day, to say what saving would trim.
+    val others by produceState(emptyList<DayEntry>(), draft.date, s.today) {
+        value = runCatching { app.tracker.days(draft.date, draft.date).firstOrNull()?.entries.orEmpty() }.getOrDefault(emptyList())
+    }
+    val trims = end?.let { EntryMath.overlaps(others, src?.id, start, it) }.orEmpty()
+    val valid = TimePaths.cleanPath(path).isNotEmpty() && (if (running) true else (end ?: 0) > start)
+    val minutes = (end ?: src?.until ?: start) - start
+
+    fun save() {
+        // An end you did not touch, on an entry closed by the next start, stays unwritten.
+        val endToSave = if (src != null && src.end == null && end == draft.end) null else end
+        scope.launch {
+            val gone = app.tracker.saveEntry(draft.date, src?.id.orEmpty(), path, start, endToSave, rating, note, trims)
+            onClose()
+            when {
+                gone.isNotEmpty() -> say.show(if (gone.size == 1) "Saved. 1 entry removed" else "Saved. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
+                trims.isNotEmpty() -> say.show("Saved. Overlaps trimmed")
+                src == null -> say.show("Added ${TimePaths.leafOf(path)}")
+                else -> say.show("Saved")
             }
         }
     }
-}
 
-/** A time of day with the phone's own clock picker. */
-@Composable
-private fun ClockStep(title: String, minute: Int, onBack: () -> Unit, onSave: (Int) -> Unit) {
-    val ctx = LocalContext.current
-    val t = rememberTimePickerState(minute / 60 % 24, minute % 60, android.text.format.DateFormat.is24HourFormat(ctx))
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.l), horizontalAlignment = Alignment.CenterHorizontally) {
-        SheetHeader(title, onBack = onBack)
-        TimePicker(t, Modifier.padding(Space.l))
-        Row(Modifier.padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PillButton("Save", { onSave(t.hour * 60 + t.minute) })
+    SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
+        SheetPages(step, onBack = { step = null }) { page ->
+            when (page) {
+                "path" -> PathPicker(
+                    known = s.known, recents = s.recents, rows = s.rows, title = "Path",
+                    today = s.today?.rolled.orEmpty(), onBack = { step = null },
+                    onPick = { p, _ -> path = TimePaths.cleanPath(p); step = null },
+                )
+                "start" -> ClockStep("From", start, onBack = { step = null }) { m, _ ->
+                    // A start moved past the end keeps the entry's length.
+                    val len = (end ?: start) - start
+                    start = m
+                    end = end?.let { if (it <= m) m + maxOf(1, len) else it }
+                    step = null
+                }
+                "end" -> ClockStep("To", end ?: start, onBack = { step = null }, nextDay = EntryMath.isNextDay(end ?: 0)) { m, next ->
+                    end = EntryMath.endFrom(start, m, next); step = null
+                }
+                "split" -> ClockStep(
+                    "Split at", EntryMath.middle(start, end ?: start), onBack = { step = null }, saveLabel = "Split",
+                    caption = "${TimeDates.hhmm(start)}–${TimeDates.hhmm(end ?: start)}",
+                ) { m, _ ->
+                    val e = src
+                    val at = e?.let { EntryMath.splitAt(start, end ?: it.until, m) }
+                    if (e == null || at == null) say.show("Pick a time inside the entry") else {
+                        app.tracker.split(draft.date, e, at); onClose(); say.show("Split at ${TimeDates.hhmm(m)}")
+                    }
+                }
+                "tag" -> TagPickPanel(s.recentTags, onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
+                else -> Column(
+                    Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
+                    verticalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    SheetHeader(
+                        if (src == null) "Add past entry" else "Edit entry",
+                        subtitle = listOfNotNull(dayTitle(draft.date, s.today?.date ?: todayYmd()), if (minutes > 0 && !running) TimeDates.duration(minutes) else null).joinToString(" · "),
+                    )
+                    GroupCard {
+                        ListRow(
+                            "Path", value = path.ifBlank { "Pick one" }, icon = Icons.Rounded.Route, onClick = { step = "path" },
+                            trailing = if (path.isNotBlank()) ({ PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) }) else null,
+                        )
+                        ListRow("From", value = TimeDates.hhmm(start), icon = Icons.Rounded.Schedule, onClick = { step = "start" })
+                        if (running) ListRow("To", value = "Running", icon = Icons.Rounded.Timer)
+                        else ListRow(
+                            "To", value = end?.let { TimeDates.hhmm(it) + if (EntryMath.isNextDay(it)) " +1 day" else "" } ?: "Pick a time",
+                            icon = Icons.Rounded.Schedule, onClick = { step = "end" },
+                        )
+                    }
+                    if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")
+                    if (s.shared.rating != "off") { CapsLabel("How it went"); RatingRow(rating, { rating = it }) }
+                    CapsLabel("Tags")
+                    TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)
+                    CapsLabel("Note")
+                    NoteField(note, { note = it })
+                    PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
+                    if (src != null) GroupCard(Modifier.padding(top = Space.s)) {
+                        ListRow("Continue", subtitle = "Start ${TimePaths.leafOf(src.shown)} again now", icon = Icons.Rounded.PlayArrow, onClick = {
+                            app.tracker.start(src.shown); onClose(); say.show("Started ${TimePaths.leafOf(src.shown)}")
+                        })
+                        if (!running && minutes >= 2) ListRow("Split", icon = Icons.Rounded.ContentCut, onClick = { step = "split" })
+                        ListRow(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) {
+                            onClose()
+                            scope.launch {
+                                val gone = app.tracker.removeNow(src.date, src.id) ?: return@launch
+                                say.show("Deleted ${TimePaths.leafOf(src.shown)}", "Undo") { app.tracker.restore(src.date, gone) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
