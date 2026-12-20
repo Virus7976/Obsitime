@@ -8,9 +8,9 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** A stretch of days: a day, a week or a month. */
+/** A stretch of days: a day, a week, a month, a year, or any two dates ("custom"). */
 data class Range(val kind: String, val from: String, val to: String) {
-    /** "Fri 19 Dec", "15–21 Dec", "December 2026". */
+    /** "Fri 19 Dec", "15–21 Dec", "December 2026", "2026", "3 Dec – 19 Dec". */
     val title: String get() {
         val a = LocalDate.parse(from)
         val b = LocalDate.parse(to)
@@ -18,6 +18,10 @@ data class Range(val kind: String, val from: String, val to: String) {
         return when (kind) {
             "day" -> "${a.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${a.dayOfMonth} ${mon(a)}"
             "week" -> if (a.month == b.month) "${a.dayOfMonth}–${b.dayOfMonth} ${mon(b)}" else "${a.dayOfMonth} ${mon(a)} – ${b.dayOfMonth} ${mon(b)}"
+            "year" -> a.year.toString()
+            "custom" -> if (a == b) "${a.dayOfMonth} ${mon(a)} ${a.year}"
+                else if (a.year == b.year) "${a.dayOfMonth} ${mon(a)} – ${b.dayOfMonth} ${mon(b)} ${b.year}"
+                else "${a.dayOfMonth} ${mon(a)} ${a.year} – ${b.dayOfMonth} ${mon(b)} ${b.year}"
             else -> "${a.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${a.year}"
         }
     }
@@ -28,13 +32,23 @@ object Ranges {
     fun of(kind: String, date: String): Range = when (kind) {
         "day" -> Range(kind, date, date)
         "week" -> TimeDates.weekStartOf(date).let { Range(kind, it, TimeDates.addDays(it, 6)) }
+        "year" -> Range(kind, date.take(4) + "-01-01", date.take(4) + "-12-31")
         else -> Range("month", TimeDates.monthStartOf(date), TimeDates.monthEndOf(date))
     }
+
+    /** Any two dates, in either order. */
+    fun custom(a: String, b: String): Range = if (a <= b) Range("custom", a, b) else Range("custom", b, a)
+
+    /** How many days a range holds. */
+    fun length(r: Range): Int = TimeDates.daysBetween(r.from, r.to) + 1
 
     /** The range before (-1) or after (+1). */
     fun step(r: Range, by: Int): Range = when (r.kind) {
         "day" -> of("day", TimeDates.addDays(r.from, by))
         "week" -> of("week", TimeDates.addDays(r.from, 7 * by))
+        "year" -> of("year", LocalDate.parse(r.from).plusYears(by.toLong()).toString())
+        // A custom range steps by its own length: 10 days back, 10 days on.
+        "custom" -> length(r).let { n -> Range("custom", TimeDates.addDays(r.from, n * by), TimeDates.addDays(r.to, n * by)) }
         else -> of("month", LocalDate.parse(r.from).plusMonths(by.toLong()).toString())
     }
 

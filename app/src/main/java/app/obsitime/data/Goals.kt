@@ -1,0 +1,112 @@
+package app.obsitime.data
+
+import app.obsi.core.time.Day
+import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimePaths
+import java.time.DayOfWeek
+
+/**
+ * A path's goal or limit, from the Goal column of ObsiTime.md (design §4.6): "≥ 4h day Mon-Fri", "≤ 1h day",
+ * "≥ 10h week". [atLeast] true is a goal (reach it), false a limit (stay under it). [days] are the weekdays a
+ * daily goal counts on; empty means every day.
+ */
+data class Goal(val atLeast: Boolean, val minutes: Int, val per: String, val days: Set<DayOfWeek> = emptySet()) {
+    /** "4h a day, Mon to Fri", "Under 1h a day". */
+    val words: String get() {
+        val amount = TimeDates.duration(minutes)
+        val each = when (per) { "week" -> "a week"; "month" -> "a month"; else -> "a day" }
+        val on = if (days.isEmpty() || days.size == 7) "" else ", " + Goals.dayWords(days)
+        return (if (atLeast) "$amount $each" else "Under $amount $each") + on
+    }
+
+    /** True when a daily goal counts on this date. */
+    fun countsOn(date: String): Boolean {
+        if (per != "day" || days.isEmpty()) return true
+        return TimeDates.parseYmd(date)?.dayOfWeek in days
+    }
+}
+
+/** Reads and writes the Goal column, and works out how far along a goal is. No Android in it. */
+object Goals {
+    private val ORDER = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+    private val SHORT = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    private val AMOUNT = Regex("""(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)(?![a-z])""")
+
+    /** The goal in a Goal cell, or null when the cell is empty or says nothing we can read. */
+    fun parse(text: String): Goal? {
+        val t = text.trim().lowercase()
+        if (t.isEmpty()) return null
+        val atLeast = when {
+            t.startsWith("≤") || t.startsWith("<=") || t.startsWith("<") || t.startsWith("max") || t.startsWith("at most") || t.startsWith("under") -> false
+            else -> true
+        }
+        var minutes = 0
+        for (m in AMOUNT.findAll(t)) {
+            val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: continue
+            minutes += if (m.groupValues[2].startsWith("h")) Math.round(n * 60).toInt() else Math.round(n).toInt()
+        }
+        if (minutes <= 0) return null
+        val per = when {
+            // "week", "weeks", "weekly", never "weekdays" or "weekends" (those are days of a daily goal).
+            Regex("""\b(weeks?|weekly|wk)\b""").containsMatchIn(t) -> "week"
+            Regex("""\b(months?|monthly|mo)\b""").containsMatchIn(t) -> "month"
+            else -> "day"
+        }
+        return Goal(atLeast, minutes, per, weekdays(t))
+    }
+
+    /** "mon-fri", "sat sun", "weekdays", "weekends" in a cell, as weekdays. */
+    private fun weekdays(t: String): Set<DayOfWeek> {
+        if ("weekdays" in t) return ORDER.take(5).toSet()
+        if ("weekends" in t || "weekend" in t) return ORDER.drop(5).toSet()
+        val out = LinkedHashSet<DayOfWeek>()
+        Regex("""\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*-\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*""").findAll(t).forEach { m ->
+            val a = SHORT.indexOf(m.groupValues[1])
+            val b = SHORT.indexOf(m.groupValues[2])
+            var i = a
+            while (true) { out += ORDER[i]; if (i == b) break; i = (i + 1) % 7 }
+        }
+        val rest = Regex("""\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*-\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*""").replace(t, " ")
+        Regex("""\b(mon|tue|wed|thu|fri|sat|sun)""").findAll(rest).forEach { out += ORDER[SHORT.indexOf(it.groupValues[1])] }
+        return out
+    }
+
+    /** The cell text for a goal, in the column's own style: "≥ 4h day Mon-Fri". */
+    fun format(g: Goal): String {
+        val amount = TimeDates.duration(g.minutes).replace(" ", "")
+        val on = if (g.days.isEmpty() || g.days.size == 7) "" else " " + dayWords(g.days, cell = true)
+        return (if (g.atLeast) "≥ " else "≤ ") + amount + " " + g.per + on
+    }
+
+    /** "Mon to Fri", "Sat, Sun"; in a cell "Mon-Fri", "Sat Sun". */
+    fun dayWords(days: Set<DayOfWeek>, cell: Boolean = false): String {
+        val idx = ORDER.indices.filter { ORDER[it] in days }
+        fun name(i: Int) = SHORT[i].replaceFirstChar { it.uppercase() }
+        val run = idx.size > 2 && idx.last() - idx.first() == idx.size - 1
+        return if (run) name(idx.first()) + (if (cell) "-" else " to ") + name(idx.last())
+        else idx.joinToString(if (cell) " " else ", ") { name(it) }
+    }
+
+    /**
+     * Minutes toward [g] for [path] (and everything under it) over [days], and the target for those days: a daily
+     * goal over a week counts only its weekdays. Null target when the goal does not count in these days.
+     */
+    fun progress(g: Goal, path: String, days: List<Day>): Pair<Int, Int>? {
+        val key = TimePaths.keyOf(path)
+        val counted = if (g.per == "day") days.filter { g.countsOn(it.date) } else days
+        if (counted.isEmpty()) return null
+        val done = counted.sumOf { it.rolled[key] ?: 0 }
+        val target = when (g.per) {
+            "day" -> g.minutes * counted.size
+            "week" -> Math.round(g.minutes * counted.size / 7.0).toInt().coerceAtLeast(1)
+            else -> Math.round(g.minutes * counted.size / 30.0).toInt().coerceAtLeast(1)
+        }
+        return done to target
+    }
+
+    /** The ring's fill: done over target, 0..1. A limit fills the same way and is over when it passes 1. */
+    fun fill(done: Int, target: Int): Float = if (target <= 0) 0f else (done.toFloat() / target).coerceIn(0f, 1f)
+
+    /** True when a limit has been passed. */
+    fun over(g: Goal, done: Int, target: Int): Boolean = !g.atLeast && done > target
+}
