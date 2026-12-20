@@ -37,6 +37,7 @@ import app.obsi.core.time.notify.TimeNotifications
 import app.obsi.core.ui.Onboarding
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
+import app.obsitime.system.RunAlarms
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
 import app.obsitime.widget.Widgets
@@ -69,6 +70,16 @@ data class AiChange(
     val after: Entry,
 )
 
+/** What a Stop from the app's own screen did: an ended entry for the Stop sheet, or a run too short to keep. */
+sealed class StopResult {
+    data class Ended(val entry: DayEntry) : StopResult()
+
+    /** Under a minute, so the store dropped it. [run] is what it was, for Keep. */
+    data class Short(val run: DayEntry) : StopResult()
+
+    object NotRunning : StopResult()
+}
+
 /** Everything the screens, widgets and notification show. */
 data class TrackState(
     /** A vault folder is linked. Without one, entries are kept on the phone ([PhoneLog]) and tracking works the same. */
@@ -95,6 +106,8 @@ data class TrackState(
     val guesses: Map<Int, Guess> = emptyMap(),
     /** The user's own #tags, for the background tagger. */
     val tags: List<String> = emptyList(),
+    /** The #tags used in the last two weeks, most used first, as written: the chips the Stop and entry sheets offer. */
+    val recentTags: List<String> = emptyList(),
 )
 
 /**
@@ -154,6 +167,7 @@ class Tracker(private val app: ObsiTimeApp) {
             _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths()) }
         }
         preparePhone()
+        RunAlarms.watchScreen(app)
     }
 
     /** Reads the phone's settings (or takes the vault's last ones), then pins them so every entry goes to Waiting. */
@@ -233,6 +247,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val run = store.running()
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
+        val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
         val past = if (recents) days.dropLast(1) else emptyList()
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
@@ -240,7 +255,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
-                onPhone = PhoneLog.count(phoneStore), tags = tags, guesses = guesses,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, guesses = guesses,
             )
         }
         publish()
@@ -280,6 +295,7 @@ class Tracker(private val app: ObsiTimeApp) {
         TimeTile.ask(app)
         Shortcuts.update(app, s.recents, s.rows)
         TimeShare.tell(app, now())
+        RunAlarms.follow(app, run?.id, s.runningStartMs)
     }
 
     // ------------------------------------------------------------ Changes
@@ -315,11 +331,15 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
     }
 
-    /** After an entry ended: the reflection, if this entry should be asked about, and the widget's rating row. */
-    private fun ended(e: DayEntry) {
+    /**
+     * After an entry ended: the reflection, if this entry should be asked about, and the widget's rating row.
+     * [inApp]: stopped on the app's own screen, where the Stop sheet asks instead of a notification.
+     */
+    private fun ended(e: DayEntry, inApp: Boolean = false) {
         val ask = TimeActions.askAfterStop(e.min, store.shared)
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
+        if (inApp) return
         if (ask) {
             TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock)
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
@@ -335,6 +355,137 @@ class Tracker(private val app: ObsiTimeApp) {
             is TimeActions.Act.Start -> startNow(a.path)
             else -> {}
         }
+    }
+
+    // ------------------------------------------------------------ The app's own screens (1.0)
+
+    /**
+     * Stop from the app's screen: the same write as [stopNow], but no reflection notification, because the Stop
+     * sheet asks. A run under a minute is dropped by the store (a mis-tap); it comes back as [StopResult.Short]
+     * so the screen can offer Keep. [at] stops at an earlier time ("Stop at…").
+     */
+    suspend fun stopInApp(at: LocalDateTime = LocalDateTime.now()): StopResult = work { stopCore(at, inApp = true) }
+
+    /** Stop at a time from outside the screens (Left running's "Stop at 15:40"): the usual reflection follows. */
+    suspend fun stopAtNow(at: LocalDateTime): StopResult = work { stopCore(at, inApp = false) }
+
+    private suspend fun stopCore(at: LocalDateTime, inApp: Boolean): StopResult {
+        val run = store.running()
+        TimeNotifications.cancelRunning(app)
+        val done = store.stop(at)
+        if (done != null) ended(done, inApp)
+        val now = System.currentTimeMillis()
+        app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
+        TimeActions.nudgeAt(0)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
+        refreshNow()
+        return when {
+            done != null -> StopResult.Ended(done)
+            run != null -> StopResult.Short(run)
+            else -> StopResult.NotRunning
+        }
+    }
+
+    /** Keep on the "Under a minute" notice: the run comes back as one minute, with its id and note. */
+    fun keepShort(run: DayEntry) = launch {
+        store.add(run.date, run.entry.copy(end = EntryMath.keptEnd(run.start), device = "", date = "", line = -1), run.id)
+        refreshNow()
+    }
+
+    /** True when the Stop sheet should open after a stop in the app ("How was it" is not Never). */
+    fun asksAfterStop(): Boolean = TimeShared.askAfter(_state.value.shared.ask) != Int.MAX_VALUE
+
+    /**
+     * Save on the Stop sheet: the rating (null leaves it as it is) and the note as edited (tags are in it).
+     * A new note gets the background's path and tag ideas, like a spoken one.
+     */
+    fun saveStop(date: String, id: String, rating: Int?, note: String, before: String) = launch {
+        val n = note.trim()
+        val change = Edit(rating = rating, note = n.takeIf { it != before.trim() })
+        if (change.rating != null || change.note != null) store.edit(date, id, change)
+        refreshNow()
+        if (change.note != null && n.isNotEmpty()) scope.launch { runCatching { work { afterNote(date, id, n, false) } } }
+    }
+
+    /** Takes back what runs now as if it never started. Returns it, so Undo can put it back running. */
+    suspend fun discardRunning(): Pair<String, Entry>? = work {
+        val r = store.running() ?: return@work null
+        val e = find(r.date, r.id) ?: return@work null
+        TimeNotifications.cancelRunning(app)
+        store.remove(r.date, r.id)
+        refreshNow()
+        r.date to e
+    }
+
+    /** Starts [path] now and pings once after [minutes] ("Start for 25 min"). The entry runs on until Stop. */
+    fun startFor(path: String, minutes: Int) = launch {
+        startNow(path)
+        _state.value.running?.let { RunAlarms.focus(app, it.id, minutes) }
+    }
+
+    /**
+     * Saves an entry from the entry sheet: [id] empty adds a new one (Add past entry). [trims] are the overlaps the
+     * sheet showed; they are applied first. Returns what the trims removed, for Undo.
+     */
+    suspend fun saveEntry(date: String, id: String, path: String, start: Int, end: Int?, rating: Int?, note: String, trims: List<Trim>): List<Pair<String, Entry>> = work {
+        val gone = applyTrims(trims)
+        if (id.isEmpty()) {
+            if (end != null) store.add(date, Entry("", start, end, path, rating, note.trim()))
+        } else {
+            store.edit(date, id, Edit(path = path, start = start, end = end, rating = rating, clearRating = rating == null, note = note.trim()))
+        }
+        refreshNow(recents = true)
+        gone
+    }
+
+    private fun applyTrims(trims: List<Trim>): List<Pair<String, Entry>> {
+        val gone = ArrayList<Pair<String, Entry>>()
+        for (t in trims) {
+            val o = t.other
+            when (t) {
+                is Trim.End -> store.edit(o.date, o.id, Edit(end = t.end))
+                is Trim.Start -> store.edit(o.date, o.id, Edit(start = t.start))
+                is Trim.Remove -> find(o.date, o.id)?.let { e -> store.remove(o.date, o.id); gone += o.date to e }
+                is Trim.Cut -> {
+                    val tail = o.until
+                    store.edit(o.date, o.id, Edit(end = t.cutFrom))
+                    store.add(o.date, Entry("", t.cutTo, tail, o.path, o.rating, o.note))
+                }
+            }
+        }
+        return gone
+    }
+
+    /** One change to many entries (the pick bar), then one refresh. [change] gets each entry as it is now. */
+    suspend fun editMany(keys: List<Pair<String, String>>, change: (Entry) -> Edit?) = work {
+        for ((date, id) in keys) {
+            val e = find(date, id) ?: continue
+            val c = change(e) ?: continue
+            runCatching { store.edit(date, id, c) }
+        }
+        refreshNow(recents = true)
+    }
+
+    /** Removes many entries at once. Returns them, so one Undo puts them all back. */
+    suspend fun removeMany(keys: List<Pair<String, String>>): List<Pair<String, Entry>> = work {
+        val out = ArrayList<Pair<String, Entry>>()
+        for ((date, id) in keys) {
+            val e = find(date, id) ?: continue
+            runCatching { store.remove(date, id); out += date to e }
+        }
+        refreshNow()
+        out
+    }
+
+    fun restoreMany(list: List<Pair<String, Entry>>) = launch {
+        for ((date, e) in list) runCatching { store.add(date, e.copy(device = "", date = "", line = -1), e.id) }
+        refreshNow(recents = true)
+    }
+
+    /** Sets a path's goal (the Goal column of ObsiTime.md); null takes it away. */
+    fun setGoal(path: String, goal: Goal?) = launch {
+        val row = store.row(path)
+        editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(path), goal = goal?.let(Goals::format).orEmpty())) }
+        afterShared()
     }
 
     suspend fun rateNow(date: String, id: String, rating: Int) = work {
@@ -391,16 +542,20 @@ class Tracker(private val app: ObsiTimeApp) {
             }
         }
         val e = find(date, id) ?: return
-        val idea = TimeTags.suggest(app, e.note, e.path, store.knownPaths(), store.rowMap(), _state.value.tags, corrections.all()) ?: run { refreshNow(); return }
+        val idea = TimeTags.suggest(app, e.note, e.path, store.knownPaths(), store.rowMap(), _state.value.tags, corrections.all())
         var next = e
         val said2 = ArrayList<String>()
-        if (idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
-        if (idea.tags.isNotEmpty()) { next = next.copy(note = (next.note + " " + idea.tags.joinToString(" ") { "#$it" }).trim()); said2 += "Tagged " + idea.tags.joinToString(" ") { "#$it" } }
+        if (idea != null && idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
+        // Tags only with "Add tags for me" on: the background's ideas plus the tags the note's words name.
+        val add = if (!AutoTags.isOn(app)) emptyList<String>() else
+            ((idea?.tags ?: emptyList()) + Tags.suggestIn(e.note, (_state.value.recentTags + _state.value.tags).distinctBy { it.lowercase() }))
+                .distinctBy { it.lowercase() }.filter { !Tags.has(next.note, it) }
+        if (add.isNotEmpty()) { next = next.copy(note = add.fold(next.note) { n, t -> Tags.add(n, t) }); said2 += "Tagged " + add.joinToString(" ") { "#$it" } }
         if (next != e) {
             store.edit(date, id, Edit(path = next.path, note = next.note))
             record(AiChange(date, id, said2.joinToString(" · "), e, next))
         }
-        if (!idea.apply && idea.path != null) _state.update { it.copy(ideas = it.ideas + ("$date|$id" to idea.path!!)) }
+        if (idea != null && !idea.apply && idea.path != null) _state.update { it.copy(ideas = it.ideas + ("$date|$id" to idea.path!!)) }
         refreshNow()
     }
 
@@ -458,7 +613,8 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Splits an entry in two at [at] (minutes of its day). */
     fun split(date: String, e: DayEntry, at: Int) = launch {
-        val end = e.end ?: return@launch
+        // An entry with no end of its own (closed by the next start) splits at its counted end.
+        val end = e.end ?: e.until.takeIf { !e.running } ?: return@launch
         if (at <= e.start || at >= end) return@launch
         store.edit(date, e.id, Edit(end = at))
         store.add(date, Entry("", at, end, e.path, e.rating, ""))
