@@ -70,6 +70,8 @@ import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.GroupLabel
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
+import app.obsi.core.ui.rememberGitSyncInfo
+import app.obsi.core.obsidian.GitSync
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.EntryMath
 import app.obsitime.data.StopResult
@@ -176,7 +178,7 @@ fun TodayScreen(
     val link = rememberVaultLink()
     // With GitSync on: one quiet line saying when it last synced, or that it did not (Settings › Sync).
     val coreSettings by app.settings.state.collectAsState()
-    val sync = app.obsi.core.ui.rememberGitSyncInfo(coreSettings)
+    val sync = rememberGitSyncInfo(coreSettings)
     val syncLine = sync?.takeIf { it.on }?.short
     val syncBad = sync?.problem == true
     val ctx = LocalContext.current
@@ -197,7 +199,7 @@ fun TodayScreen(
                 NotInVault(
                     text = syncLine,
                     action = if (syncBad) "Sync now" else null,
-                    onAction = { app.obsi.core.obsidian.GitSync.openAndSync(ctx) },
+                    onAction = { GitSync.openAndSync(ctx) },
                 )
             }
             // What the background changed, with Undo: only while there is something to undo.

@@ -24,6 +24,13 @@ class TimeReceiver : BroadcastReceiver() {
         if (act is Act.Start && extras[TimeActions.EXTRA_FROM] == "notification") {
             app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
         }
+        // A widget tap shows at once; the daily note is written after (a few seconds on a slow folder).
+        if (extras[TimeActions.EXTRA_FROM] == "widget") when (act) {
+            is Act.Start -> Widgets.preview(app, act.path)
+            Act.Stop -> Widgets.preview(app, null)
+            is Act.Toggle -> Widgets.preview(app, (TimeActions.resolveToggle(act.path, app.tracker.state.value.running?.shown) as? Act.Start)?.path)
+            else -> {}
+        }
         val done = goAsync()
         app.tracker.scope.launch {
             try {
@@ -36,6 +43,7 @@ class TimeReceiver : BroadcastReceiver() {
                     else -> {}
                 }
             } finally {
+                Widgets.settled(app)
                 done.finish()
             }
         }

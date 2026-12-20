@@ -50,6 +50,34 @@ object Widgets {
         ids(app, NowWidget::class.java).forEach { drawNow(app, m, it) }
     }
 
+    /**
+     * What a tap just asked for, shown at once. Writing the daily note takes a few seconds; the widget does not
+     * wait for it. [TimeReceiver] clears it when the write is done (or failed), and the real state is drawn.
+     */
+    private class Pending(val path: String?, val startMs: Long, val at: Long)
+    @Volatile private var pending: Pending? = null
+
+    /** Shows [path] running from now (null: nothing runs) on every widget, before the write lands. */
+    fun preview(context: Context, path: String?) {
+        // The daily note keeps whole minutes, so the clock starts on the minute and does not jump when the write lands.
+        val now = System.currentTimeMillis()
+        pending = Pending(path, now - now % 60_000L, SystemClock.elapsedRealtime())
+        refreshAll(context)
+    }
+
+    /** The write is done: draw what is really there. */
+    fun settled(context: Context) {
+        if (pending == null) return
+        pending = null
+        refreshAll(context)
+    }
+
+    /** What runs and since when: the tap waiting to be written, else the tracker's state. */
+    private fun running(s: app.obsitime.data.TrackState): Pair<String?, Long> {
+        val p = pending?.takeIf { SystemClock.elapsedRealtime() - it.at < 20_000 }
+        return if (p != null) p.path to p.startMs else s.running?.shown to s.runningStartMs
+    }
+
     private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     private fun send(context: Context, code: Int, action: String, extras: Bundle.() -> Unit = {}): PendingIntent =
@@ -87,21 +115,21 @@ object Widgets {
         val s = app.tracker.state.value
         val p = app.phone.value
         val v = RemoteViews(app.packageName, R.layout.ot_widget_tasks)
-        val run = s.running
+        val (run, runStart) = running(s)
         val now = System.currentTimeMillis()
-        val rate = WidgetState.showRate(p.lastStop, now)
+        val rate = pending == null && WidgetState.showRate(p.lastStop, now)
         v.setViewVisibility(R.id.ot_running, if (run != null && !rate) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_rate, if (rate) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_start, if (run == null && !rate) View.VISIBLE else View.GONE)
         if (run != null) {
-            v.setTextViewText(R.id.ot_running_path, run.shown)
-            v.setChronometer(R.id.ot_running_time, base(s.runningStartMs), null, true)
-            v.setInt(R.id.ot_running_dot, "setColorFilter", colour(app, run.shown, s.rows))
-            // Stop opens the same "How did it go?" sheet as Stop in the app; the row opens the entry for tags and a note.
-            // Switching is a tap on another path in the list below.
-            v.setOnClickPendingIntent(R.id.ot_running_stop, entry(app, WidgetState.code(wid, 1), EntryActivity.MODE_STOP))
+            v.setTextViewText(R.id.ot_running_path, run)
+            v.setChronometer(R.id.ot_running_time, base(runStart), null, true)
+            v.setInt(R.id.ot_running_dot, "setColorFilter", colour(app, run, s.rows))
+            // Stop stops right here, like a tap in the list switches: no app opens. "How was it?" then shows in
+            // the widget. The row opens the entry for tags and a note.
+            v.setOnClickPendingIntent(R.id.ot_running_stop, send(app, WidgetState.code(wid, 1), TimeActions.STOP))
             v.setOnClickPendingIntent(R.id.ot_running, entry(app, WidgetState.code(wid, 2), EntryActivity.MODE_EDIT))
-            v.setContentDescription(R.id.ot_running, "Tracking ${run.shown}. Tap to add tags or a note.")
+            v.setContentDescription(R.id.ot_running, "Tracking $run. Tap to add tags or a note.")
         }
         v.setOnClickPendingIntent(R.id.ot_start, picker(app, WidgetState.code(wid, 3)))
         if (rate) {
@@ -120,7 +148,7 @@ object Widgets {
         drawStrip(app, v, wid, narrow)
         val config = p.tasks[wid] ?: TasksConfig()
         val archived = s.rows.filterValues { it.archived }.keys
-        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run?.shown, archived)
+        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run, archived)
         val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
         rows.forEach { r ->
             val row = RemoteViews(app.packageName, R.layout.ot_widget_task_row)
@@ -176,12 +204,13 @@ object Widgets {
                 Intent(app, WidgetConfigActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE,
             ))
         } else {
-            val one = WidgetState.oneTask(path, s.running?.shown)
+            val (runPath, runStart) = running(s)
+            val one = WidgetState.oneTask(path, runPath)
             v.setTextViewText(R.id.ot_one_label, one.label)
             v.setInt(R.id.ot_one_dot, "setColorFilter", colour(app, path, s.rows))
             v.setInt(android.R.id.background, "setBackgroundResource", if (one.running) R.drawable.ot_widget_running else R.drawable.ot_widget_bg)
             v.setViewVisibility(R.id.ot_one_time, if (one.running) View.VISIBLE else View.GONE)
-            if (one.running) v.setChronometer(R.id.ot_one_time, base(s.runningStartMs), null, true)
+            if (one.running) v.setChronometer(R.id.ot_one_time, base(runStart), null, true)
             v.setContentDescription(android.R.id.background, if (one.running) "Stop $path" else "Start $path")
             v.setOnClickPendingIntent(android.R.id.background, send(app, WidgetState.code(wid, 1), TimeActions.TOGGLE) { putString(TimeActions.EXTRA_PATH, path) })
         }
@@ -192,7 +221,8 @@ object Widgets {
 
     fun drawNow(app: ObsiTimeApp, m: AppWidgetManager, wid: Int) {
         val s = app.tracker.state.value
-        val n = WidgetState.now(s.running?.shown, s.runningStartMs)
+        val (runPath, runStart) = running(s)
+        val n = WidgetState.now(runPath, runStart)
         val v = RemoteViews(app.packageName, R.layout.ot_widget_now)
         v.setTextViewText(R.id.ot_now_path, n.label)
         if (n.path != null) {
@@ -201,7 +231,7 @@ object Widgets {
             v.setViewVisibility(R.id.ot_now_dot, View.VISIBLE)
             v.setChronometer(R.id.ot_now_time, base(n.startMs), null, true)
             v.setInt(R.id.ot_now_dot, "setColorFilter", colour(app, n.path, s.rows))
-            v.setOnClickPendingIntent(R.id.ot_now_stop, entry(app, WidgetState.code(wid, 1), EntryActivity.MODE_STOP))
+            v.setOnClickPendingIntent(R.id.ot_now_stop, send(app, WidgetState.code(wid, 1), TimeActions.STOP))
             v.setOnClickPendingIntent(R.id.ot_now_body, entry(app, WidgetState.code(wid, 2), EntryActivity.MODE_EDIT))
         } else {
             v.setViewVisibility(R.id.ot_now_time, View.GONE)
