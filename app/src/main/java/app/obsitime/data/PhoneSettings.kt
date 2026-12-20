@@ -43,6 +43,8 @@ data class PhoneSettings(
     val morningNoteAt: String = "06:00",
     /** Hide the path on the lock screen. */
     val privateLock: Boolean = false,
+    /** Ask Android 16 to show the timer as a Live Update: always open at the top of the shade and the lock screen. */
+    val liveUpdate: Boolean = false,
     /** The tile starts the last path when nothing ran today, instead of opening the picker. */
     val tileStartsLast: Boolean = false,
     val favourites: List<String> = emptyList(),

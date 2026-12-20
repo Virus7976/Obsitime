@@ -86,10 +86,11 @@ fun PathPickerSheet(
     onPick: (path: String, minutesAgo: Int) -> Unit,
     today: Map<String, Int> = emptyMap(),
     running: String? = null,
+    onColour: ((String) -> Unit)? = null,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        TimePathPicker(known, recents, rows, onPick, title = title, today = today, running = running, ready = { sheet.awaitOpen() })
+        TimePathPicker(known, recents, rows, onPick, title = title, today = today, running = running, onColour = onColour, ready = { sheet.awaitOpen() })
     }
 }
 
@@ -111,6 +112,8 @@ fun TimePathPicker(
     running: String? = null,
     onBack: (() -> Unit)? = null,
     ready: (suspend () -> Unit)? = null,
+    /** Held row: offers "Colour" beside the minutes back. Null where no colour sheet can open (a widget's picker). */
+    onColour: ((String) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var held by remember { mutableStateOf<String?>(null) }
@@ -148,16 +151,16 @@ fun TimePathPicker(
             val otherRows = if (query.isBlank()) list.filter { !it.recent } else list
             val key: (PickRow) -> String = { (if (it.isNew) "new:" else "p:") + it.path.lowercase() }
             if (recentRows.isNotEmpty()) item("recent-label") { GroupLabel("Recent", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
-            items(recentRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick) }
+            items(recentRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour) }
             if (recentRows.isNotEmpty() && otherRows.isNotEmpty()) item("all-label") { GroupLabel("All", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
-            items(otherRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick) }
+            items(otherRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour) }
             if (list.isEmpty()) item("empty") { Caption("Type a name to make your first path, like School/Math") }
         }
     }
 }
 
 @Composable
-private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit) {
+private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit, onColour: ((String) -> Unit)?) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     Column {
@@ -165,7 +168,7 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .combinedClickable(
                     onClick = { pick(r.path, 0) },
-                    onLongClickLabel = "Started a while ago",
+                    onLongClickLabel = if (onColour != null && !r.isNew) "Started a while ago, or colour" else "Started a while ago",
                     onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
                 )
                 .padding(horizontal = Space.l + Space.xs, vertical = Space.s),
@@ -192,6 +195,7 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 listOf(5, 10, 15, 30).forEach { m -> RowAction("$m min ago", { pick(r.path, m) }) }
+                if (onColour != null && !r.isNew) RowAction("Colour", { onColour(r.path) })
             }
         }
     }

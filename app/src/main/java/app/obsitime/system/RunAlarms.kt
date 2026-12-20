@@ -13,6 +13,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
+import app.obsi.core.time.notify.TimeLinks
+import app.obsi.core.time.notify.TimeNotifications
 import app.obsitime.ObsiTimeApp
 import app.obsitime.ui.MainActivity
 import kotlinx.coroutines.launch
@@ -37,6 +39,7 @@ class RunAlarms : BroadcastReceiver() {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val id = intent.getStringExtra(EXTRA_ID).orEmpty()
         when (intent.action) {
+            ACTION_DISMISS_FOCUS -> NotificationManagerCompat.from(app).cancel(NOTE_FOCUS)
             ACTION_KEEP -> {
                 prefs(app).edit().putString(KEPT, id).apply()
                 NotificationManagerCompat.from(app).cancel(NOTE_LEFT)
@@ -57,6 +60,7 @@ class RunAlarms : BroadcastReceiver() {
                                 ACTION_FOCUS -> focusUp(app, intent.getIntExtra(EXTRA_MINUTES, 0))
                                 else -> {
                                     NotificationManagerCompat.from(app).cancel(NOTE_LEFT)
+                                    NotificationManagerCompat.from(app).cancel(NOTE_FOCUS)
                                     val at = intent.getLongExtra(EXTRA_AT, 0L)
                                     val time = if (at > 0) LocalDateTime.ofInstant(Instant.ofEpochMilli(at), ZoneId.systemDefault()) else LocalDateTime.now()
                                     app.tracker.stopAtNow(time)
@@ -74,6 +78,7 @@ class RunAlarms : BroadcastReceiver() {
         const val ACTION_FOCUS = "app.obsitime.alarm.FOCUS"
         const val ACTION_KEEP = "app.obsitime.action.KEEP_RUNNING"
         const val ACTION_STOP_AT = "app.obsitime.action.STOP_AT"
+        private const val ACTION_DISMISS_FOCUS = "app.obsitime.action.DISMISS_FOCUS"
         private const val EXTRA_ID = "id"
         private const val EXTRA_MINUTES = "minutes"
         private const val EXTRA_AT = "at"
@@ -152,6 +157,7 @@ class RunAlarms : BroadcastReceiver() {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Left running and focus", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "A timer that ran for hours, and the end of a focus stretch"
+                    group = "time"
                     if (dnd) setBypassDnd(true)
                 },
             )
@@ -159,8 +165,9 @@ class RunAlarms : BroadcastReceiver() {
 
         private fun channel(c: Context) = ensureChannel(c)
 
+        /** Opens the app on today, where the running block is. */
         private fun open(c: Context): PendingIntent =
-            PendingIntent.getActivity(c, NOTE_LEFT, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+            TimeNotifications.activity(c, MainActivity::class.java, NOTE_LEFT) { putString(TimeLinks.EXTRA_OPEN, TimeLinks.OPEN_TODAY) }
 
         /** "Still School? 3h 12m" with Stop at … and Keep. */
         private fun left(app: ObsiTimeApp) {
@@ -175,6 +182,7 @@ class RunAlarms : BroadcastReceiver() {
             val name = TimePaths.leafOf(run.shown).ifEmpty { run.shown }
             val n = NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(app.targets.smallIcon)
+                .setColor(TimeNotifications.accent(app))
                 .setContentTitle("Still $name?")
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentText(TimeDates.duration(minutes) + " so far")
@@ -192,13 +200,27 @@ class RunAlarms : BroadcastReceiver() {
             val run = app.tracker.state.value.running ?: return
             channel(app)
             val name = TimePaths.leafOf(run.shown).ifEmpty { run.shown }
+            // Its own request codes, so these never overwrite the Stop at … of Left running.
+            val stopNow = PendingIntent.getBroadcast(
+                app, NOTE_FOCUS,
+                Intent(app, RunAlarms::class.java).setAction(ACTION_STOP_AT).putExtra(EXTRA_ID, run.id).putExtra(EXTRA_AT, 0L),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val keep = PendingIntent.getBroadcast(
+                app, NOTE_FOCUS + 1,
+                Intent(app, RunAlarms::class.java).setAction(ACTION_DISMISS_FOCUS),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val n = NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(app.targets.smallIcon)
+                .setColor(TimeNotifications.accent(app))
                 .setContentTitle("$minutes min of $name is up")
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentText("Still running. Stop when you are done.")
+                .setContentText("It keeps running until you stop it.")
                 .setContentIntent(open(app))
                 .setAutoCancel(true)
+                .addAction(0, "Stop", stopNow)
+                .addAction(0, "Keep going", keep)
                 .build()
             runCatching { NotificationManagerCompat.from(app).notify(NOTE_FOCUS, n) }
         }

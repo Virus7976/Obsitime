@@ -120,7 +120,7 @@ fun ReviewScreen() {
                     kind, { k -> if (k == "custom") choose = "from" else kind = k },
                 )
                 Spacer(Modifier.width(Space.m))
-                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Earlier", { step(-1) })
                 Spacer(Modifier.width(Space.s))
                 if (range.to < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Later", { step(1) })
@@ -233,7 +233,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             val sum = (if (open.isEmpty()) total else list.sumOf { it.rolled[TimePaths.keyOf(open)] ?: 0 }).coerceAtLeast(1)
             if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = TimeDates.duration(sum), onClick = { onLog(LogFilter(path = open, range = r)) })
             where.forEach { p ->
-                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) })
+                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) })
             }
         }
 

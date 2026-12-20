@@ -33,7 +33,6 @@ import app.obsi.core.time.TimeSettings
 import app.obsi.core.time.TimeShare
 import app.obsi.core.time.TimeShared
 import app.obsi.core.time.TimeStore
-import app.obsi.core.time.notify.RunningCard
 import app.obsi.core.time.notify.TimeActions
 import app.obsi.core.time.notify.TimeNotifications
 import app.obsi.core.ui.Onboarding
@@ -41,6 +40,7 @@ import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
 import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
+import app.obsitime.system.RunningNotice
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
 import app.obsitime.widget.Widgets
@@ -448,11 +448,9 @@ class Tracker(private val app: ObsiTimeApp) {
         val p = app.phone.value
         val run = s.running
         if (run != null && run.id != p.dismissedId) {
-            TimeNotifications.running(
-                app, app.targets,
-                RunningCard(run, s.runningStartMs, s.today?.total ?: 0, s.recents, TimePaths.colourOf(run.shown, s.rows)),
-                p.privateLock,
-            )
+            // Today's minutes before this entry: they do not change while it runs, so the text never goes stale.
+            val earlier = s.today?.let { d -> (d.total - d.entries.filter { it.running }.sumOf { it.min }).coerceAtLeast(0) } ?: 0
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate)
         } else TimeNotifications.cancelRunning(app)
         Widgets.refreshAll(app)
         TimeTile.ask(app)
@@ -475,9 +473,26 @@ class Tracker(private val app: ObsiTimeApp) {
         TimeNotifications.cancelNudge(app)
         Alarms.cancel(app, TimeActions.ALARM_NUDGE)
         app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0) }
+        val fresh = autoColour(p)
         val started = store.start(p, tap)
         started.ended?.let { ended(it) }
+        if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         refreshNow(recents = true)
+    }
+
+    /**
+     * A path whose first level was never used and has no colour gets one of its own (the first of the set not
+     * taken yet), so every new path is easy to tell apart. Its children take it, lighter. True when one was set.
+     */
+    private fun autoColour(p: String): Boolean {
+        val st = _state.value
+        val root = TimePaths.segments(p).firstOrNull() ?: return false
+        val rootKey = TimePaths.keyOf(root)
+        if (st.known.any { TimePaths.keyOf(TimePaths.segments(it).firstOrNull().orEmpty()) == rootKey }) return false
+        if (st.rows.containsKey(rootKey) || TimePaths.colourOf(p, st.rows).isNotEmpty()) return false
+        val used = st.rows.values.map { it.colour.lowercase() }.toSet()
+        val hex = app.obsitime.ui.PALETTE.firstOrNull { it !in used } ?: app.obsitime.ui.PALETTE[Math.floorMod(rootKey.hashCode(), app.obsitime.ui.PALETTE.size)]
+        return runCatching { editSettings { it.saveRow(PathRow.empty(root).copy(colour = hex)) } }.isSuccess
     }
 
     fun stop() = launch { stopNow() }

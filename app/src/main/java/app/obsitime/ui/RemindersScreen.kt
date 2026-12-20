@@ -110,13 +110,19 @@ fun RemindersScreen(onBack: () -> Unit) {
             Section("Lock screen and shade") {
                 SwitchRow("Hide paths on the lock screen", "Shows \"Tracking\" until you unlock", phone.privateLock) { on -> app.phone.update { it.copy(privateLock = on) }; app.tracker.refresh() }
                 SwitchRow("Tile starts the last path", "Off: the tile opens the picker", phone.tileStartsLast) { on -> app.phone.update { it.copy(tileStartsLast = on) } }
-                if (TimeChannels.canPromote(ctx) || Build.VERSION.SDK_INT >= 36) ListRow("Live Updates", subtitle = "Show the timer at the top of the screen", onClick = { TimeChannels.openPromotion(ctx) })
+                if (Build.VERSION.SDK_INT >= 36) {
+                    SwitchRow("Keep the timer open at the top", "Off: a quiet notification you open yourself", phone.liveUpdate) { on ->
+                        app.phone.update { it.copy(liveUpdate = on) }; app.tracker.refresh()
+                    }
+                    val promoted = remember(tick) { TimeChannels.canPromote(ctx) }
+                    if (phone.liveUpdate && !promoted) ListRow("Allow Live Updates", subtitle = "Android has them off for ObsiTime", onClick = { TimeChannels.openPromotion(ctx) })
+                }
             }
 
             Section("Android's settings for each", footer = "Sound, vibration and importance per kind of notification.") {
-                ListRow("What runs", onClick = { TimeChannels.openChannel(ctx, TimeChannels.RUNNING) })
+                ListRow("Running timer", onClick = { TimeChannels.openChannel(ctx, TimeChannels.RUNNING) })
                 ListRow("How was it", onClick = { TimeChannels.openChannel(ctx, TimeChannels.REFLECT) })
-                ListRow("Nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
+                ListRow("Not tracking", subtitle = "The nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
                 ListRow("Evening check", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
                 // Android makes this one when it first rings, so the row comes once there is a page to open.
                 if (leftChannel) ListRow("Left running and focus", onClick = { TimeChannels.openChannel(ctx, "left-running") })

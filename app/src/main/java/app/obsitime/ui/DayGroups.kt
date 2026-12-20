@@ -181,7 +181,7 @@ fun DayGroup(
             ) {
                 Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.m))
-                Text(dayTitle(day.date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(dayTitle(day.date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (total != null) { if (total > 0) RowValue(TimeDates.duration(total)) }
                 else if (live) LiveTotal(day, nowMs, runningStartMs)
                 else if (day.total > 0) RowValue(TimeDates.duration(day.total))

@@ -3,6 +3,8 @@ package app.obsitime.ui
 import app.obsi.core.time.PathRow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -109,7 +112,7 @@ fun DayView(
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
             RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(Space.m))
-            Text(dayTitle(date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            Text(dayTitle(date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Day before", { step(-1) })
             Spacer(Modifier.width(Space.s))
             if (date < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next day", { step(1) })
@@ -213,7 +216,7 @@ private fun rememberGuess(date: String, seg: Seg): String? {
  * when it has one (the ring fills toward the goal; a passed limit shows in the error colour).
  */
 @Composable
-fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null) {
+fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null) {
     val goal = rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)
     val prog = goal?.let { Goals.progress(it, path, days) }
     ListRow(
@@ -222,7 +225,12 @@ fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map
         value = TimeDates.duration(minutes),
         onClick = onClick,
         trailing = {
-            ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = Space.m))
+            // The path's colour as a button of its own: tap it to pick another.
+            if (onColour != null) androidx.compose.foundation.layout.Box(
+                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Change colour", onClick = onColour),
+                contentAlignment = Alignment.Center,
+            ) { app.obsi.core.ui.PathDot(pathColour(path, rows), size = 14) }
+            ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = if (onColour != null) Space.xs else Space.m))
             if (goal != null && prog != null) {
                 val (done, target) = prog
                 val over = Goals.over(goal, done, target)

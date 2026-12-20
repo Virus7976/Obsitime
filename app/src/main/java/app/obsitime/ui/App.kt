@@ -196,6 +196,8 @@ fun TimeApp() {
             else -> DockHeight + Space.s
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above))
+        val colourFor by PathColour.ask.collectAsState()
+        colourFor?.let { p -> PathColourSheet(p, onDismiss = { PathColour.ask.value = null }) }
     }
 }
 

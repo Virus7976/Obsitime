@@ -185,6 +185,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
         rows = listOf(
             HoldRow("Edit", Icons.Rounded.Edit) { onEdit(run) },
             HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
+            HoldRow("Colour", Icons.Rounded.Palette, step = "colour"),
         ),
         onDismiss = onDismiss,
         steps = { step, back, close ->
@@ -194,6 +195,12 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(run, m))) }
                 }
                 "tag" -> TagPickPanel(s.recentTags, onPick = { t -> app.tracker.edit(run.date, run.id, Edit(note = Tags.add(run.note, t))); close(); say.show("Tagged #$t") }, onBack = back)
+                "colour" -> {
+                    val row = s.rows[TimePaths.keyOf(run.shown)]
+                    ColourStep(run.shown, row?.colour.orEmpty(), onBack = back) { hex ->
+                        app.tracker.saveRow((row ?: PathRow.empty(run.shown)).copy(colour = hex)); close()
+                    }
+                }
             }
         },
     )
@@ -267,9 +274,33 @@ fun GoalStep(path: String, current: Goal?, onBack: () -> Unit, onSave: (Goal?) -
     }
 }
 
+/**
+ * Opens a path's colour from anywhere in the app (a held path in the picker, Review, the running block, "Colour"
+ * after a new path starts). The app frame shows [PathColourSheet] while [ask] holds a path.
+ */
+object PathColour {
+    val ask = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    fun open(path: String) { if (path.isNotBlank()) ask.value = TimePaths.cleanPath(path) }
+}
+
+/** [ColourStep] in a sheet of its own. A pick saves at once and shows everywhere: log, day strip, widget, picker. */
+@Composable
+fun PathColourSheet(path: String, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val s by app.tracker.state.collectAsState()
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val row = s.rows[TimePaths.keyOf(path)]
+    app.obsi.core.ui.SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        ColourStep(path, row?.colour.orEmpty(), onBack = null) { hex ->
+            app.tracker.saveRow((row ?: PathRow.empty(path)).copy(colour = hex))
+            onDismiss()
+        }
+    }
+}
+
 /** A path's colour from the plugin's set; None lets it take its parent's. */
 @Composable
-fun ColourStep(path: String, current: String, onBack: () -> Unit, onSave: (String) -> Unit) {
+fun ColourStep(path: String, current: String, onBack: (() -> Unit)?, onSave: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         SheetHeader("Colour", subtitle = breadcrumb(path), onBack = onBack)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.m)) {

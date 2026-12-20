@@ -8,6 +8,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -271,9 +274,13 @@ fun TodayScreen(
             // What usually comes at this hour and weekday first, then the rest of the recents.
             known = s.known, recents = remember(s.next, s.recents) { (s.next + s.recents).distinct() }, rows = s.rows,
             today = todayDay?.rolled.orEmpty(), running = s.running?.shown,
+            onColour = { PathColour.open(it) },
             onDismiss = { pick = null },
             onPick = { path, ago ->
                 val clean = TimePaths.cleanPath(path)
+                // A path never used before: it gets a colour of its own, and a way to pick another right here.
+                val isNew = s.known.none { TimePaths.keyOf(it) == TimePaths.keyOf(clean) }
+                if (isNew) say.show("Started ${TimePaths.leafOf(clean).ifEmpty { clean }}", "Colour") { PathColour.open(clean) }
                 if (p.focus > 0) app.tracker.startFor(clean, p.focus) else app.tracker.start(clean, if (ago > 0) ago else p.ago)
                 Haptics.start(view)
                 Shortcuts.used(app, clean)
@@ -359,6 +366,7 @@ private fun RunningPanel(
     onSwitch: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     androidx.compose.material3.Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group),
         color = scheme.surfaceContainerHigh, shadowElevation = 8.dp,
@@ -369,7 +377,11 @@ private fun RunningPanel(
             // timer keeps running. "Since" under it has its own tap, for the start time alone.
             Column(
                 Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile))
-                    .clickable(onClickLabel = "Edit this entry", onClick = onOpen).padding(vertical = Space.xs),
+                    .combinedClickable(
+                        onClickLabel = "Edit this entry", onClick = onOpen,
+                        // Hold = the running entry's menu (Stop at, Add tag, Colour…), as on every other row.
+                        onLongClickLabel = "More: stop at, tag, colour", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onStopHold() },
+                    ).padding(vertical = Space.xs),
             ) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                     PathDot(pathColour(run.shown, rows), size = 12)
