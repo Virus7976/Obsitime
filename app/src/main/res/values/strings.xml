@@ -22,4 +22,11 @@
     <string name="shortcut_pick_long">Start a path</string>
     <string name="shortcut_stop">Stop</string>
     <string name="shortcut_stop_long">Stop what runs</string>
+    <string name="shortcut_note">Quick note</string>
+    <string name="shortcut_note_long">Add to today\'s note</string>
+    <string name="widget_quick">Quick note</string>
+    <string name="widget_quick_about">A line into today\'s daily note. Tap to type, or the mic to speak.</string>
+    <string name="widget_quick_hint">Quick note</string>
+    <string name="widget_speak">Speak</string>
+    <string name="share_daily">Add to daily note</string>
 </resources>

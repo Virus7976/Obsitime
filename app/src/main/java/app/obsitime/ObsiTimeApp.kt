@@ -10,6 +10,7 @@ import app.obsi.core.ObsiStart
 import app.obsi.core.data.AppSettings
 import app.obsi.core.data.SettingsStore
 import app.obsi.core.data.VaultStore
+import app.obsi.core.quick.QuickNote
 import app.obsi.core.share.SharedSettings
 import app.obsi.core.share.SharedSetup
 import app.obsi.core.share.SharedStyle
@@ -78,6 +79,8 @@ class ObsiTimeApp : Application(), ObsiHost {
         }
         TimeChannels.ensure(this)
         Alarms.armDaily(this)
+        // Quick notes kept on the phone (no vault yet, or it could not be reached) go into their daily notes now.
+        QuickNote.start(this)
         tracker.scope.launch { runCatching { tracker.load() } }
         // "Add tags for me" moved to Auto in AI service: an old switch that was on turns Auto on, once.
         tracker.scope.launch { runCatching { AutoTag.migrate(this@ObsiTimeApp) } }

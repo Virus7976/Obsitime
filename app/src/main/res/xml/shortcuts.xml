@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The one fixed shortcut on the app icon. Stop (while something runs) and the likeliest paths are added
-     beside it by system/Shortcuts.kt, with the app's own token, so they work with Automation off. -->
+<!-- The fixed shortcuts on the app icon: Start… and Quick note (the same Quick note as every Obsi app). Stop
+     (while something runs) and the likeliest paths are added beside them by system/Shortcuts.kt, with the app's
+     own token, so they work with Automation off. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -11,6 +12,17 @@
         <intent
             android:action="app.obsitime.PICK"
             android:targetClass="app.obsitime.ui.PickActivity"
+            android:targetPackage="app.obsitime" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/obsi_ic_sc_note"
+        android:shortcutId="quick-note"
+        android:shortcutLongLabel="@string/shortcut_note_long"
+        android:shortcutShortLabel="@string/shortcut_note">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.obsi.core.quick.QuickNoteActivity"
             android:targetPackage="app.obsitime" />
     </shortcut>
 </shortcuts>
