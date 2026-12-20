@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
+import app.obsi.core.time.StorageMode
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.EmptyState
@@ -186,8 +187,14 @@ fun TodayScreen(
                 }
             }
             if (s.loaded && days.isEmpty()) item("empty") {
+                // Until the first entry: one quiet line on where it will go, so the first tap holds no surprise.
+                val goes = when {
+                    !s.vault -> "Your first entry stays on this phone until you link a vault."
+                    s.shared.storage == StorageMode.DailyNote -> "Your first entry goes into today's daily note."
+                    else -> "Your first entry goes into ${s.shared.folder.trimEnd('/')}."
+                }
                 EmptyState(
-                    Icons.Rounded.Timer, "Nothing tracked yet", "Tap Start and pick what you are doing. Your days show here as you go.",
+                    Icons.Rounded.Timer, "Nothing tracked yet", "Tap Start and pick what you are doing. $goes",
                     action = "Add past entry", onAction = { addPast() },
                 )
             }

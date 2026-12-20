@@ -106,8 +106,11 @@ fun TimeApp() {
     val snack = remember { SnackbarHostState() }
     val say = remember { Say(snack, scope) }
 
+    // "Import old time" on the last first-run page opens Import once the app is up.
+    var importAfterOnboarding by rememberSaveable { mutableStateOf(false) }
     if (Onboarding.needed(settings) || !phone.onboarded) {
-        TimeOnboarding(onDone = {
+        TimeOnboarding(onDone = { openImport ->
+            importAfterOnboarding = openImport
             app.phone.update { it.copy(onboarded = true) }
             scope.launch { runCatching { app.tracker.load() } }
         })
@@ -130,6 +133,7 @@ fun TimeApp() {
         }
         MainActivity.link.value = null
     }
+    LaunchedEffect(importAfterOnboarding) { if (importAfterOnboarding) { importAfterOnboarding = false; stack.add(Page.Import) } }
     LaunchedEffect(state.error) { state.error?.let { say.show(it); app.tracker.clearError() } }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
     // Back on Review goes to the time log first, then out.

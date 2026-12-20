@@ -282,6 +282,23 @@ class Tracker(private val app: ObsiTimeApp) {
 
     suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); refreshNow(recents) }
 
+    /**
+     * The daily notes folder of the linked vault and how many daily notes are in it, read fresh from Obsidian's
+     * settings (for the first run: "Found your daily notes in Daily"). Null with no vault or when it cannot read.
+     */
+    suspend fun dailyNotesFound(): Pair<String, Int>? = work {
+        if (!linked) return@work null
+        runCatching {
+            io.clear()
+            val d = DailyNote.dailyConfig(
+                DailyFiles(io.readOrNull(DailyNote.DAILY_NOTES_JSON), io.readOrNull(DailyNote.PERIODIC_NOTES_JSON), io.readOrNull(DailyNote.COMMUNITY_PLUGINS_JSON)),
+            )
+            val s = store.shared
+            val c = DailyConfig(s.dailyFolder.ifEmpty { d.folder }, s.dailyFormat.ifEmpty { d.format }.ifEmpty { "YYYY-MM-DD" }, s.dailyTemplate.ifEmpty { d.template }, d.source)
+            c.folder to io.list(c.folder).count { DailyNote.dateOfDaily(it, c, PlainFormatter) != null }
+        }.getOrNull()
+    }
+
     /** The days from..to, for Log and Review. */
     suspend fun days(from: String, to: String): List<Day> = work { store.days(from, to) }
 
