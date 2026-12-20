@@ -88,7 +88,11 @@ class ObsiTimeApp : Application(), ObsiHost {
         // time kept on the phone until now moves into it then.
         tracker.scope.launch {
             settings.state.map { s -> s.vaultFolders[Onboarding.linkedVault(s)] }.distinctUntilChanged().drop(1)
-                .collect { runCatching { tracker.load() } }
+                .collect {
+                    runCatching { tracker.load() }
+                    // Quick notes kept while no vault was linked go in now, not at the next start.
+                    QuickNote.start(this@ObsiTimeApp)
+                }
         }
     }
 
