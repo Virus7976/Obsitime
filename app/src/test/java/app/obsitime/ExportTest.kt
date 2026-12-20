@@ -17,7 +17,8 @@ import java.time.ZoneId
 
 /** The export writers and the backup reader: CSV, JSON, Calendar, Markdown, and a restore that never doubles. */
 class ExportTest {
-    private val zone = ZoneId.of("America/Edmonton")
+    // A fixed offset, not a named zone: time zone rules change (Edmonton is -06:00 in newer tz data).
+    private val zone: ZoneId = java.time.ZoneOffset.ofHours(-7)
     private val o = ExportOptions(zone, mapOf("desk" to "Europe/London"))
 
     private fun e(id: String, date: String, start: Int, end: Int?, path: String, rating: Int? = null, note: String = "", device: String = "phone") =
