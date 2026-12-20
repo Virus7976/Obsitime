@@ -43,9 +43,29 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Holding the Quick Settings tile opens the app. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Share text or a link into ObsiTime: it goes into the running entry's note. No screen. -->
+        <activity
+            android:name=".system.ShareNoteActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:label="Add to running note"
+            android:theme="@style/Theme.ObsiTime.None">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- The picker over anything: the tile, Switch, nudges, widgets, shortcuts and the other Obsi apps. -->
@@ -103,6 +123,11 @@
         <!-- Every notification, widget and alarm tap lands here; nothing outside the app can send to it. -->
         <receiver
             android:name=".system.TimeReceiver"
+            android:exported="false" />
+
+        <!-- Left running and the focus ping: inexact alarms the app sets for itself. -->
+        <receiver
+            android:name=".system.RunAlarms"
             android:exported="false" />
 
         <receiver

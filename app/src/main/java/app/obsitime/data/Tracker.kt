@@ -6,6 +6,7 @@ import app.obsi.core.ai.Ai
 import app.obsi.core.ai.NoteTidy
 import app.obsi.core.ai.TimeCorrection
 import app.obsi.core.ai.TimeCorrections
+import app.obsi.core.ai.TimeTagIdeas
 import app.obsi.core.ai.TimeTags
 import app.obsi.core.time.DailyConfig
 import app.obsi.core.time.DailyFiles
@@ -17,6 +18,7 @@ import app.obsi.core.time.Entry
 import app.obsi.core.time.GapGuess
 import app.obsi.core.time.Guess
 import app.obsi.core.time.Lines
+import app.obsi.core.time.NextPaths
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.PlainFormatter
 import app.obsi.core.time.SafTimeIo
@@ -37,6 +39,7 @@ import app.obsi.core.time.notify.TimeNotifications
 import app.obsi.core.ui.Onboarding
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
+import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
@@ -108,6 +111,8 @@ data class TrackState(
     val tags: List<String> = emptyList(),
     /** The #tags used in the last two weeks, most used first, as written: the chips the Stop and entry sheets offer. */
     val recentTags: List<String> = emptyList(),
+    /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
+    val next: List<String> = emptyList(),
 )
 
 /**
@@ -125,6 +130,8 @@ class Tracker(private val app: ObsiTimeApp) {
     private val io = SafTimeIo(app) { treeUri() }
     @Volatile private var daily = DailyConfig("", "YYYY-MM-DD", "", "default")
     @Volatile private var templateFormats = "" to ""
+    /** The last two weeks as last read, for ranking what comes after a stop. */
+    @Volatile private var recentDays: List<Day> = emptyList()
     private val vaultStore = TimeStore(
         StoreEnv(
             io = io,
@@ -245,6 +252,9 @@ class Tracker(private val app: ObsiTimeApp) {
         val days = if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today))
         val day = days.last()
         val run = store.running()
+        val nowP = store.nowPoint()
+        if (recents) recentDays = days
+        val next = if (recents) NextPaths.rank(days, nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown)) else _state.value.next
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
         val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
@@ -255,10 +265,16 @@ class Tracker(private val app: ObsiTimeApp) {
                 vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
-                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, guesses = guesses,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, guesses = guesses, next = next,
             )
         }
         publish()
+    }
+
+    /** What usually comes after [path] at this hour: the actions on the cards after a stop. */
+    private fun nextAfter(path: String): List<String> {
+        val n = store.nowPoint()
+        return NextPaths.rank(recentDays, n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
     }
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
@@ -293,7 +309,7 @@ class Tracker(private val app: ObsiTimeApp) {
         } else TimeNotifications.cancelRunning(app)
         Widgets.refreshAll(app)
         TimeTile.ask(app)
-        Shortcuts.update(app, s.recents, s.rows)
+        Shortcuts.update(app, s.next.ifEmpty { s.recents }, s.rows)
         TimeShare.tell(app, now())
         RunAlarms.follow(app, run?.id, s.runningStartMs)
     }
@@ -341,10 +357,10 @@ class Tracker(private val app: ObsiTimeApp) {
         app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
         if (inApp) return
         if (ask) {
-            TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock)
+            TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock, nextAfter(e.shown))
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
         } else if (store.shared.rating == "off" && TimeShared.askAfter(store.shared.ask).let { it != Int.MAX_VALUE && e.min >= it }) {
-            TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock)
+            TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock, nextAfter(e.shown), e.shown)
         }
     }
 
@@ -428,12 +444,18 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     suspend fun saveEntry(date: String, id: String, path: String, start: Int, end: Int?, rating: Int?, note: String, trims: List<Trim>): List<Pair<String, Entry>> = work {
         val gone = applyTrims(trims)
+        val clean = note.trim()
+        // The note changed: the background may move or tag it, as after any saved note.
+        var tagFor: String? = null
         if (id.isEmpty()) {
-            if (end != null) store.add(date, Entry("", start, end, path, rating, note.trim()))
+            if (end != null) store.add(date, Entry("", start, end, path, rating, clean)).let { if (clean.isNotEmpty()) tagFor = it.id }
         } else {
-            store.edit(date, id, Edit(path = path, start = start, end = end, rating = rating, clearRating = rating == null, note = note.trim()))
+            val before = find(date, id)?.note
+            store.edit(date, id, Edit(path = path, start = start, end = end, rating = rating, clearRating = rating == null, note = clean))
+            if (clean.isNotEmpty() && clean != before) tagFor = id
         }
         refreshNow(recents = true)
+        tagFor?.let { i -> scope.launch { runCatching { work { afterNote(date, i, clean, spoken = false) } } } }
         gone
     }
 
@@ -491,7 +513,8 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun rateNow(date: String, id: String, rating: Int) = work {
         store.edit(date, id, Edit(rating = rating))
         app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
-        TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock)
+        val path = store.day(date).entries.firstOrNull { it.id == id }?.shown
+        TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
         refreshNow()
     }
 
@@ -546,11 +569,16 @@ class Tracker(private val app: ObsiTimeApp) {
         var next = e
         val said2 = ArrayList<String>()
         if (idea != null && idea.apply && idea.path != null) { next = next.copy(path = idea.path!!); said2 += "Moved to ${idea.path}" }
-        // Tags only with "Add tags for me" on: the background's ideas plus the tags the note's words name.
-        val add = if (!AutoTags.isOn(app)) emptyList<String>() else
-            ((idea?.tags ?: emptyList()) + Tags.suggestIn(e.note, (_state.value.recentTags + _state.value.tags).distinctBy { it.lowercase() }))
-                .distinctBy { it.lowercase() }.filter { !Tags.has(next.note, it) }
-        if (add.isNotEmpty()) { next = next.copy(note = add.fold(next.note) { n, t -> Tags.add(n, t) }); said2 += "Tagged " + add.joinToString(" ") { "#$it" } }
+        // Tags are added only with "Add tags for me" on (AI when set up, else your own tags the note names);
+        // otherwise the sheets show them as faint chips.
+        if (AutoTag.isOn(app)) {
+            val known = (_state.value.recentTags + _state.value.tags).distinctBy { it.lowercase() }
+            val ideas = (idea?.tags.orEmpty() + TimeTagIdeas.suggest(app, next.note, known)).distinctBy { it.lowercase() }
+            AutoTag.tagged(true, next.note, ideas)?.let { tagged ->
+                said2 += "Tagged " + AutoTag.added(next.note, tagged).joinToString(" ") { "#$it" }
+                next = next.copy(note = tagged)
+            }
+        }
         if (next != e) {
             store.edit(date, id, Edit(path = next.path, note = next.note))
             record(AiChange(date, id, said2.joinToString(" · "), e, next))
@@ -702,7 +730,7 @@ class Tracker(private val app: ObsiTimeApp) {
         if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
         if (block == null) {
             val minutes = ((System.currentTimeMillis() - p.gapSince) / 60_000L).toInt()
-            TimeNotifications.nudge(app, app.targets, minutes, TimeActions.nudgePaths(s.recents))
+            TimeNotifications.nudge(app, app.targets, minutes, s.next.ifEmpty { TimeActions.nudgePaths(s.recents) }.take(2), p.privateLock)
         }
         val step = p.nudgeStep + 1
         app.phone.update { it.copy(nudgeStep = step) }

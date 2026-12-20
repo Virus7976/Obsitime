@@ -6,28 +6,39 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,11 +51,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.notify.TimeLinks
+import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.FloatingTabs
+import app.obsi.core.ui.MenuItem
 import app.obsi.core.ui.Onboarding
+import app.obsi.core.ui.RoundIconButton
 import app.obsi.core.ui.ScreenTitle
 import app.obsi.core.ui.SettingsEntry
 import app.obsi.core.ui.SettingsScreen
@@ -53,8 +68,8 @@ import app.obsi.core.ui.TabItem
 import app.obsitime.ObsiTimeApp
 import kotlinx.coroutines.launch
 
-/** The pages behind the tabs. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data }
+/** The pages that open over the tabs, newest on top. */
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope) {
@@ -67,6 +82,20 @@ class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.Cor
     }
 }
 
+/** How high the tab row stands over the navigation bar: 60dp tabs, 4dp around them, 8dp under (core's HomeDock). */
+private val DockHeight = 72.dp
+
+/** Where the time log's big Start and Stop sit over the navigation bar (TodayScreen), and their size. */
+private val ControlsBottom = 88.dp
+private val ControlsSize = 72.dp
+
+/**
+ * The frame, the same as ObsiRead's and ObsiTube's: the page's name big at the top with round buttons at the
+ * right, the floating tabs at the bottom with the round search beside them, and pages that open over it all.
+ *
+ * Two tabs: the time log (home) and Review. Search is the Log: every entry, found by path, #tag or note.
+ * The time log's Start and Stop rest just above the search circle, in the same thumb spot, never under it.
+ */
 @Composable
 fun TimeApp() {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
@@ -86,6 +115,7 @@ fun TimeApp() {
     }
 
     var tab by rememberSaveable { mutableStateOf("today") }
+    if (tab != "today" && tab != "review") tab = "today"
     val stack = remember { mutableStateListOf<Page>() }
     var focusEntry by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showGaps by remember { mutableStateOf(false) }
@@ -102,27 +132,29 @@ fun TimeApp() {
     }
     LaunchedEffect(state.error) { state.error?.let { say.show(it); app.tracker.clearError() } }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
+    // Back on Review goes to the time log first, then out.
+    BackHandler(enabled = stack.isEmpty() && tab != "today") { tab = "today" }
+    val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         AnimatedContent(stack.lastOrNull(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "page") { page ->
             when (page) {
                 null -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.xs, top = Space.s), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { ScreenTitle(when (tab) { "log" -> "Log"; "review" -> "Review"; else -> "Today" }) }
-                        if (tab == "today") {
-                            val today = state.today?.date.orEmpty()
-                            val off = today in state.shared.daysOff
-                            MoreMenu(listOf((if (off) "Not a day off" else "Day off") to {
-                                app.tracker.dayOff(off = !off)
-                                say.show(if (off) "Reminders are back on" else "Day off. No reminders until tomorrow.")
-                            }))
-                        }
-                        IconButton(onClick = { stack.add(Page.Paths) }) { Icon(Icons.Rounded.AccountTree, "Paths") }
-                        IconButton(onClick = { stack.add(Page.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
-                    }
+                    val today = state.today?.date.orEmpty()
+                    TopBar(
+                        title = if (tab == "review") "Review" else "Time log",
+                        home = tab == "today",
+                        dayOff = today.isNotEmpty() && today in state.shared.daysOff,
+                        onAddPast = { TimeLogNav.addPast() },
+                        onDayOff = { off ->
+                            app.tracker.dayOff(off = off)
+                            say.show(if (off) "Day off. No reminders until tomorrow." else "Reminders are back on")
+                        },
+                        onPaths = { stack.add(Page.Paths) },
+                        onSettings = { stack.add(Page.Settings) },
+                    )
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            "log" -> LogScreen(say)
                             "review" -> ReviewScreen()
                             else -> TodayScreen(
                                 say = say,
@@ -133,34 +165,103 @@ fun TimeApp() {
                         }
                     }
                 }
+                Page.Log -> Box(Modifier.fillMaxSize().statusBarsPadding()) { LogScreen(say, onBack = back) }
                 Page.Settings -> SettingsScreen(
-                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onBack = back,
                     onEditTemplate = {},
+                    // Core puts "Your Obsi apps" first, then these, then its own rows. The reading apps' rows stay
+                    // out by themselves: ObsiTime's brand has no clips.
                     appPages = listOf(
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage),
-                        SettingsEntry("reminders", "Notifications", "How was it, nudges, evening check", Icons.Rounded.Notifications),
-                        SettingsEntry("paths", "Paths", "Colours, names, favourites", Icons.Rounded.AccountTree),
+                        SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
+                        SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree),
                         SettingsEntry("data", "Your data", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
-                    onAppPage = { id -> stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; else -> Page.Paths }) },
+                    onAppPage = { id ->
+                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; else -> Page.Paths })
+                    },
                 )
-                Page.Storage -> StorageScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
-                Page.Reminders -> RemindersScreen(onBack = { stack.removeAt(stack.lastIndex) })
-                Page.Import -> ImportScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
-                Page.Data -> DataScreen(say, onBack = { stack.removeAt(stack.lastIndex) }, openImport = { stack.add(Page.Import) })
-                Page.Paths -> PathsScreen(say, onBack = { stack.removeAt(stack.lastIndex) })
+                Page.Storage -> StorageScreen(say, onBack = back)
+                Page.Reminders -> RemindersScreen(onBack = back)
+                Page.Import -> ImportScreen(say, onBack = back)
+                Page.Data -> DataScreen(say, onBack = back, openImport = { stack.add(Page.Import) })
+                Page.Paths -> PathsScreen(say, onBack = back)
             }
         }
-        if (stack.isEmpty()) FloatingTabs(
-            tabs = listOf(
-                TabItem("today", "Today", Icons.Rounded.Today),
-                TabItem("log", "Log", Icons.AutoMirrored.Rounded.ListAlt),
-                TabItem("review", "Review", Icons.Rounded.Insights),
-            ),
-            selected = tab,
-            onSelect = { tab = it },
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 48.dp, vertical = Space.s),
-        )
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp))
+        if (stack.isEmpty()) Dock(tab, onTab = { tab = it }, onSearch = { stack.add(Page.Log) })
+        // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
+        val above = when {
+            stack.isNotEmpty() -> Space.s
+            tab == "today" -> ControlsBottom + ControlsSize + Space.s
+            else -> DockHeight + Space.s
+        }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above))
+    }
+}
+
+/** The page's name at the left, round buttons at the right. The time log adds More (Add past entry, Day off). */
+@Composable
+private fun TopBar(
+    title: String,
+    home: Boolean,
+    dayOff: Boolean,
+    onAddPast: () -> Unit,
+    onDayOff: (Boolean) -> Unit,
+    onPaths: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Box(Modifier.weight(1f)) { ScreenTitle(title) }
+        if (home) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                RoundIconButton(Icons.Rounded.MoreVert, "More", { open = true })
+                DrawerMenu(open, { open = false }) {
+                    MenuItem(text = { Text("Add past entry") }, onClick = { open = false; onAddPast() })
+                    MenuItem(text = { Text(if (dayOff) "Not a day off" else "Day off") }, onClick = { open = false; onDayOff(!dayOff) })
+                }
+            }
+            RoundIconButton(Icons.Rounded.AccountTree, "Paths", onPaths)
+        }
+        RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+    }
+}
+
+/**
+ * The bottom of the home screen, laid out like core's HomeDock: the floating tabs, and search as its own circle
+ * beside them. Its fade is only as tall as the tabs, so the time log's Start and Stop above it stay crisp
+ * (HomeDock's fade is sized for a media bar and would wash over them).
+ */
+@Composable
+private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onSearch: () -> Unit) {
+    val page = MaterialTheme.colorScheme.surface
+    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .height(DockHeight + Space.s + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding())
+            .background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.45f to page.copy(alpha = 0.92f), 1f to page)),
+    )
+    Row(
+        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars).padding(bottom = Space.s)
+            .padding(horizontal = Space.gutter, vertical = Space.xs).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            FloatingTabs(
+                tabs = listOf(
+                    TabItem("today", "Time log", Icons.AutoMirrored.Rounded.ListAlt),
+                    TabItem("review", "Review", Icons.Rounded.Insights),
+                ),
+                selected = tab,
+                onSelect = onTab,
+            )
+        }
+        Surface(
+            onClick = onSearch, modifier = Modifier.size(60.dp),
+            shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, "Search entries", Modifier.size(26.dp)) } }
     }
 }

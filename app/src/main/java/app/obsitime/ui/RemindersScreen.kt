@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +32,8 @@ import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.SettingChoices
 import app.obsitime.system.Alarms
+import app.obsitime.system.AutoTag
+import app.obsitime.system.RunAlarms
 
 /**
  * Notifications (design §5): when "How was it?" comes, how to rate, the gentle nudges, the evening check, the
@@ -48,6 +51,13 @@ fun RemindersScreen(onBack: () -> Unit) {
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
     val allowed = remember(tick) { Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++; app.tracker.refresh() }
+    // These two live in the phone's own preferences, not in the shared settings, so the screen keeps its own copy.
+    var autoTags by remember { mutableStateOf(AutoTag.isOn(ctx)) }
+    var leftOn by remember { mutableStateOf(RunAlarms.isOn(ctx)) }
+    var leftHours by remember { mutableIntStateOf(RunAlarms.hours(ctx)) }
+    val leftChannel = remember(tick) {
+        ctx.getSystemService(android.app.NotificationManager::class.java)?.getNotificationChannel("left-running") != null
+    }
 
     fun set(field: String, f: (app.obsi.core.time.TimeSettings) -> app.obsi.core.time.TimeSettings) = app.tracker.setShared(field, f)
 
@@ -61,6 +71,17 @@ fun RemindersScreen(onBack: () -> Unit) {
             Section("After you stop", footer = "Bad, OK or Good right on the notification, then say or type what you did. It goes away by itself.") {
                 ChoiceRow("Ask how it went", SettingChoices.ASK, s.ask) { v -> set("ask") { it.copy(ask = v) } }
                 ChoiceRow("Rate with", SettingChoices.RATING, s.rating) { v -> set("rating") { it.copy(rating = v) } }
+                SwitchRow("Add tags for me", "Adds up to 3 #tags from your note", autoTags) { on -> AutoTag.setOn(ctx, on); autoTags = on }
+            }
+
+            Section("While it runs", footer = "One quiet notification with Stop at the time you put the phone down, or Keep. Always overnight too.") {
+                SwitchRow("Left running", "Asks if it still runs after $leftHours h", leftOn) { on ->
+                    RunAlarms.setOn(ctx, on, leftHours); leftOn = on; app.tracker.refresh()
+                }
+                if (leftOn) ChoiceRow("Ask after", listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it h" }, leftHours.toString()) { v ->
+                    val h = v.toInt()
+                    RunAlarms.setOn(ctx, true, h); leftHours = h; app.tracker.refresh()
+                }
             }
 
             Section("Reminders", footer = "Nudges come after 20, 40 and 80 minutes with nothing running, then stop. Never on a day off, outside your hours, or in Do not disturb.") {
@@ -90,6 +111,8 @@ fun RemindersScreen(onBack: () -> Unit) {
                 ListRow("How was it", onClick = { TimeChannels.openChannel(ctx, TimeChannels.REFLECT) })
                 ListRow("Nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
                 ListRow("Evening check", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
+                // Android makes this one when it first rings, so the row comes once there is a page to open.
+                if (leftChannel) ListRow("Left running and focus", onClick = { TimeChannels.openChannel(ctx, "left-running") })
             }
         }
     }

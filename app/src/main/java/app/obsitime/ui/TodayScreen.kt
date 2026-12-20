@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.Day
@@ -60,6 +61,7 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.StopResult
+import app.obsitime.system.Haptics
 import app.obsitime.system.Shortcuts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -125,8 +127,11 @@ fun TodayScreen(
     var pick by remember { mutableStateOf<PickFor?>(null) }
     var dayView by rememberSaveable { mutableStateOf<String?>(null) }
     val nowMs = rememberTick(if (s.running != null) 1000L else 60_000L)
+    val view = LocalView.current
 
     fun onStopped(r: StopResult) {
+        // A light tick on stop, from wherever it was stopped on this screen; a refusal when nothing ran.
+        if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.stop(view)
         when (r) {
             is StopResult.Ended -> if (app.tracker.asksAfterStop()) stopSheet = r.entry else say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
             is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
@@ -249,12 +254,14 @@ fun TodayScreen(
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         SmoothSheet(onDismissRequest = { pick = null }, sheetState = sheet) {
             PathPicker(
-                known = s.known, recents = s.recents, rows = s.rows,
+                // What usually comes at this hour and weekday first, then the rest of the recents.
+                known = s.known, recents = (s.next + s.recents).distinct(), rows = s.rows,
                 title = when { p.focus > 0 -> "Start for ${TimeDates.duration(p.focus)}"; p.ago > 0 -> "Started ${p.ago} min ago"; else -> p.title },
                 today = todayDay?.rolled.orEmpty(), running = s.running?.shown,
                 onPick = { path, ago ->
                     val clean = TimePaths.cleanPath(path)
                     if (p.focus > 0) app.tracker.startFor(clean, p.focus) else app.tracker.start(clean, if (ago > 0) ago else p.ago)
+                    Haptics.start(view)
                     Shortcuts.used(app, clean)
                     pick = null
                 },
