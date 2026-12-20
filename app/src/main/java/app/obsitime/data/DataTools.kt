@@ -37,8 +37,10 @@ data class Made(val text: String, val count: Int, val name: String, val format: 
  * where the storage mode says, with or without a vault. Every write runs on the tracker's one writer, so it
  * never races a start or a stop, and is listed in a file on the phone so Undo takes out exactly those lines.
  *
- * Imports go in an `import` region (design §11); a restore puts each entry back in its own device's region.
- * In daily-note mode a day with no note goes to the Waiting file, so neither makes a pile of new notes.
+ * Imports go in an `import` region (design §11), by default in one archive file per source
+ * ("Obsi/ObsiTime/Imported from WorkingHours.md") that core reads for every date. A restore puts each entry
+ * back in its own device's region. In daily-note mode a day with no note goes to the Waiting file, so neither
+ * makes a pile of new notes.
  */
 class DataTools(private val app: ObsiTimeApp) {
     enum class Kind(val log: String) { Import("time-data-import.tsv"), Restore("time-data-restore.tsv") }
@@ -69,7 +71,7 @@ class DataTools(private val app: ObsiTimeApp) {
 
     private fun readAll(): List<Entry> {
         val s = store
-        val raw = s.allEntries(s.shared.storage).flatMap { it.entries } + s.waitingEntries()
+        val raw = s.allEntries(s.shared.storage).flatMap { it.entries } + s.waitingEntries() + s.archiveEntries().flatMap { it.entries }
         val all = raw.distinctBy { "${it.device}|${it.date}|${it.id}" }
         return DayBuild.resolveEnds(BuildInput(all, s.aliases, s.nowPoint())).map { d ->
             if (d.entry.end == null && !d.running) d.entry.copy(end = d.until) else d.entry
@@ -105,32 +107,32 @@ class DataTools(private val app: ObsiTimeApp) {
 
     // ------------------------------------------------------------ Writing
 
-    private fun header(storage: StorageMode, date: String): String = when (storage) {
-        StorageMode.Month -> "---\ntags: [hours-log]\nmonth: ${date.take(7)}\n---\n"
-        StorageMode.Year -> "---\ntags: [hours-log]\nyear: ${date.take(4)}\n---\n"
-        StorageMode.DailyNote -> "---\ntags: [hours-log]\n---\n"
+    private fun header(path: String, date: String): String = when {
+        store.isArchive(path) -> "---\ntags: [hours-log]\n---\n"
+        store.shared.storage == StorageMode.Month -> "---\ntags: [hours-log]\nmonth: ${date.take(7)}\n---\n"
+        store.shared.storage == StorageMode.Year -> "---\ntags: [hours-log]\nyear: ${date.take(4)}\n---\n"
+        else -> "---\ntags: [hours-log]\n---\n"
     }
 
     /**
-     * Where imported time goes. [OneFile] keeps old time out of the daily notes: in daily-note mode it all goes
-     * in the one file core reads beside them ([archivePath]); month and year files are already apart.
+     * Where imported time goes. [OneFile] keeps old time apart: all of it in one archive file ([archivePath]),
+     * counted by Today, Log and Review like any day, and gone in one go when the file is deleted.
      * [DailyNotes] puts each day's lines in that day's note when it exists.
      */
     enum class Into { OneFile, DailyNotes }
 
     /**
-     * The one file an import goes in, in daily-note mode. Core reads entries from a date's daily note and from
-     * the Waiting file only, so this is the Waiting file: its `import` region, day headings inside, is counted
-     * by Today, Log and Review like any day, and is never moved into a note. A named archive file
-     * ("Imported from Working Hours.md") needs core to read one more file per date.
+     * The one file an import from [source] goes in: "Obsi/ObsiTime/Imported from WorkingHours.md". Entries sit
+     * under day headings in its `import` region. Core (and the Hours plugin) read every such file for every
+     * date; tracking never writes there.
      */
-    fun archivePath(): String? = if (store.shared.storage == StorageMode.DailyNote) TimeStore.WAITING_PATH else null
+    fun archivePath(source: String): String = store.archivePath(source)
 
     /** The file an entry of [date] goes in, and whether it has day headings. Never makes a daily note. */
-    private fun target(io: TimeIo, date: String, into: Into = Into.DailyNotes): Pair<String, Boolean> {
+    private fun target(io: TimeIo, date: String, into: Into = Into.DailyNotes, source: String = ""): Pair<String, Boolean> {
         val s = store
+        if (into == Into.OneFile) return s.archivePath(source) to true
         if (s.shared.storage != StorageMode.DailyNote) return s.sourceFor(date).let { it.path to it.dayHeadings }
-        if (into == Into.OneFile) return TimeStore.WAITING_PATH to true
         val dp = s.dailyPathFor(date)
         return if (io.readOrNull(dp) != null) dp to false else TimeStore.WAITING_PATH to true
     }
@@ -140,19 +142,19 @@ class DataTools(private val app: ObsiTimeApp) {
      * region (imports go in "import"). An entry already in its region with the same date and id is left alone.
      * Returns how many lines were added.
      */
-    private suspend fun write(list: List<Imported>, kind: Kind, device: String?, into: Into = Into.DailyNotes): Int {
+    private suspend fun write(list: List<Imported>, kind: Kind, device: String?, into: Into = Into.DailyNotes, source: String = ""): Int {
         val io = io()
         val log = StringBuilder()
         var n = 0
         val byFile = LinkedHashMap<String, Pair<Boolean, MutableList<Imported>>>()
         for (x in list) {
-            val (path, dayHeadings) = target(io, x.date, into)
+            val (path, dayHeadings) = target(io, x.date, into, source)
             byFile.getOrPut(path) { dayHeadings to ArrayList() }.second += x
         }
         try {
             for ((path, v) in byFile) {
                 val (dayHeadings, items) = v
-                if (io.readOrNull(path) == null) io.create(path, header(store.shared.storage, items.first().date))
+                if (io.readOrNull(path) == null) io.create(path, header(path, items.first().date))
                 val place = store.place(dayHeadings)
                 io.process(path) { t ->
                     val l = Lines(t)
@@ -176,17 +178,23 @@ class DataTools(private val app: ObsiTimeApp) {
         } finally {
             // Whatever went in is listed, even when a later file failed, so Undo can still take it out.
             runCatching { File(app.filesDir, kind.log).appendText(log.toString()) }
+            // Written past the store: its kept parses are dropped, so the next read sees these lines.
+            store.clearCache()
         }
         return n
     }
 
-    /** Imports rows into the `import` region. Returns how many were added. */
-    suspend fun import(list: List<Imported>, into: Into = Into.OneFile, rows: List<PathRow> = emptyList()): Int = serial {
+    /**
+     * Imports rows into the `import` region: by default into the archive file for [source] (the app the rows
+     * came from, "WorkingHours"). Returns how many were added.
+     */
+    suspend fun import(list: List<Imported>, into: Into = Into.OneFile, rows: List<PathRow> = emptyList(), source: String = "another app"): Int = serial {
         // Colours and old names first, so the entries show under their colours as soon as they land.
         if (rows.isNotEmpty()) mergeRows(io(), rows)
-        val n = write(list, Kind.Import, Tracker.IMPORT, into)
+        val n = write(list, Kind.Import, Tracker.IMPORT, into, source)
         if (rows.isNotEmpty()) app.tracker.load()
-        runCatching { store.updateTotals(list.map { it.date }.distinct()) }
+        // Time kept in its archive file writes no totals into the daily notes: they stay as they were.
+        if (into == Into.DailyNotes) runCatching { store.updateTotals(list.map { it.date }.distinct()) }
         app.tracker.refreshSync(recents = true)
         n
     }
@@ -256,9 +264,12 @@ class DataTools(private val app: ObsiTimeApp) {
                     }
                     l.toString()
                 }
+                // An archive file that held only this import goes as a whole.
+                if (store.isArchive(path) && io.readOrNull(path)?.let { onlyHeader(it) } == true) runCatching { io.delete(path) }
             }
+            store.clearCache()
             f.delete()
-            runCatching { store.updateTotals(mine.map { it[3] }.distinct()) }
+            runCatching { store.updateTotals(mine.filter { !store.isArchive(it[1]) }.map { it[3] }.distinct()) }
             app.tracker.refreshSync(recents = true)
             gone
         }
@@ -268,6 +279,14 @@ class DataTools(private val app: ObsiTimeApp) {
 
     companion object {
         private val DAY_HEADING = Regex("""^#{1,6}\s+\d{4}-\d{2}-\d{2}\s*$""")
+
+        /** True when a file holds nothing but front matter and blank lines (an archive emptied by Undo). */
+        fun onlyHeader(text: String): Boolean {
+            val l = Lines(text)
+            val fm = app.obsi.core.time.TimeFrontmatter.fmRange(l)
+            val from = if (fm != null) fm[1] + 1 else 0
+            return (from until l.length).all { l[it].isBlank() }
+        }
         private val MARKER = Regex("""^/?hours\s""")
 
         /**

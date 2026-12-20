@@ -167,4 +167,40 @@ class PhoneLogTest {
         assertEquals(StorageMode.DailyNote, vault.shared.storage)
         assertEquals(2, vault.day("2026-12-19").entries.size)
     }
+
+    private val ARCHIVE = "Obsi/ObsiTime/Imported from WorkingHours.md"
+    private val ARCHIVE_TEXT = "---\ntags: [hours-log]\n---\n%% hours import %%\n## 2025-03-01\n- 09:00 – 10:00 **School** ^ta1\n## 2025-03-02\n- 08:00 – 09:00 **Gym** ^ta2\n%% /hours import %%\n"
+
+    @Test fun anArchiveOnThePhoneMovesIntoTheVaultWhole() {
+        phoneIo.create(ARCHIVE, ARCHIVE_TEXT)
+        val phone = phoneStore()
+        assertEquals(60, phone.day("2025-03-01").total)
+        val vault = vaultStore()
+
+        assertEquals(2, PhoneLog.flushInto(phone, phoneIo, vault, vaultIo))
+
+        assertEquals(ARCHIVE_TEXT, vaultIo.read(ARCHIVE))
+        assertNull(phoneIo.read(ARCHIVE))
+        assertEquals(60, vault.day("2025-03-02").total)
+        assertNull("no daily note is made for imported days", vaultIo.read("2025-03-01.md"))
+    }
+
+    @Test fun anArchiveTheVaultHasGetsOnlyTheMissingLines() {
+        phoneIo.create(ARCHIVE, ARCHIVE_TEXT)
+        vaultIo.create(ARCHIVE, "%% hours import %%\n## 2025-03-01\n- 09:00 – 10:00 **School** ^ta1\n%% /hours import %%\n")
+        val phone = phoneStore()
+        val vault = vaultStore()
+
+        PhoneLog.flushInto(phone, phoneIo, vault, vaultIo)
+
+        assertEquals(listOf("ta1", "ta2"), listOf("2025-03-01", "2025-03-02").flatMap { d -> vault.day(d).entries.map { it.id } })
+        assertNull(phoneIo.read(ARCHIVE))
+        assertEquals(0, PhoneLog.flushInto(phone, phoneIo, vault, vaultIo))
+    }
+
+    @Test fun onlyHeaderTellsAnEmptiedArchive() {
+        assertTrue(app.obsitime.data.DataTools.onlyHeader("---\ntags: [hours-log]\n---\n\n"))
+        assertTrue(app.obsitime.data.DataTools.onlyHeader(""))
+        assertEquals(false, app.obsitime.data.DataTools.onlyHeader("---\ntags: [hours-log]\n---\nMy own line\n"))
+    }
 }

@@ -60,7 +60,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Import (design §11): a WorkingHours backup (.wh), a CSV from another time tracker, or an ObsiTime JSON file.
- * By default it all goes into one file, so old time never fills the daily notes. Known apps (Toggl Track,
+ * By default it all goes into one file, "Obsi/ObsiTime/Imported from <Source>.md", so old time never fills the
+ * daily notes and can be deleted in one go. Known apps (Toggl Track,
  * Clockify, Simple Time Tracker, aTimeLogger, Super Productivity) are read as they are; any other CSV gets a
  * column for each field, guessed and changeable. A preview and a count come first; importing twice adds
  * nothing, and Undo takes it all back out. Works with no vault: the entries stay on the phone until one is linked.
@@ -127,6 +128,13 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
         }
     }
     val sum = result?.let { CsvImport.summary(it) }
+    // The app the rows came from: names the archive file ("Imported from WorkingHours.md").
+    val source = when {
+        wh != null -> "WorkingHours"
+        json != null -> "ObsiTime backup"
+        known -> name
+        else -> "CSV"
+    }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         DataPageTop("Import", onBack)
@@ -153,13 +161,13 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
 
             Section("Where it goes") {
                 Column(Modifier.padding(Space.s)) {
-                    val file = tools.archivePath()
+                    val file = tools.archivePath(source)
                     ChoiceCards(
                         listOf(DataTools.Into.OneFile, DataTools.Into.DailyNotes), into,
                         label = { if (it == DataTools.Into.OneFile) "One file" else "Into my daily notes" },
                         onPick = { into = it },
                         subtitle = {
-                            if (it == DataTools.Into.OneFile) (if (file != null) "Goes into $file. Your daily notes are not touched." else "Your month or year files, as set in Storage.")
+                            if (it == DataTools.Into.OneFile) "Goes into ${file.substringAfterLast('/')}, in ${file.substringBeforeLast('/')}. Counted with every day; delete the file and it is gone."
                             else "Each day goes into its daily note when there is one."
                         },
                     )
@@ -196,7 +204,7 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                         busy = true
                         scope.launch {
                             val keep = wh?.let { db -> plan?.let { pl -> WorkingHours.rows(db, pl) } }.orEmpty()
-                            val n = runCatching { tools.import(r.entries, into, keep) }
+                            val n = runCatching { tools.import(r.entries, into, keep, source) }
                             busy = false
                             n.onSuccess { k ->
                                 reset()

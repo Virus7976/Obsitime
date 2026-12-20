@@ -1,6 +1,9 @@
 package app.obsitime.data
 
+import app.obsi.core.time.Lines
+import app.obsi.core.time.Place
 import app.obsi.core.time.StorageMode
+import app.obsi.core.time.TimeDoc
 import app.obsi.core.time.TimeIo
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.TimeSettings
@@ -44,6 +47,14 @@ class FileTimeIo(private val root: File) : TimeIo {
 
     override fun mtime(path: String): Long = file(path).lastModified()
 
+    override fun size(path: String): Long = file(path).takeIf { it.isFile }?.length() ?: -1L
+
+    @Synchronized
+    override fun delete(path: String): Boolean {
+        val f = file(path)
+        return !f.exists() || f.delete()
+    }
+
     private fun write(f: File, text: String) {
         val dir = f.parentFile ?: root
         dir.mkdirs()
@@ -78,7 +89,9 @@ object PhoneLog {
      * already has (a move cut off after the vault write) is not written again, only taken off the phone, so a
      * move run twice never makes a copy. A write that fails stops the move; what is left stays on the phone and
      * goes next time. Settings made on the phone go too: the whole file when the vault has none, else only the
-     * paths the vault does not know yet. Returns how many entries moved.
+     * paths the vault does not know yet. Imported time moves file by file: an archive file ("Imported from
+     * WorkingHours.md") the vault does not have is copied whole; else its lines are added to the vault's copy.
+     * Returns how many entries moved.
      */
     fun flushInto(phone: TimeStore, phoneIo: TimeIo, vault: TimeStore, vaultIo: TimeIo): Int {
         val phoneShared = phoneIo.read(TimeShared.SHARED_PATH)
@@ -99,6 +112,35 @@ object PhoneLog {
             phone.remove(e.date, e.id)
             moved++
         }
+        moved += flushArchives(phone, phoneIo, vault, vaultIo)
+        return moved
+    }
+
+    /** Moves the phone's archive files into the vault (see [flushInto]). Returns how many entries moved. */
+    private fun flushArchives(phone: TimeStore, phoneIo: TimeIo, vault: TimeStore, vaultIo: TimeIo): Int {
+        var moved = 0
+        for (f in phone.archiveEntries()) {
+            val text = phoneIo.read(f.path) ?: continue
+            if (vaultIo.read(f.path) == null) vaultIo.create(f.path, text)
+            else vaultIo.process(f.path) { t ->
+                val l = Lines(t)
+                val have = TimeDoc.parseDoc(l).entries.map { "${it.device}|${it.date}|${it.id}" }.toHashSet()
+                for (e in f.entries) if (have.add("${e.device}|${e.date}|${e.id}")) {
+                    // The region keeps the marker form it has.
+                    val hidden = TimeDoc.findRegions(l).firstOrNull { it.device == e.device }?.hidden ?: !vault.shared.listEntries
+                    TimeDoc.putEntry(l, e.device, e.date, e, Place("", true, hidden))
+                }
+                l.toString()
+            }
+            // Only once every line is in the vault's copy does the phone's go.
+            val there = TimeDoc.parseDoc(vaultIo.read(f.path).orEmpty()).entries.map { "${it.device}|${it.date}|${it.id}" }.toHashSet()
+            if (f.entries.all { "${it.device}|${it.date}|${it.id}" in there }) {
+                phoneIo.delete(f.path)
+                moved += f.entries.size
+            }
+        }
+        vault.clearCache()
+        phone.clearCache()
         return moved
     }
 }

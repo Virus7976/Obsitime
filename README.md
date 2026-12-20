@@ -124,10 +124,13 @@ before anything is written; a renamed project keeps its old name as an alias, an
 CSV from Toggl Track and Clockify (their Detailed reports), Simple Time Tracker, aTimeLogger and Super
 Productivity is read as it is. Any other CSV gets a column picker with a preview. An ObsiTime JSON file
 imports too. Imported lines go in an `import` region (`%% hours import %%`). By default they all go in one
-file, so old time does not fill your daily notes: `Obsi/ObsiTime/Waiting.md` in daily-note mode (read with
-your notes, counted in Log and Review, never moved), or your month or year files. **Into my daily notes**
-puts each day in its note instead, when the note exists. Ids come from a hash of start and path, so a
-second import adds nothing. **Undo last import** takes out exactly those lines.
+file per app, `Obsi/ObsiTime/Imported from <Source>.md` (`Imported from WorkingHours.md`), each day under a
+`## 2025-03-01` heading, so old time never fills your daily notes. The app and the Hours plugin read every
+such file for every date: Today, Log and Review count it like any day, and an entry in a daily note wins over
+the same entry there. Tracking never writes to it; editing an imported entry changes its line in that file.
+Delete the file and all of that import is gone. **Into my daily notes** puts each day in its note instead,
+when the note exists. Ids come from a hash of start and path, so a second import adds nothing. **Undo last
+import** takes out exactly those lines, and deletes the file when that import was all it held.
 
 ### Automation
 
