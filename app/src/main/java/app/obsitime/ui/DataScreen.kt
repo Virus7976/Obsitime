@@ -319,6 +319,7 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
     }
 
     recipe?.let { r ->
+        val example = state.recents.firstOrNull() ?: state.known.firstOrNull() ?: "School/Math"
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val (title, steps, line) = when (r) {
             "nfc" -> Triple(
