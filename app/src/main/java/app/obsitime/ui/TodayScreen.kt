@@ -174,6 +174,12 @@ fun TodayScreen(
     LaunchedEffect(askAdd) { if (askAdd) { TimeLogNav.askAddPast.value = false; addPast() } }
 
     val link = rememberVaultLink()
+    // With GitSync on: one quiet line saying when it last synced, or that it did not (Settings › Sync).
+    val coreSettings by app.settings.state.collectAsState()
+    val sync = app.obsi.core.ui.rememberGitSyncInfo(coreSettings)
+    val syncLine = sync?.takeIf { it.on }?.short
+    val syncBad = sync?.problem == true
+    val ctx = LocalContext.current
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(), state = list,
@@ -185,6 +191,13 @@ fun TodayScreen(
                     text = if (!s.vault) "Not saved to Obsidian yet" else "${s.onPhone} not in Obsidian yet",
                     action = if (!s.vault) "Link vault" else "Try again",
                     onAction = { if (!s.vault) link.launch(link.other != null) else scope.launch { runCatching { app.tracker.load() } } },
+                )
+            } else if (s.loaded && syncLine != null) item("gitsync") {
+                // "Not synced · Sync now" opens GitSync (that wakes it) and asks again; "Synced 2 min ago" just says.
+                NotInVault(
+                    text = syncLine,
+                    action = if (syncBad) "Sync now" else null,
+                    onAction = { app.obsi.core.obsidian.GitSync.openAndSync(ctx) },
                 )
             }
             // What the background changed, with Undo: only while there is something to undo.
@@ -315,10 +328,14 @@ fun TodayScreen(
 /** A set with [k] added, or taken out when it is there. */
 fun Set<String>.toggle(k: String): Set<String> = if (k in this) this - k else this + k
 
-/** "Not saved to Obsidian yet · Link vault": small and quiet, the action one tap. */
+/** "Not saved to Obsidian yet · Link vault": small and quiet, the action one tap. No [action]: the line alone. */
 @Composable
-private fun NotInVault(text: String, action: String, onAction: () -> Unit) {
+private fun NotInVault(text: String, action: String?, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        if (action == null) {
+            Text(text, Modifier.padding(vertical = Space.m), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Row
+        }
         Text("$text · ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             action,
