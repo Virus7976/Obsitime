@@ -288,7 +288,7 @@ private fun YoursPage(s: TimeSettings, onSeeWrites: () -> Unit) {
     GroupCard {
         ListRow("Writes only its own lines", subtitle = ownLinesLine(s), icon = Icons.Rounded.CheckCircle)
         ListRow("Never deletes or rewrites your text", subtitle = "Every save is checked first. A change that would touch your words is not made.", icon = Icons.Rounded.CheckCircle)
-        ListRow("Imports show you first, and can be undone", subtitle = "You see what goes in before anything is written. A copy of each note it changes stays on this phone.", icon = Icons.Rounded.CheckCircle)
+        ListRow("Imports show first, with Undo", subtitle = "You see it before it is written. A copy of each note stays on the phone.", icon = Icons.Rounded.CheckCircle)
     }
     RowAction("See exactly what it writes", onSeeWrites)
 }
