@@ -6,7 +6,7 @@
     android:minHeight="40dp"
     android:minResizeWidth="110dp"
     android:minResizeHeight="40dp"
-    android:previewImage="@drawable/ic_launcher_foreground"
+    android:previewImage="@drawable/ic_obsi_glass_preview"
     android:previewLayout="@layout/ot_widget_now"
     android:resizeMode="horizontal"
     android:targetCellWidth="2"

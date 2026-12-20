@@ -5,7 +5,7 @@
     android:initialLayout="@layout/ot_widget_one"
     android:minWidth="40dp"
     android:minHeight="40dp"
-    android:previewImage="@drawable/ic_launcher_foreground"
+    android:previewImage="@drawable/ic_obsi_glass_preview"
     android:previewLayout="@layout/ot_widget_one"
     android:resizeMode="none"
     android:targetCellWidth="1"

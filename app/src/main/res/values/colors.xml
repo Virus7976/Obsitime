@@ -8,6 +8,4 @@
     <color name="ot_widget_on_accent">#FFFFFFFF</color>
     <color name="ot_widget_pill">#FFE6E3EF</color>
     <color name="ot_widget_running">#FFDCE4F8</color>
-    <color name="ot_icon_bg">#FF1E2A44</color>
-    <color name="ot_icon_fg">#FFFFFFFF</color>
 </resources>

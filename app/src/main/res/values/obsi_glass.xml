@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by obsi-core/tools/icons/render.py. Under each foreground, which covers it. -->
+<resources>
+    <color name="obsi_glass_bg">#FF1A0D3D</color>
+</resources>
