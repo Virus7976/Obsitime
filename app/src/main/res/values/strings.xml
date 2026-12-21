@@ -29,4 +29,6 @@
     <string name="widget_quick_hint">Quick note</string>
     <string name="widget_speak">Speak</string>
     <string name="share_daily">Add to daily note</string>
+    <string name="widget_open">Open ObsiTime</string>
+    <string name="widget_refresh">Refresh</string>
 </resources>

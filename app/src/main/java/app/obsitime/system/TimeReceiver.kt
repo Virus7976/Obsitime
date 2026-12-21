@@ -18,6 +18,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 class TimeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
+        // The Tasks widget's Refresh: read the day note again (another device or Obsidian may have changed it).
+        if (intent.action == Widgets.REFRESH) {
+            val done = goAsync()
+            app.tracker.scope.launch {
+                try { withTimeoutOrNull(9_000) { app.tracker.refreshSync(recents = true) } } finally { Widgets.refreshAll(app); done.finish() }
+            }
+            return
+        }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
         // A path started from a card after a stop ("Start Eating"): that card has done its job.

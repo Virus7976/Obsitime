@@ -453,6 +453,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val earlier = s.today?.let { d -> (d.total - d.entries.filter { it.running }.sumOf { it.min }).coerceAtLeast(0) } ?: 0
             RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate)
         } else TimeNotifications.cancelRunning(app)
+        Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
         TimeTile.ask(app)
         Shortcuts.update(app, s.next.ifEmpty { s.recents }, s.rows)

@@ -23,6 +23,7 @@ import app.obsitime.data.TasksConfig
 import app.obsitime.data.WidgetState
 import app.obsitime.system.Alarms
 import app.obsitime.system.TimeReceiver
+import app.obsitime.ui.MainActivity
 import app.obsitime.ui.EntryActivity
 import app.obsitime.ui.PickActivity
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,12 @@ object Widgets {
 
     private fun ids(context: Context, cls: Class<*>): IntArray =
         runCatching { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, cls)) }.getOrNull() ?: IntArray(0)
+
+    /** When the app last read the day note: the Tasks widget says "Updated 8:35". 0 before the first read. */
+    @Volatile var readAt = 0L
+
+    /** Asks the receiver to read the day note again (the Tasks widget's Refresh button). */
+    const val REFRESH = "app.obsitime.action.REFRESH"
 
     /** Redraws every ObsiTime widget. Cheap when there are none. */
     fun refreshAll(context: Context) {
@@ -132,6 +139,13 @@ object Widgets {
             v.setContentDescription(R.id.ot_running, "Tracking $run. Tap to add tags or a note.")
         }
         v.setOnClickPendingIntent(R.id.ot_start, picker(app, WidgetState.code(wid, 3)))
+        // An empty part of the widget and the "Updated" line open the app; Refresh reads the day note again.
+        val openApp = PendingIntent.getActivity(app, WidgetState.code(wid, 9), Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE)
+        v.setOnClickPendingIntent(android.R.id.background, openApp)
+        v.setOnClickPendingIntent(R.id.ot_updated, openApp)
+        v.setOnClickPendingIntent(R.id.ot_list_empty, openApp)
+        v.setTextViewText(R.id.ot_updated, if (readAt > 0) "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
+        v.setOnClickPendingIntent(R.id.ot_refresh, PendingIntent.getBroadcast(app, WidgetState.code(wid, 10), Intent(app, TimeReceiver::class.java).setAction(REFRESH), IMMUTABLE))
         if (rate) {
             val last = p.lastStop!!
             v.setTextViewText(R.id.ot_rate_title, if (narrow) "How was it?" else "${TimePaths.leafOf(last.path)} · How was it?")
