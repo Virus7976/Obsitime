@@ -515,14 +515,14 @@ class Tracker(private val app: ObsiTimeApp) {
      * [inApp]: stopped on the app's own screen, where the Stop sheet asks instead of a notification.
      */
     private fun ended(e: DayEntry, inApp: Boolean = false) {
-        val ask = TimeActions.askAfterStop(e.min, store.shared)
+        val ask = AfterStop.askRating(e.min, e.rating, store.shared)
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
         if (inApp) return
         if (ask) {
             TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock, nextAfter(e.shown))
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
-        } else if (store.shared.rating == "off" && TimeShared.askAfter(store.shared.ask).let { it != Int.MAX_VALUE && e.min >= it }) {
+        } else if (AfterStop.askNote(e.min, e.entry.note, store.shared)) {
             TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock, nextAfter(e.shown), e.shown)
         }
     }

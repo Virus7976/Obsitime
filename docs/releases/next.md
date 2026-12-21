@@ -1,1 +1,2 @@
 - The Tasks widget no longer asks "How was it?" when you already rated the entry in the app, the notice or Obsidian.
+- No "How was it?" notice when the entry already has a rating, and no "Add a note" when it already has a note.
