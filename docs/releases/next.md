@@ -1,0 +1,1 @@
+- The Tasks widget no longer asks "How was it?" when you already rated the entry in the app, the notice or Obsidian.

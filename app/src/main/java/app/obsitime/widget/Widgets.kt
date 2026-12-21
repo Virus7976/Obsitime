@@ -117,7 +117,7 @@ object Widgets {
         val v = RemoteViews(app.packageName, R.layout.ot_widget_tasks)
         val (run, runStart) = running(s)
         val now = System.currentTimeMillis()
-        val rate = pending == null && WidgetState.showRate(p.lastStop, now)
+        val rate = pending == null && WidgetState.showRate(p.lastStop, now, s.today)
         v.setViewVisibility(R.id.ot_running, if (run != null && !rate) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_rate, if (rate) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_start, if (run == null && !rate) View.VISIBLE else View.GONE)
@@ -143,7 +143,7 @@ object Widgets {
                 })
             }
             // Gone again in 2 minutes (an inexact alarm that does not wake the phone).
-            WidgetState.rateEndsAt(p.lastStop, now)?.let { Alarms.set(app, TimeActions.ALARM_WIDGET, it + 1_000, wake = false) }
+            WidgetState.rateEndsAt(p.lastStop, now, s.today)?.let { Alarms.set(app, TimeActions.ALARM_WIDGET, it + 1_000, wake = false) }
         }
         drawStrip(app, v, wid, narrow)
         val config = p.tasks[wid] ?: TasksConfig()

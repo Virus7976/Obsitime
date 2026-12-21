@@ -59,12 +59,17 @@ object WidgetState {
     fun now(running: String?, startMs: Long): NowView =
         if (running == null) NowView(null, "Start…", 0L) else NowView(running, running, startMs)
 
-    /** True while the Tasks widget shows Bad · OK · Good for the last stop. */
-    fun showRate(last: LastStop?, nowMs: Long): Boolean =
-        last != null && last.rated == null && nowMs - last.at in 0 until RATE_MS
+    /**
+     * True while the Tasks widget shows Bad · OK · Good for the last stop. Not once the entry has a rating, from
+     * anywhere: the widget, the notice, the app or Obsidian. [day] is today's day as read from the vault.
+     */
+    fun showRate(last: LastStop?, nowMs: Long, day: app.obsi.core.time.Day? = null): Boolean =
+        last != null && last.rated == null && nowMs - last.at in 0 until RATE_MS &&
+            (day == null || day.date != last.date || day.entries.firstOrNull { it.id == last.id }?.entry?.rating == null)
 
     /** When the rating row should go, or null when it is not shown. */
-    fun rateEndsAt(last: LastStop?, nowMs: Long): Long? = if (showRate(last, nowMs)) last!!.at + RATE_MS else null
+    fun rateEndsAt(last: LastStop?, nowMs: Long, day: app.obsi.core.time.Day? = null): Long? =
+        if (showRate(last, nowMs, day)) last!!.at + RATE_MS else null
 
     /** A name that fits a 1×1 cell: up to 10 characters, cut with "…". */
     fun short(name: String, max: Int = 10): String = if (name.length <= max) name else name.take(max - 1).trimEnd() + "…"

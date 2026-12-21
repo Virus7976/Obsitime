@@ -683,6 +683,8 @@ class Tracker(private val app: ObsiTimeApp) {
 
     fun rate(date: String, id: String, rating: Int?) = launch {
         sEdit(date, id, if (rating == null) Edit(clearRating = true) else Edit(rating = rating))
+        // The Tasks widget asks "How was it?" for the last stop: a rating here answers it too.
+        if (rating != null) app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
         refreshNow()
     }
 

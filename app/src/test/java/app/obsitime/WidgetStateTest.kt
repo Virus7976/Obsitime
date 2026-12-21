@@ -82,6 +82,20 @@ class WidgetStateTest {
         assertEquals(1_000_000L + WidgetState.RATE_MS, WidgetState.rateEndsAt(last, 1_000_010L))
     }
 
+    /** Rated in the app, the notice or Obsidian: the widget must not ask again. */
+    @Test fun rateRowGoneOnceTheEntryHasARating() {
+        val last = LastStop("2026-12-19", "a", "Eat", 30, at = 1_000_000L)
+        fun day(rating: Int?) = app.obsi.core.time.DayBuild.buildDays(
+            listOf("2026-12-19"),
+            app.obsi.core.time.BuildInput(listOf(app.obsi.core.time.Entry("a", 600, 630, "Eat", rating, "", date = "2026-12-19"))),
+        ).first()
+        assertTrue(WidgetState.showRate(last, 1_000_000L, day(null)))
+        assertFalse(WidgetState.showRate(last, 1_000_000L, day(5)))
+        assertNull(WidgetState.rateEndsAt(last, 1_000_000L, day(3)))
+        // Another day's file says nothing about this entry.
+        assertTrue(WidgetState.showRate(last.copy(date = "2026-12-18"), 1_000_000L, day(5)))
+    }
+
     @Test fun shortNames() {
         assertEquals("Math", WidgetState.short("Math"))
         assertEquals("0123456789", WidgetState.short("0123456789"))
