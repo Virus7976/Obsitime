@@ -44,7 +44,7 @@
 
 ## Outside the app
 
-- **Widgets:** *Tasks* (your favourites and recents, set per widget), *One task* (1×1, tap to start, tap to stop) and *Now* (what runs, with Stop). They follow your wallpaper colours and act without opening the app.
+- **Widgets:** *Tasks* (what runs, with Stop, then your favourites and recents, set per widget) and *Quick note* (type or say a line into today's daily note). They follow your wallpaper colours and act without opening the app.
 - **Quick Settings tile:** shows what runs; tap to stop or pick.
 - **Launcher shortcuts:** long-press the icon for your top paths. Pin any path to the home screen from Paths.
 - **Notifications:** a nudge after 20, 40 and 80 minutes with nothing running, then quiet. Never on a day off, outside your hours or in Do not disturb. One evening check if more than 15 minutes went untracked.

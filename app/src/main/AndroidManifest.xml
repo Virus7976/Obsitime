@@ -185,30 +185,6 @@
                 android:resource="@xml/ot_widget_tasks_info" />
         </receiver>
 
-        <receiver
-            android:name=".widget.OneTaskWidget"
-            android:label="@string/widget_one"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/ot_widget_one_info" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.NowWidget"
-            android:label="@string/widget_now"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/ot_widget_now_info" />
-        </receiver>
-
         <!-- Quick note, one row: type or say a line into today's daily note. -->
         <receiver
             android:name=".widget.QuickNoteWidget"
