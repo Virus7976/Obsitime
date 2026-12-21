@@ -25,6 +25,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.obsi.core.ui.ObsiField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Route
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.PathDot
+import app.obsi.core.ui.pathColour
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
@@ -66,20 +72,28 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var rating by remember { mutableStateOf(e.rating) }
     var note by remember { mutableStateOf(e.note) }
+    // Stopped the wrong one ("school" when it was Math): change it right here.
+    var path by remember { mutableStateOf(e.shown) }
     var step by remember { mutableStateOf<String?>(null) }
     val rates = s.shared.rating != "off"
     fun save() {
-        app.tracker.saveStop(e.date, e.id, rating, note, e.note)
+        val moved = TimePaths.keyOf(path) != TimePaths.keyOf(e.shown)
+        app.tracker.saveStop(e.date, e.id, rating, note, e.note, path.takeIf { moved })
         onClose()
-        if (rating != null || note.trim() != e.note.trim()) say.show("Saved")
+        if (rating != null || moved || note.trim() != e.note.trim()) say.show("Saved")
     }
     fun dismiss() {
         // The sheet is already hiding here, so never keep it open: keep what was chosen, then close.
-        if (rating != e.rating || note.trim() != e.note.trim()) save() else onClose()
+        if (rating != e.rating || note.trim() != e.note.trim() || path != e.shown) save() else onClose()
     }
     SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
             when (page) {
+                "path" -> TimePathPicker(
+                    known = s.known, recents = s.recents, rows = s.rows, title = "Path",
+                    today = s.today?.rolled.orEmpty(), onBack = { step = null },
+                    onPick = { p, _ -> path = TimePaths.cleanPath(p).ifBlank { path }; step = null },
+                )
                 "tag" -> TagPickPanel(s.recentTags, onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
@@ -87,9 +101,15 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                 ) {
                     SheetHeader(
                         if (rates) "How did it go?" else "What did you do?",
-                        subtitle = "${breadcrumb(e.shown)} · ${TimeDates.duration(e.min)}",
+                        subtitle = TimeDates.duration(e.min),
                         trailing = { TextButton(onClick = onClose) { Text("Skip") } },
                     )
+                    GroupCard {
+                        ListRow(
+                            "Path", value = breadcrumb(path), icon = Icons.Rounded.Route, onClick = { step = "path" },
+                            trailing = { PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) },
+                        )
+                    }
                     if (rates) RatingRow(rating, { rating = it })
                     CapsLabel("Tags")
                     TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)

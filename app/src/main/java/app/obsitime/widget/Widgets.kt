@@ -45,6 +45,9 @@ object Widgets {
     /** When the app last read the day note: the Tasks widget says "Updated 8:35". 0 before the first read. */
     @Volatile var readAt = 0L
 
+    /** True while Refresh reads the day note: the widget shows a turning circle and "Updating…". */
+    @Volatile var refreshing = false
+
     /** Asks the receiver to read the day note again (the Tasks widget's Refresh button). */
     const val REFRESH = "app.obsitime.action.REFRESH"
 
@@ -144,7 +147,9 @@ object Widgets {
         v.setOnClickPendingIntent(android.R.id.background, openApp)
         v.setOnClickPendingIntent(R.id.ot_updated, openApp)
         v.setOnClickPendingIntent(R.id.ot_list_empty, openApp)
-        v.setTextViewText(R.id.ot_updated, if (readAt > 0) "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
+        v.setViewVisibility(R.id.ot_refresh, if (refreshing) View.GONE else View.VISIBLE)
+        v.setViewVisibility(R.id.ot_refreshing, if (refreshing) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.ot_updated, if (refreshing) "Updating…" else if (readAt > 0) "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
         v.setOnClickPendingIntent(R.id.ot_refresh, PendingIntent.getBroadcast(app, WidgetState.code(wid, 10), Intent(app, TimeReceiver::class.java).setAction(REFRESH), IMMUTABLE))
         if (rate) {
             val last = p.lastStop!!

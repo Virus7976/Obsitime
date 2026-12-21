@@ -177,5 +177,15 @@
             android:contentDescription="@string/widget_refresh"
             android:padding="6dp"
             android:src="@drawable/ic_widget_refresh" />
+
+        <!-- Turns while Refresh reads the day note. -->
+        <ProgressBar
+            android:id="@+id/ot_refreshing"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:indeterminate="true"
+            android:indeterminateTint="@color/ot_widget_muted"
+            android:padding="7dp"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

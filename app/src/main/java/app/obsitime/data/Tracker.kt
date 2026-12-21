@@ -578,10 +578,10 @@ class Tracker(private val app: ObsiTimeApp) {
      * Save on the Stop sheet: the rating (null leaves it as it is) and the note as edited (tags are in it).
      * A new note gets the background's path and tag ideas, like a spoken one.
      */
-    fun saveStop(date: String, id: String, rating: Int?, note: String, before: String) = launch {
+    fun saveStop(date: String, id: String, rating: Int?, note: String, before: String, path: String? = null) = launch {
         val n = note.trim()
-        val change = Edit(rating = rating, note = n.takeIf { it != before.trim() })
-        if (change.rating != null || change.note != null) sEdit(date, id, change)
+        val change = Edit(rating = rating, note = n.takeIf { it != before.trim() }, path = path)
+        if (change.rating != null || change.note != null || change.path != null) sEdit(date, id, change)
         refreshNow()
         if (change.note != null && n.isNotEmpty()) scope.launch { runCatching { work { afterNote(date, id, n, false) } } }
     }

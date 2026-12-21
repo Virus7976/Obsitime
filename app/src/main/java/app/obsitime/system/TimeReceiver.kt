@@ -21,8 +21,19 @@ class TimeReceiver : BroadcastReceiver() {
         // The Tasks widget's Refresh: read the day note again (another device or Obsidian may have changed it).
         if (intent.action == Widgets.REFRESH) {
             val done = goAsync()
+            Widgets.refreshing = true
+            Widgets.refreshAll(app)
             app.tracker.scope.launch {
-                try { withTimeoutOrNull(9_000) { app.tracker.refreshSync(recents = true) } } finally { Widgets.refreshAll(app); done.finish() }
+                val began = android.os.SystemClock.elapsedRealtime()
+                try {
+                    withTimeoutOrNull(9_000) { app.tracker.refreshSync(recents = true) }
+                    // A fast read still shows the circle long enough to see that something happened.
+                    kotlinx.coroutines.delay((700 - (android.os.SystemClock.elapsedRealtime() - began)).coerceAtLeast(0))
+                } finally {
+                    Widgets.refreshing = false
+                    Widgets.refreshAll(app)
+                    done.finish()
+                }
             }
             return
         }
