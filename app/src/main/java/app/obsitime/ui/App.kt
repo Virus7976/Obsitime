@@ -113,6 +113,7 @@ fun TimeApp() {
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val say = remember { Say(snack, scope) }
+    LaunchedEffect(Unit) { app.tracker.notices.collect { say.show(it) } }
 
     // "Import old time" on the last first-run page opens Import once the app is up.
     var importAfterOnboarding by rememberSaveable { mutableStateOf(false) }

@@ -9,6 +9,8 @@ import app.obsi.core.ai.TimeCorrection
 import app.obsi.core.ai.TimeCorrections
 import app.obsi.core.ai.TimeTagIdeas
 import app.obsi.core.ai.TimeTags
+import app.obsi.core.time.TimeConflict
+import kotlinx.coroutines.flow.receiveAsFlow
 import app.obsi.core.time.DailyConfig
 import app.obsi.core.time.DailyFiles
 import app.obsi.core.time.DailyNote
@@ -136,6 +138,10 @@ class Tracker(private val app: ObsiTimeApp) {
     @Volatile private var templateFormats = "" to ""
     /** The last two weeks as last read, for ranking what comes after a stop. */
     @Volatile private var recentDays: List<Day> = emptyList()
+    private val _notices = kotlinx.coroutines.channels.Channel<String>(4, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    /** Short messages for the screen, like "Merged a sync conflict in 2026-12-21". Each waits for a screen, shown once. */
+    val notices: kotlinx.coroutines.flow.Flow<String> = _notices.receiveAsFlow()
     private val vaultStore = TimeStore(
         StoreEnv(
             io = io,
@@ -144,6 +150,7 @@ class Tracker(private val app: ObsiTimeApp) {
             daily = { daily },
             templateFormats = { templateFormats },
             zone = ZoneId.systemDefault().id,
+            onConflictMerged = { p, n -> _notices.trySend(TimeConflict.mergedText(p, n)) },
         ),
     )
     /** The phone's own copy while no vault is linked. Runs with [PhoneLog.pinned] settings: all in one Waiting file. */
