@@ -48,6 +48,12 @@ object Widgets {
     /** True while Refresh reads the day note: the widget shows a turning circle and "Updating…". */
     @Volatile var refreshing = false
 
+    /** What the widget says while [refreshing]: "Syncing…" while GitSync pulls, then "Updating…". */
+    @Volatile var refreshWord = "Updating…"
+
+    /** Said after "Updated 7:40" when GitSync did not answer, so a stale list does not look fresh. */
+    @Volatile var refreshNote = ""
+
     /** Asks the receiver to read the day note again (the Tasks widget's Refresh button). */
     const val REFRESH = "app.obsitime.action.REFRESH"
 
@@ -149,7 +155,7 @@ object Widgets {
         v.setOnClickPendingIntent(R.id.ot_list_empty, openApp)
         v.setViewVisibility(R.id.ot_refresh, if (refreshing) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.ot_refreshing, if (refreshing) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.ot_updated, if (refreshing) "Updating…" else if (readAt > 0) "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
+        v.setTextViewText(R.id.ot_updated, if (refreshing) refreshWord else if (readAt > 0) refreshNote + "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
         v.setOnClickPendingIntent(R.id.ot_refresh, PendingIntent.getBroadcast(app, WidgetState.code(wid, 10), Intent(app, TimeReceiver::class.java).setAction(REFRESH), IMMUTABLE))
         if (rate) {
             val last = p.lastStop!!

@@ -3,11 +3,13 @@ package app.obsitime.system
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import app.obsi.core.obsidian.GitSync
 import app.obsi.core.time.notify.TimeActions
 import app.obsi.core.time.notify.TimeActions.Act
 import app.obsi.core.time.notify.TimeNotifications
 import app.obsitime.ObsiTimeApp
 import app.obsitime.widget.Widgets
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -20,21 +22,7 @@ class TimeReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         // The Tasks widget's Refresh: read the day note again (another device or Obsidian may have changed it).
         if (intent.action == Widgets.REFRESH) {
-            val done = goAsync()
-            Widgets.refreshing = true
-            Widgets.refreshAll(app)
-            app.tracker.scope.launch {
-                val began = android.os.SystemClock.elapsedRealtime()
-                try {
-                    withTimeoutOrNull(9_000) { app.tracker.refreshSync(recents = true) }
-                    // A fast read still shows the circle long enough to see that something happened.
-                    kotlinx.coroutines.delay((700 - (android.os.SystemClock.elapsedRealtime() - began)).coerceAtLeast(0))
-                } finally {
-                    Widgets.refreshing = false
-                    Widgets.refreshAll(app)
-                    done.finish()
-                }
-            }
+            refresh(app, intent)
             return
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
@@ -97,6 +85,66 @@ class TimeReceiver : BroadcastReceiver() {
             }
         }
     }
+    /**
+     * Widget Refresh, in steps. Android stops an app that holds one broadcast open for about 10 seconds, and
+     * GitSync can take longer than that. So each step is its own short broadcast: ask GitSync, wait for it a
+     * few seconds at a time (up to [SYNC_WAIT_MS] in all), then read the day note.
+     */
+    private fun refresh(app: ObsiTimeApp, intent: Intent) {
+        val done = goAsync()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val since = intent.getLongExtra(EXTRA_SINCE, 0L).takeIf { it > 0 } ?: now
+        var step = intent.getStringExtra(EXTRA_STEP) ?: STEP_ASK
+        var asked = intent.getLongExtra(EXTRA_ASKED, 0L)
+        app.tracker.scope.launch {
+            var next: String? = null
+            try {
+                if (step == STEP_ASK) {
+                    Widgets.refreshing = true
+                    Widgets.refreshNote = ""
+                    val git = GitSync.enabled(app)
+                    Widgets.refreshWord = if (git) "Syncing…" else "Updating…"
+                    Widgets.refreshAll(app)
+                    // With GitSync: pull first (changes made on the computer), then read.
+                    if (git && GitSync.request(app)) { asked = GitSync.changes.value; step = STEP_WAIT }
+                    else { if (git) Widgets.refreshNote = "GitSync did not start · "; step = STEP_READ }
+                }
+                if (step == STEP_WAIT) {
+                    // GitSync says nothing back; its helper watches the repo and moves [GitSync.changes] when the
+                    // sync lands. A new process starts at 0, which also counts as "moved": read anyway.
+                    val left = SYNC_WAIT_MS - (android.os.SystemClock.elapsedRealtime() - since)
+                    val answered = GitSync.changes.value != asked ||
+                        withTimeoutOrNull(minOf(STEP_MS, left.coerceAtLeast(0))) { GitSync.changes.first { it != asked } } != null
+                    next = when {
+                        answered -> STEP_READ
+                        android.os.SystemClock.elapsedRealtime() - since >= SYNC_WAIT_MS -> {
+                            Widgets.refreshNote = "GitSync did not answer · "
+                            STEP_READ
+                        }
+                        else -> STEP_WAIT
+                    }
+                    if (next == STEP_READ) { Widgets.refreshWord = "Updating…"; Widgets.refreshAll(app) }
+                    return@launch
+                }
+                withTimeoutOrNull(STEP_MS) { app.tracker.refreshSync(recents = true) }
+                // A fast read still shows the circle long enough to see that something happened.
+                kotlinx.coroutines.delay((700 - (android.os.SystemClock.elapsedRealtime() - now)).coerceAtLeast(0))
+            } finally {
+                if (next != null) {
+                    // The next step in a new broadcast, with a fresh time limit.
+                    app.sendBroadcast(
+                        Intent(Widgets.REFRESH).setPackage(app.packageName).setClass(app, TimeReceiver::class.java)
+                            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                            .putExtra(EXTRA_SINCE, since).putExtra(EXTRA_STEP, next).putExtra(EXTRA_ASKED, asked),
+                    )
+                } else {
+                    Widgets.refreshing = false
+                    Widgets.refreshAll(app)
+                }
+                done.finish()
+            }
+        }
+    }
 }
 
 /** After a restart, a clock or time-zone change, or an update: the alarms again, and the running card. */
@@ -112,3 +160,12 @@ class SystemReceiver : BroadcastReceiver() {
         }
     }
 }
+
+private const val EXTRA_SINCE = "refreshSince"
+private const val EXTRA_STEP = "refreshStep"
+private const val EXTRA_ASKED = "refreshAsked"
+private const val STEP_ASK = "ask"
+private const val STEP_WAIT = "wait"
+private const val STEP_READ = "read"
+private const val STEP_MS = 7_000L
+private const val SYNC_WAIT_MS = 25_000L
