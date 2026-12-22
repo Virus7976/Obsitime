@@ -12,6 +12,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +115,22 @@ fun ReviewScreen() {
         if (kind == "custom") custom = next else anchor = next.from
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // Where the last finger went down, so a day opens out of the bar or row you tapped and goes back into it.
+    var tapAt by remember { mutableStateOf(Offset.Unspecified) }
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val dayOrigin = if (tapAt.isSpecified && boxSize.width > 0 && boxSize.height > 0)
+        androidx.compose.ui.graphics.TransformOrigin(tapAt.x / boxSize.width, tapAt.y / boxSize.height)
+    else androidx.compose.ui.graphics.TransformOrigin.Center
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { boxSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val d = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (dayFor == null) tapAt = d.position
+                }
+            },
+    ) {
         Column(Modifier.fillMaxSize()) {
             // One chip for the kind of range (core's rule: one chip that opens its choices, not a row of buttons),
             // the range itself, and the arrows to step it.
@@ -151,7 +171,11 @@ fun ReviewScreen() {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { LogScreen(say, f, onBack = { logFor = null }) }
             }
         }
-        AnimatedVisibility(dayFor != null, enter = scaleIn(initialScale = 0.94f) + fadeIn(), exit = scaleOut(targetScale = 0.94f) + fadeOut()) {
+        AnimatedVisibility(
+            dayFor != null,
+            enter = scaleIn(tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), initialScale = 0.3f, transformOrigin = dayOrigin) + fadeIn(tween(160)),
+            exit = scaleOut(tween(220), targetScale = 0.3f, transformOrigin = dayOrigin) + fadeOut(tween(180)),
+        ) {
             val shownDay = remember { mutableStateOf<String?>(null) }
             if (dayFor != null) shownDay.value = dayFor
             shownDay.value?.let { d -> DayView(d, say, onBack = { dayFor = null }, onEntry = { editing = draftOf(it) }, onEntryHold = { holding = it }, onAdd = { editing = it }) }
