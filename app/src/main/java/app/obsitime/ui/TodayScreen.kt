@@ -79,6 +79,15 @@ import app.obsitime.system.Haptics
 import app.obsitime.system.Shortcuts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextOverflow
+import app.obsitime.data.WidgetState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -253,7 +262,26 @@ fun TodayScreen(
         // What runs now, in one block in thumb reach: the task, how long, since when, then Stop and Switch task.
         // With nothing running the same spot holds Start, so the main action never moves.
         val run = s.running
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift)) {
+        // After a switch: "How was it?" for the one that ended, right above what runs now, for two minutes. It
+        // grows up out of the panel, so the panel and Stop never move.
+        val phone by app.phone.state.collectAsState()
+        val askNow = rememberTick(5_000L)
+        val last = phone.lastStop
+        val ask = run != null && last != null && app.phone.value.lastStop?.id == last.id && WidgetState.showRate(last, askNow, s.today)
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            AnimatedVisibility(ask, enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()) {
+                if (last != null) AskCard(
+                    title = TimePaths.leafOf(last.path).ifEmpty { last.path },
+                    onRate = { r -> if (r != null) app.tracker.rate(last.date, last.id, r) },
+                    onClose = {
+                        app.phone.update { it.copy(lastStop = null) }
+                        app.tracker.dismissCard(last.date, last.id)
+                    },
+                )
+            }
             if (run != null) RunningPanel(
                 run = run, startMs = s.runningStartMs, rows = s.rows, nowMs = nowMs,
                 onOpen = { editing = draftOf(run) },
@@ -458,5 +486,20 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
                 else say.show("Started ${TimeDates.hhmm(m)}")
             }
         }
+    }
+}
+
+/** "School · How was it?" with Bad, OK and Good, and a close button: the in-app question after a switch. */
+@Composable
+private fun AskCard(title: String, onRate: (Int?) -> Unit, onClose: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(start = Space.l, end = Space.xs, top = Space.xs, bottom = Space.m)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$title · How was it?", style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Not now") }
+        }
+        RatingRow(null, onRate, Modifier.padding(end = Space.m - Space.xs))
+    }
     }
 }

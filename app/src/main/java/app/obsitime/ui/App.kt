@@ -79,8 +79,13 @@ import kotlinx.coroutines.launch
 enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
-class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope) {
+class Say(
+    val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope,
+    /** Where messages go when no snackbar is on screen (a sheet opened from the widget): a toast. */
+    private val toast: ((String) -> Unit)? = null,
+) {
     fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
+        toast?.let { it(text); return }
         scope.launch {
             host.currentSnackbarData?.dismiss()
             // An action alone makes Material keep the message up for ever; it leaves on its own like everywhere else.

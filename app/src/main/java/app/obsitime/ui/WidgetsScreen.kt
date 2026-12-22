@@ -31,7 +31,6 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.Section
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.TasksConfig
-import app.obsitime.widget.OneTaskWidget
 import app.obsitime.widget.TasksWidget
 import app.obsitime.widget.WidgetConfigActivity
 
@@ -49,7 +48,6 @@ fun WidgetsScreen(onBack: () -> Unit) {
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
     val m = remember { AppWidgetManager.getInstance(ctx) }
     val tasks = remember(tick) { ids(ctx, m, TasksWidget::class.java) }
-    val ones = remember(tick) { ids(ctx, m, OneTaskWidget::class.java) }
     val canPin = remember { Build.VERSION.SDK_INT >= 26 && m.isRequestPinAppWidgetSupported }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
@@ -71,14 +69,6 @@ fun WidgetsScreen(onBack: () -> Unit) {
                 if (canPin) ListRow("Add a Tasks widget", icon = Icons.Rounded.Add, onClick = {
                     runCatching { m.requestPinAppWidget(ComponentName(ctx, TasksWidget::class.java), null, null) }
                 })
-            }
-            if (ones.isNotEmpty()) Section("One path widgets", footer = "Tap one to pick its path.") {
-                ones.forEachIndexed { i, wid ->
-                    ListRow(
-                        phone.oneTask[wid] ?: "One path widget ${i + 1}",
-                        icon = Icons.Rounded.Widgets, onClick = { open(ctx, wid) },
-                    )
-                }
             }
         }
     }

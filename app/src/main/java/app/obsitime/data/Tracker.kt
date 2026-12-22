@@ -179,7 +179,10 @@ class Tracker(private val app: ObsiTimeApp) {
     val store: TimeStore get() = if (linked) vaultStore else phoneStore
     /** One write at a time, in tap order. */
     private val worker = Dispatchers.IO.limitedParallelism(1)
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // A failed write in a job started from a widget, tile or picker shows as [TrackState.error], never a crash.
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        _state.update { it.copy(error = plain(e)) }
+    })
     private val corrections by lazy { TimeCorrections(app.filesDir) }
 
     private val _state = MutableStateFlow(TrackState())
@@ -482,21 +485,32 @@ class Tracker(private val app: ObsiTimeApp) {
 
     // ------------------------------------------------------------ Changes
 
-    /** Starts [path] (ending what runs), [minutesAgo] minutes back. */
+    /** Starts [path] (ending what runs), [minutesAgo] minutes back. From the app's own screens. */
     fun start(path: String, minutesAgo: Int = 0) {
         val tap = LocalDateTime.now().minusMinutes(minutesAgo.toLong())
-        launch { startNow(path, tap) }
+        launch { startNow(path, tap, inApp = true) }
     }
 
-    suspend fun startNow(path: String, tap: LocalDateTime = LocalDateTime.now()) = work {
+    /**
+     * [inApp]: started on the app's own screen, where Today asks "How was it?" in place, so no notification.
+     * Tapping the path that already runs does nothing: it would only split it in two.
+     */
+    suspend fun startNow(path: String, tap: LocalDateTime = LocalDateTime.now(), inApp: Boolean = false) = work {
         val p = TimePaths.cleanPath(path)
         if (p.isEmpty()) return@work
+        val run = store.running()
+        if (run != null && TimePaths.keyOf(run.shown) == TimePaths.keyOf(p) && java.time.Duration.between(tap, LocalDateTime.now()).abs().toMinutes() < 1) {
+            refreshNow()
+            return@work
+        }
+        // One "How was it?" at a time: the card for the last stop has had its chance.
+        app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
         TimeNotifications.cancelNudge(app)
         Alarms.cancel(app, TimeActions.ALARM_NUDGE)
         app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0) }
         val fresh = autoColour(p)
         val started = store.start(p, tap)
-        started.ended?.let { ended(it) }
+        started.ended?.let { ended(it, inApp) }
         if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         refreshNow(recents = true)
     }
@@ -617,7 +631,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Starts [path] now and pings once after [minutes] ("Start for 25 min"). The entry runs on until Stop. */
     fun startFor(path: String, minutes: Int) = launch {
-        startNow(path)
+        startNow(path, inApp = true)
         _state.value.running?.let { RunAlarms.focus(app, it.id, minutes) }
     }
 
@@ -693,18 +707,30 @@ class Tracker(private val app: ObsiTimeApp) {
         afterShared()
     }
 
-    suspend fun rateNow(date: String, id: String, rating: Int) = work {
+    /**
+     * A rating from the notification ([fromCard]) offers a note next, on the same card. From the widget or the
+     * app the card has done its job and goes.
+     */
+    suspend fun rateNow(date: String, id: String, rating: Int, fromCard: Boolean = true) = work {
         sEdit(date, id, Edit(rating = rating))
         app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
-        val path = store.day(date).entries.firstOrNull { it.id == id }?.shown
-        TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
+        if (fromCard) {
+            val path = store.day(date).entries.firstOrNull { it.id == id }?.shown
+            TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
+        } else TimeNotifications.cancelEntry(app, date, id)
         refreshNow()
     }
 
+    /** Takes the "How was it?" card for an entry away: answered or put aside in the app. */
+    fun dismissCard(date: String, id: String) = TimeNotifications.cancelEntry(app, date, id)
+
     fun rate(date: String, id: String, rating: Int?) = launch {
         sEdit(date, id, if (rating == null) Edit(clearRating = true) else Edit(rating = rating))
-        // The Tasks widget asks "How was it?" for the last stop: a rating here answers it too.
-        if (rating != null) app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
+        // The Tasks widget asks "How was it?" for the last stop: a rating here answers it too, and its card goes.
+        if (rating != null) {
+            app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
+            TimeNotifications.cancelEntry(app, date, id)
+        }
         refreshNow()
     }
 
@@ -843,6 +869,13 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
     }
 
+    /** "Quiet today" from a card: this phone stops nudging until tomorrow. Goals and Review do not change. */
+    fun quietToday() = launch {
+        val today = store.nowPoint().date
+        app.phone.update { it.copy(quietDate = today, gapSince = 0L) }
+        TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+    }
+
     fun dayOff(date: String = store.nowPoint().date, off: Boolean = true) = launch {
         editSettings { it.setDayOff(date, off) }
         if (off) { TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE) }
@@ -906,6 +939,7 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun nudge() = work {
         val p = app.phone.value
         if (p.gapSince == 0L) return@work
+        if (p.quietDate == store.nowPoint().date) return@work
         clearCache()
         refreshNow()
         val s = _state.value
@@ -932,7 +966,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val s = _state.value
         val day = s.today ?: return@work
         val p = app.phone.value
-        if (p.eveningSent == day.date) return@work
+        if (p.eveningSent == day.date || p.quietDate == day.date) return@work
         if (TimeActions.eveningDue(s.shared, day.date, day.untracked, p.evening)) {
             TimeNotifications.evening(app, app.targets, day)
             app.phone.update { it.copy(eveningSent = day.date) }

@@ -109,12 +109,18 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                 gone.isNotEmpty() -> say.show(if (gone.size == 1) "Saved. 1 entry removed" else "Saved. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
                 trims.isNotEmpty() -> say.show("Saved. Overlaps trimmed")
                 src == null -> say.show("Added ${TimePaths.leafOf(path)}")
-                else -> say.show("Saved")
+                else -> {} // the list shows the change: no "Saved" on top of it
             } }
         }
     }
 
-    SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
+    // Swiping the sheet away keeps your changes, as on the Stop sheet. A new entry that is not complete yet is dropped.
+    fun dismiss() {
+        val changed = src != null && (path != draft.path || start != draft.start || end != draft.end || rating != draft.rating || note != draft.note)
+        if (changed && valid) save() else onClose()
+    }
+
+    SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet) {
         // Every step keeps the sheet at one height. A sheet that grows back after the clock step is still moving
         // when you tap, and a tap on a moving sheet stops it instead of pressing the row under your finger.
         SheetPages(step, onBack = { step = null }, modifier = Modifier.fillMaxHeight()) { page ->
@@ -166,7 +172,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         )
                     }
                     if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")
-                    if (s.shared.rating != "off") { CapsLabel("How it went"); RatingRow(rating, { rating = it }) }
+                    if (s.shared.rating != "off") { CapsLabel("How was it"); RatingRow(rating, { rating = it }) }
                     CapsLabel("Tags")
                     TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags)
                     NoteField(note, { note = it })

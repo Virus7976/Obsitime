@@ -42,7 +42,7 @@ class TimeReceiver : BroadcastReceiver() {
         app.tracker.scope.launch {
             try {
                 // A broadcast has about 10 seconds; a slow cloud folder must not get the app stopped.
-                withTimeoutOrNull(9_000) { handle(app, act) }
+                withTimeoutOrNull(9_000) { handle(app, act, extras[TimeActions.EXTRA_FROM]) }
                 // Every start from a notification, widget or alarm teaches the launcher's ranking too.
                 when (act) {
                     is Act.Start -> Shortcuts.used(app, act.path)
@@ -57,7 +57,8 @@ class TimeReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        suspend fun handle(app: ObsiTimeApp, act: Act) {
+        /** [from]: "widget", "notification" or null (an alarm, a shortcut, automation). */
+        suspend fun handle(app: ObsiTimeApp, act: Act, from: String? = null) {
             val t = app.tracker
             when (act) {
                 is Act.Start -> t.startNow(act.path, java.time.LocalDateTime.now().minusMinutes(act.minutesAgo.toLong()))
@@ -66,14 +67,15 @@ class TimeReceiver : BroadcastReceiver() {
                     is Act.Start -> t.startNow(a.path)
                     else -> t.stopNow()
                 }
-                is Act.Rate -> t.rateNow(act.date, act.id, act.rating)
+                is Act.Rate -> t.rateNow(act.date, act.id, act.rating, fromCard = from != "widget")
                 is Act.Note -> {
                     val r = t.noteNow(act.date, act.id, act.text, spoken = false)
                     // The running notification keeps its place; a reflection card says it is saved and goes.
                     if (act.id.isNotEmpty() && r != null && t.state.value.running?.id != act.id) TimeNotifications.noteSaved(app, app.targets, act.date, act.id)
                     else t.refreshSync()
                 }
-                Act.DayOff -> { TimeNotifications.cancelEvening(app); t.dayOff() }
+                // The cards' button reads "Quiet today": it stops the nudges, it is not a day off.
+                Act.DayOff -> t.quietToday()
                 Act.Dismissed -> {
                     // A swiped-away running card stays away until the next start (a Live Update rule).
                     t.state.value.running?.let { r -> app.phone.update { it.copy(dismissedId = r.id) } }

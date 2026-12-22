@@ -80,7 +80,6 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
         val moved = TimePaths.keyOf(path) != TimePaths.keyOf(e.shown)
         app.tracker.saveStop(e.date, e.id, rating, note, e.note, path.takeIf { moved })
         onClose()
-        if (rating != null || moved || note.trim() != e.note.trim()) say.show("Saved")
     }
     fun dismiss() {
         // The sheet is already hiding here, so never keep it open: keep what was chosen, then close.
@@ -100,7 +99,7 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     SheetHeader(
-                        if (rates) "How did it go?" else "What did you do?",
+                        if (rates) "How was it?" else "What did you do?",
                         subtitle = TimeDates.duration(e.min),
                         trailing = { TextButton(onClick = onClose) { Text("Skip") } },
                     )

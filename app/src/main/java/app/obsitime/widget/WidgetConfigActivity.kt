@@ -87,6 +87,8 @@ class WidgetConfigActivity : ComponentActivity() {
                         var c by remember { mutableStateOf(app.phone.value.tasks[wid] ?: TasksConfig()) }
                         // "folder": pick "Only under". "pin": add a path to your list.
                         var pick by remember { mutableStateOf<String?>(null) }
+                        // Back in a picker returns to this page, with your changes; it never drops them.
+                        androidx.activity.compose.BackHandler(enabled = pick != null) { pick = null }
                         when (pick) {
                             "folder" -> PathPicker(
                                 known = s.known, recents = emptyList(), rows = s.rows, title = "Only under",

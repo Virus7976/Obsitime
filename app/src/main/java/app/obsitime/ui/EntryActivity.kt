@@ -51,8 +51,8 @@ class EntryActivity : ComponentActivity() {
                 val s by app.tracker.state.collectAsState()
                 val scope = rememberCoroutineScope()
                 // Messages after the sheet closes would have nowhere to show; the sheet's own ones go to a toast.
-                val say = remember { Say(SnackbarHostState(), scope) }
                 fun toast(text: String) = Toast.makeText(this@EntryActivity, text, Toast.LENGTH_SHORT).show()
+                val say = remember { Say(SnackbarHostState(), scope) { toast(it) } }
                 when (mode) {
                     MODE_STOP -> {
                         var ended by remember { mutableStateOf<DayEntry?>(null) }

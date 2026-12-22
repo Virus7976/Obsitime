@@ -134,6 +134,8 @@ class RunAlarms : BroadcastReceiver() {
                 cancel(c, ACTION_FOCUS)
                 return
             }
+            // A new run: "Still School?" was about the one before, so it goes.
+            if (p.getString(ARMED, null)?.startsWith("$runId@") == false) NotificationManagerCompat.from(c).cancel(NOTE_LEFT)
             if (!isOn(c) || p.getString(KEPT, null) == runId) return
             val key = "$runId@${hours(c)}"
             if (p.getString(ARMED, null) == key) return

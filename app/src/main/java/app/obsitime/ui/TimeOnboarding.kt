@@ -230,7 +230,7 @@ private fun WhatPage() {
                     }
                 }
                 2 -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                    Text("How did it go?", style = MaterialTheme.typography.titleMedium)
+                    Text("How was it?", style = MaterialTheme.typography.titleMedium)
                     RatingRow(5, { step = 3 })
                 }
                 else -> GroupCard {

@@ -134,7 +134,8 @@ object Widgets {
         val (run, runStart) = running(s)
         val now = System.currentTimeMillis()
         val rate = pending == null && WidgetState.showRate(p.lastStop, now, s.today)
-        v.setViewVisibility(R.id.ot_running, if (run != null && !rate) View.VISIBLE else View.GONE)
+        // A switch keeps what runs on top, with Stop; the question for the last stop sits under it.
+        v.setViewVisibility(R.id.ot_running, if (run != null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_rate, if (rate) View.VISIBLE else View.GONE)
         val config = p.tasks[wid] ?: TasksConfig()
         v.setViewVisibility(R.id.ot_start, if (run == null && !rate && config.showStart) View.VISIBLE else View.GONE)
@@ -167,6 +168,7 @@ object Widgets {
                     putString(TimeActions.EXTRA_DATE, last.date)
                     putString(TimeActions.EXTRA_ID, last.id)
                     putString(TimeActions.EXTRA_RATING, r.toString())
+                    putString(TimeActions.EXTRA_FROM, "widget")
                 })
             }
             // Gone again in 2 minutes (an inexact alarm that does not wake the phone).

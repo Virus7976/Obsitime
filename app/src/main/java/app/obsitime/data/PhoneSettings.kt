@@ -67,6 +67,8 @@ data class PhoneSettings(
     val nudgeStep: Int = 0,
     /** When the current gap began (the last stop), ms. 0 = no gap is being watched. */
     val gapSince: Long = 0L,
+    /** "Quiet today" on a nudge or the evening card: no more of them on this phone that day. Not a day off. */
+    val quietDate: String = "",
     /** The day the evening check went out, so it goes once. */
     val eveningSent: String = "",
     /** ObsiTime's own first-run steps (storage, starting paths) are done. */
