@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -70,6 +71,7 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.awaitOpen
 import app.obsi.core.ui.pathColour
+import androidx.compose.foundation.layout.statusBarsPadding
 
 /**
  * The path picker in its own sheet: the sheet comes up first, and the keyboard follows the moment it has landed,
@@ -88,9 +90,43 @@ fun PathPickerSheet(
     running: String? = null,
     onColour: ((String) -> Unit)? = null,
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        TimePathPicker(known, recents, rows, onPick, title = title, today = today, running = running, onColour = onColour, ready = { sheet.awaitOpen() })
+    // A full-screen page, not a sheet: a sheet slid up, then slid up again when the keyboard came. Here the
+    // search box is at the top and never moves; the keyboard comes at once and only covers the list's end.
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    var leaving by remember { mutableStateOf(false) }
+    fun close() { leaving = true; shown.targetState = false }
+    LaunchedEffect(shown.isIdle, shown.currentState) { if (leaving && shown.isIdle && !shown.currentState) onDismiss() }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = ::close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        // The system's own dialog zoom and dim would play on top of ours: off, so there is one motion.
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val lightPage = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        androidx.compose.runtime.SideEffect {
+            // The page's own window: dark clock and icons on a light page, light on a dark one, as on Today.
+            window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = lightPage; androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = lightPage }
+            window?.setWindowAnimations(0)
+            window?.setDimAmount(0f)
+            @Suppress("DEPRECATION")
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        val ease = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+        androidx.compose.animation.AnimatedVisibility(
+            shown,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260, easing = ease)) { it / 16 },
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
+        ) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                TimePathPicker(
+                    known, recents, rows, { p, ago -> onPick(p, ago) },
+                    modifier = Modifier.fillMaxSize().statusBarsPadding(),
+                    title = title, today = today, running = running, onColour = onColour,
+                    onBack = ::close, fill = true,
+                )
+            }
+        }
     }
 }
 
@@ -114,6 +150,8 @@ fun TimePathPicker(
     ready: (suspend () -> Unit)? = null,
     /** Held row: offers "Colour" beside the minutes back. Null where no colour sheet can open (a widget's picker). */
     onColour: ((String) -> Unit)? = null,
+    /** On a full page: the list takes all the room left, instead of a sheet's fixed most. */
+    fill: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var held by remember { mutableStateOf<String?>(null) }
@@ -146,7 +184,7 @@ fun TimePathPicker(
                 }
             },
         )
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = Space.l)) {
+        LazyColumn(if (fill) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = Space.l)) {
             val recentRows = if (query.isBlank()) list.filter { it.recent } else emptyList()
             val otherRows = if (query.isBlank()) list.filter { !it.recent } else list
             val key: (PickRow) -> String = { (if (it.isNew) "new:" else "p:") + it.path.lowercase() }

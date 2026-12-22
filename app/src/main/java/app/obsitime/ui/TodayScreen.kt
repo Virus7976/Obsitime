@@ -267,7 +267,7 @@ fun TodayScreen(
         val phone by app.phone.state.collectAsState()
         val askNow = rememberTick(5_000L)
         val last = phone.lastStop
-        val ask = run != null && last != null && app.phone.value.lastStop?.id == last.id && WidgetState.showRate(last, askNow, s.today)
+        val ask = run != null && last != null && app.phone.value.lastStop?.id == last.id && WidgetState.showRate(last, maxOf(askNow, last.at), s.today)
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift),
             verticalArrangement = Arrangement.spacedBy(Space.s),
