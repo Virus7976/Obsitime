@@ -132,7 +132,7 @@ fun EntryHoldSheet(
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(e, m))) }
                 }
-                "tag" -> TagPickPanel(s.recentTags, onPick = { t ->
+                "tag" -> TagPickPanel(s.tagsFor(e.shown), onPick = { t ->
                     app.tracker.edit(e.date, e.id, Edit(note = Tags.add(e.note, t))); close(); say.show("Tagged #$t")
                 }, onBack = back)
                 "goal" -> GoalStep(e.shown, goal, onBack = back) { g -> app.tracker.setGoal(e.shown, g); close(); say.show(g?.let { "Goal set: ${it.words}" } ?: "Goal removed") }
@@ -195,7 +195,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(run, m))) }
                 }
-                "tag" -> TagPickPanel(s.recentTags, onPick = { t -> app.tracker.edit(run.date, run.id, Edit(note = Tags.add(run.note, t))); close(); say.show("Tagged #$t") }, onBack = back)
+                "tag" -> TagPickPanel(s.tagsFor(run.shown), onPick = { t -> app.tracker.edit(run.date, run.id, Edit(note = Tags.add(run.note, t))); close(); say.show("Tagged #$t") }, onBack = back)
                 "colour" -> {
                     val row = s.rows[TimePaths.keyOf(run.shown)]
                     ColourStep(run.shown, row?.colour.orEmpty(), onBack = back) { hex ->

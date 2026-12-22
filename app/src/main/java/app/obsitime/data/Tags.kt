@@ -76,4 +76,19 @@ object Tags {
         }
         return count.values.sortedWith(compareByDescending<Count> { it.n }.thenByDescending { it.last }).take(limit).map { it.name }
     }
+
+    /**
+     * The tags used with one path, most used first (then the latest), as last written: the first chips the
+     * entry and Stop sheets offer for that path. Paths match as [TimePaths.keyOf] does (case, slashes).
+     */
+    fun forPath(days: List<Day>, path: String, limit: Int = 12): List<String> {
+        val key = app.obsi.core.time.TimePaths.keyOf(path)
+        if (key.isEmpty()) return emptyList()
+        val mine = days.map { d -> d.copy(entries = d.entries.filter { app.obsi.core.time.TimePaths.keyOf(it.shown) == key }) }
+        return recent(mine, limit)
+    }
+
+    /** [path]'s own tags first, then the recent ones, each tag once. */
+    fun offered(pathTags: List<String>, recent: List<String>): List<String> =
+        (pathTags + recent).distinctBy { it.lowercase() }
 }

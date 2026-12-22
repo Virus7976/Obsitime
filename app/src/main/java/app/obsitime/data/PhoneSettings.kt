@@ -16,8 +16,16 @@ data class TasksConfig(
     val folder: String = "",
     /** Favourites only, or favourites then recents. */
     val withRecents: Boolean = true,
-    /** "favourites" (favourites, then recents) · "recent" (most likely first) · "name" (A to Z). */
+    /** "favourites" (favourites, then recents) · "recent" (most likely first) · "last" (last used first) · "name" (A to Z). */
     val order: String = "favourites",
+    /** Your own list, in your order. When it has paths, the widget shows them first, as they are here. */
+    val pinned: List<String> = emptyList(),
+    /** The "Start…" bar at the top, which opens the path search. */
+    val showStart: Boolean = true,
+    /** Today's line under it. */
+    val showStrip: Boolean = true,
+    /** "Updated" and Refresh at the bottom. */
+    val showFooter: Boolean = true,
 )
 
 /** What the last stop left to do: the widget's rating row, and the reflection to answer. */

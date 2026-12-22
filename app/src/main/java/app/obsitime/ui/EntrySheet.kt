@@ -144,7 +144,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         app.tracker.split(draft.date, e, at); onClose(); say.show("Split at ${TimeDates.hhmm(m)}")
                     }
                 }
-                "tag" -> TagPickPanel(s.recentTags, onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
+                "tag" -> TagPickPanel(s.tagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -168,7 +168,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")
                     if (s.shared.rating != "off") { CapsLabel("How it went"); RatingRow(rating, { rating = it }) }
                     CapsLabel("Tags")
-                    TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)
+                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags)
                     NoteField(note, { note = it })
                     PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
                     if (src != null) GroupCard(Modifier.padding(top = Space.s)) {

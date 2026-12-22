@@ -117,9 +117,17 @@ data class TrackState(
     val tags: List<String> = emptyList(),
     /** The #tags used in the last two weeks, most used first, as written: the chips the Stop and entry sheets offer. */
     val recentTags: List<String> = emptyList(),
+    /** Paths by when they were last used, newest first (last two weeks): the widget's "Last used" order. */
+    val lastUsed: List<String> = emptyList(),
+    /** Each path's own tags of the last two weeks, most used first, by [TimePaths.keyOf]. */
+    val pathTags: Map<String, List<String>> = emptyMap(),
     /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
     val next: List<String> = emptyList(),
-)
+) {
+    /** The tag chips for an entry on [path]: the tags most used with it first, then the recent ones. */
+    fun tagsFor(path: String): List<String> =
+        Tags.offered(pathTags[app.obsi.core.time.TimePaths.keyOf(path)].orEmpty(), recentTags)
+}
 
 /**
  * The tracker: every change to the time log goes through here, one at a time, and every surface (screens,
@@ -392,6 +400,10 @@ class Tracker(private val app: ObsiTimeApp) {
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
         val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
+        val lastUsed = if (recents) days.flatMap { d -> d.entries.map { d.date + "%05d".format(it.start) to it.shown } }
+            .sortedByDescending { it.first }.map { it.second }.distinctBy { TimePaths.keyOf(it) } else _state.value.lastUsed
+        val pathTags = if (recents) days.flatMap { d -> d.entries.map { it.shown } }.distinctBy { TimePaths.keyOf(it) }
+            .associate { TimePaths.keyOf(it) to Tags.forPath(days, it) }.filterValues { it.isNotEmpty() } else _state.value.pathTags
         val past = if (recents) days.dropLast(1) else emptyList()
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
@@ -399,7 +411,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
-                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, guesses = guesses, next = next,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, guesses = guesses, next = next,
             )
         }
         publish()

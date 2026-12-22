@@ -152,6 +152,7 @@
     </FrameLayout>
     <!-- When it last read the day note (tap: open the app) and Refresh. The widget only reads while the app runs. -->
     <LinearLayout
+        android:id="@+id/ot_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"

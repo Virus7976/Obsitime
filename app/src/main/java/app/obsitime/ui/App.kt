@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -75,7 +76,7 @@ import app.obsitime.ObsiTimeApp
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(val host: SnackbarHostState, private val scope: kotlinx.coroutines.CoroutineScope) {
@@ -192,10 +193,11 @@ fun TimeApp() {
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage),
                         SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
                         SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree),
+                        SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("data", "Your data", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
                     onAppPage = { id ->
-                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; else -> Page.Paths })
+                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; else -> Page.Paths })
                     },
                 )
                 Page.Storage -> StorageScreen(say, onBack = back)
@@ -208,6 +210,7 @@ fun TimeApp() {
                 Page.Import -> ImportScreen(say, onBack = back)
                 Page.Data -> DataScreen(say, onBack = back, openImport = { stack.add(Page.Import) })
                 Page.Paths -> PathsScreen(say, onBack = back)
+                Page.Widgets -> WidgetsScreen(onBack = back)
             }
         }
         if (stack.isEmpty()) Dock(tab, onTab = { tab = it }, onSearch = { stack.add(Page.Log) })

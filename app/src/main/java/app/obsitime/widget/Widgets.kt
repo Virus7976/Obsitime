@@ -136,7 +136,9 @@ object Widgets {
         val rate = pending == null && WidgetState.showRate(p.lastStop, now, s.today)
         v.setViewVisibility(R.id.ot_running, if (run != null && !rate) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.ot_rate, if (rate) View.VISIBLE else View.GONE)
-        v.setViewVisibility(R.id.ot_start, if (run == null && !rate) View.VISIBLE else View.GONE)
+        val config = p.tasks[wid] ?: TasksConfig()
+        v.setViewVisibility(R.id.ot_start, if (run == null && !rate && config.showStart) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.ot_footer, if (config.showFooter) View.VISIBLE else View.GONE)
         if (run != null) {
             v.setTextViewText(R.id.ot_running_path, run)
             v.setChronometer(R.id.ot_running_time, base(runStart), null, true)
@@ -170,10 +172,9 @@ object Widgets {
             // Gone again in 2 minutes (an inexact alarm that does not wake the phone).
             WidgetState.rateEndsAt(p.lastStop, now, s.today)?.let { Alarms.set(app, TimeActions.ALARM_WIDGET, it + 1_000, wake = false) }
         }
-        drawStrip(app, v, wid, narrow)
-        val config = p.tasks[wid] ?: TasksConfig()
+        drawStrip(app, v, wid, narrow, config.showStrip)
         val archived = s.rows.filterValues { it.archived }.keys
-        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run, archived)
+        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run, archived, s.lastUsed)
         val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
         rows.forEach { r ->
             val row = RemoteViews(app.packageName, R.layout.ot_widget_task_row)
@@ -198,10 +199,10 @@ object Widgets {
     }
 
     /** Today's strip on a wide Tasks widget, only once something was tracked today. */
-    private fun drawStrip(app: ObsiTimeApp, v: RemoteViews, wid: Int, narrow: Boolean) {
+    private fun drawStrip(app: ObsiTimeApp, v: RemoteViews, wid: Int, narrow: Boolean, wanted: Boolean = true) {
         val s = app.tracker.state.value
         val day = s.today
-        val show = !narrow && day != null && (day.total > 0 || s.running != null)
+        val show = wanted && !narrow && day != null && (day.total > 0 || s.running != null)
         v.setViewVisibility(R.id.ot_strip, if (show) View.VISIBLE else View.GONE)
         if (!show || day == null) return
         val dm = app.resources.displayMetrics

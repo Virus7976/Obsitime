@@ -25,21 +25,34 @@ object WidgetState {
      * The Tasks list: favourites, then recents (or as [TasksConfig.order] says), only under the chosen folder,
      * without archived paths, never one path twice.
      */
-    fun tasks(c: TasksConfig, favourites: List<String>, recents: List<String>, known: List<String>, running: String?, archived: Set<String> = emptySet()): List<TaskRow> {
+    fun tasks(
+        c: TasksConfig, favourites: List<String>, recents: List<String>, known: List<String>, running: String?,
+        archived: Set<String> = emptySet(), lastUsed: List<String> = emptyList(),
+    ): List<TaskRow> {
         val inFolder = { p: String -> c.folder.isBlank() || TimePaths.isUnder(p, c.folder) }
         val favKeys = favourites.map { TimePaths.keyOf(it) }.toSet()
         val ok = { p: String -> inFolder(p) && TimePaths.keyOf(p) !in archived }
         val favs = favourites.filter(ok)
         val rest = if (c.withRecents) (recents.filter(ok) + if (c.folder.isNotBlank()) known.filter(ok).sortedBy { it.lowercase() } else emptyList()) else emptyList()
-        val paths = when (c.order) {
+        val ordered = when (c.order) {
             "recent" -> {
                 val rank = recents.mapIndexed { i, p -> TimePaths.keyOf(p) to i }.toMap()
                 if (c.withRecents) recents.filter(ok) + favs + rest
                 else favs.sortedBy { rank[TimePaths.keyOf(it)] ?: Int.MAX_VALUE }
             }
+            "last" -> {
+                val rank = lastUsed.mapIndexed { i, p -> TimePaths.keyOf(p) to i }.toMap()
+                val pool = (favs + rest).distinctBy { TimePaths.keyOf(it) }
+                val used = lastUsed.filter(ok).filter { u -> c.withRecents || TimePaths.keyOf(u) in favKeys }
+                (used + pool.sortedBy { rank[TimePaths.keyOf(it)] ?: Int.MAX_VALUE })
+            }
             "name" -> (favs + rest).sortedBy { it.lowercase() }
             else -> favs + rest
-        }.distinctBy { TimePaths.keyOf(it) }.take(MAX_ROWS)
+        }
+        // Your own list goes first, in your order. Archived paths and paths outside the folder stay out.
+        val mine = c.pinned.filter(ok)
+        val paths = (if (mine.isEmpty()) ordered else mine + if (c.withRecents) ordered else emptyList())
+            .distinctBy { TimePaths.keyOf(it) }.take(MAX_ROWS)
         return paths.map { p ->
             TaskRow(
                 path = p,

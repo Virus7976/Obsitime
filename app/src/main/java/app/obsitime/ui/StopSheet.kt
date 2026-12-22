@@ -94,7 +94,7 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                     today = s.today?.rolled.orEmpty(), onBack = { step = null },
                     onPick = { p, _ -> path = TimePaths.cleanPath(p).ifBlank { path }; step = null },
                 )
-                "tag" -> TagPickPanel(s.recentTags, onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
+                "tag" -> TagPickPanel(s.tagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -112,7 +112,7 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                     }
                     if (rates) RatingRow(rating, { rating = it })
                     CapsLabel("Tags")
-                    TagChips(note, s.recentTags, { note = it }, onAddTag = { step = "tag" }, known = s.tags)
+                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags)
                     NoteField(note, { note = it })
                     PillButton("Save", ::save, Modifier.padding(top = Space.s))
                     Caption("The time is already saved.")

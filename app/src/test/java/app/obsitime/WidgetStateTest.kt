@@ -106,4 +106,33 @@ class WidgetStateTest {
         val codes = (0 until 50).flatMap { w -> (0 until 16).map { WidgetState.code(w, it) } }
         assertEquals(codes.size, codes.toSet().size)
     }
+
+    @Test fun yourListComesFirstInYourOrder() {
+        val c = TasksConfig(pinned = listOf("Sleep", "School/Math", "Gone"))
+        val rows = WidgetState.tasks(c, listOf("Friends"), listOf("Eat", "school/math"), emptyList(), null, setOf("gone")).map { it.path }
+        // Your list as you ordered it (archived "Gone" left out), then the others, each path once.
+        assertEquals(listOf("Sleep", "School/Math", "Friends", "Eat"), rows)
+        val only = WidgetState.tasks(c.copy(withRecents = false), listOf("Friends"), listOf("Eat"), emptyList(), null, setOf("gone")).map { it.path }
+        assertEquals(listOf("Sleep", "School/Math"), only)
+    }
+
+    @Test fun lastUsedPutsTheNewestFirst() {
+        val c = TasksConfig(order = "last")
+        val rows = WidgetState.tasks(c, listOf("Friends"), listOf("Eat", "School"), emptyList(), null, lastUsed = listOf("School", "Friends")).map { it.path }
+        assertEquals(listOf("School", "Friends", "Eat"), rows)
+    }
+
+    @Test fun moveSwapsNeighboursAndStopsAtTheEnds() {
+        val l = listOf("a", "b", "c")
+        assertEquals(listOf("b", "a", "c"), app.obsitime.widget.move(l, 1, -1))
+        assertEquals(listOf("a", "c", "b"), app.obsitime.widget.move(l, 1, 1))
+        assertEquals(l, app.obsitime.widget.move(l, 0, -1))
+        assertEquals(l, app.obsitime.widget.move(l, 2, 1))
+    }
+
+    @Test fun oldWidgetSettingsStillRead() {
+        val old = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(TasksConfig.serializer(), """{"folder":"","withRecents":true,"order":"name"}""")
+        assertEquals(TasksConfig(order = "name"), old)
+        assertTrue(old.showStart && old.showStrip && old.showFooter && old.pinned.isEmpty())
+    }
 }

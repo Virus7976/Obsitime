@@ -67,4 +67,19 @@ class TagsTest {
         assertEquals(listOf("School/math"), Tags.suggestIn("Math homework", known))
         assertEquals(emptyList<String>(), Tags.suggestIn("", known))
     }
+
+    @Test fun pathTagsComeFirstThenRecent() {
+        val d1 = day("2026-12-18", listOf(
+            e("2026-12-18", "a", 60, 90, "Daily Tasks", note = "#guitar"),
+            e("2026-12-18", "b", 100, 120, "School", note = "#Math #physics"),
+            e("2026-12-18", "c", 130, 150, "School", note = "#Math"),
+        ))
+        val d2 = day("2026-12-19", listOf(e("2026-12-19", "d", 60, 90, "daily tasks", note = "#guitar #eating")))
+        // Matched by path key: case does not matter. guitar twice, eating once.
+        assertEquals(listOf("guitar", "eating"), Tags.forPath(listOf(d1, d2), "Daily Tasks"))
+        assertEquals(listOf("Math", "physics"), Tags.forPath(listOf(d1, d2), "School"))
+        assertEquals(emptyList<String>(), Tags.forPath(listOf(d1, d2), "Sleep"))
+        // Offered: the path's own first, then the rest of the recent ones, each once.
+        assertEquals(listOf("guitar", "eating", "Math", "physics"), Tags.offered(listOf("guitar", "eating"), listOf("Math", "GUITAR", "physics")))
+    }
 }
