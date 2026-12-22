@@ -88,15 +88,15 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
                 onPick = { p, _ ->
                     val path = TimePaths.cleanPath(p)
                     val n = keys.size
-                    scope.launch { app.tracker.editMany(keys) { Edit(path = path) }; say.show(TimeBulkWords.moved(n, path)) }
+                    scope.launch { val was = app.tracker.editMany(keys) { Edit(path = path) }; say.show(TimeBulkWords.moved(n, path), "Undo") { app.tracker.revertMany(was) } }
                     done()
                 },
             )
             "tag" -> TagPickPanel(s.recentTags, onPick = { t ->
                 val n = keys.size
                 scope.launch {
-                    app.tracker.editMany(keys) { e -> Tags.add(e.note, t).takeIf { it != e.note }?.let { Edit(note = it) } }
-                    say.show(BulkWords.tagged(n, t))
+                    val was = app.tracker.editMany(keys) { e -> Tags.add(e.note, t).takeIf { it != e.note }?.let { Edit(note = it) } }
+                    say.show(BulkWords.tagged(n, t), "Undo") { app.tracker.revertMany(was) }
                 }
                 done()
             }, onBack = { step = null })
@@ -105,8 +105,8 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
                 RatingRow(null, { r ->
                     val n = keys.size
                     scope.launch {
-                        app.tracker.editMany(keys) { if (r == null) Edit(clearRating = true) else Edit(rating = r) }
-                        say.show(if (r == null) TimeBulkWords.cleared(n) else TimeBulkWords.rated(n, faceName(r).orEmpty()))
+                        val was = app.tracker.editMany(keys) { if (r == null) Edit(clearRating = true) else Edit(rating = r) }
+                        say.show(if (r == null) TimeBulkWords.cleared(n) else TimeBulkWords.rated(n, faceName(r).orEmpty()), "Undo") { app.tracker.revertMany(was) }
                     }
                     done()
                 })

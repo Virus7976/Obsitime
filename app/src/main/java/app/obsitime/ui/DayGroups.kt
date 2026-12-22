@@ -12,6 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.text.drawText
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -106,16 +112,54 @@ fun DayStripBar(
     height: Dp = 4.dp,
     gaps: Boolean = false,
     onTap: ((Seg) -> Unit)? = null,
+    /** Drag the line where one entry ends and the next starts: both move together. Gets the two and the new minute. */
+    onBoundary: ((left: DayEntry, right: DayEntry, minute: Int) -> Unit)? = null,
 ) {
-    val segs = DayStrip.segments(day, nowMin, gaps)
+    val raw = DayStrip.segments(day, nowMin, gaps)
+    // Lines you can drag: where one entry ends exactly as the next one starts.
+    val joins = remember(raw, onBoundary) { if (onBoundary == null) emptyList() else DayStrip.joins(raw) }
+    var drag by remember { androidx.compose.runtime.mutableStateOf<Pair<DayStrip.Join, Int>?>(null) }
+    val segs = drag?.let { (j, m) -> DayStrip.moved(raw, j, m) } ?: raw
     val colours = segs.mapNotNull { it.entry }.associate { it.id to pathColour(it.shown, rows) }
     // On a group card the lighter track vanishes; the small strip uses the outline tone so the 24 hours read.
     val track = if (gaps) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val dash = MaterialTheme.colorScheme.outline
     val tracked = TimeDates.duration(segs.filter { it.entry != null }.sumOf { it.minutes })
+    val handle = MaterialTheme.colorScheme.surface
+    val bubbleBg = MaterialTheme.colorScheme.inverseSurface
+    val bubbleFg = MaterialTheme.colorScheme.inverseOnSurface
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val bubbleStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = Tabular, color = bubbleFg)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Canvas(
         modifier.fillMaxWidth().height(height)
-            .semantics { contentDescription = "The day as a strip, $tracked tracked" }
+            .semantics { contentDescription = "The day as a strip, $tracked tracked" + if (joins.isNotEmpty()) ". Drag a line between two entries to move both" else "" }
+            .then(
+                if (onBoundary == null || joins.isEmpty()) Modifier else Modifier.pointerInput(joins) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val reach = 16.dp.toPx()
+                        val j = joins.minByOrNull { kotlin.math.abs(DayStrip.x(it.minute, size.width.toFloat()) - down.position.x) }
+                            ?.takeIf { kotlin.math.abs(DayStrip.x(it.minute, size.width.toFloat()) - down.position.x) <= reach } ?: return@awaitEachGesture
+                        var startX = down.position.x
+                        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
+                        startX = first.position.x
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        fun minuteAt(x: Float) = DayStrip.snap(j, (x / size.width * DayStrip.DAY).toInt())
+                        drag = j to minuteAt(startX)
+                        var last = drag!!.second
+                        // finally: a restart mid-drag (the entries changed) must not leave the preview on screen.
+                        val ok = try {
+                            horizontalDrag(first.id) { c ->
+                                c.consume()
+                                val m = minuteAt(c.position.x)
+                                if (m != last) { last = m; drag = j to m; if (m % 15 == 0) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                            }
+                        } finally { drag = null }
+                        if (ok && last != j.minute) onBoundary(j.left, j.right, last)
+                    }
+                },
+            )
             .then(
                 if (onTap == null) Modifier else Modifier.pointerInput(segs) {
                     detectTapGestures { o ->
@@ -140,6 +184,24 @@ fun DayStripBar(
                 dash, Offset(a + 1f, 1f), Size(b - a - 2f, h - 2f), r,
                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
             )
+        }
+        // A small grip on each line you can drag, so the strip says it can be moved.
+        val d = drag
+        for (j in joins) {
+            val m = if (d != null && d.first == j) d.second else j.minute
+            val x = DayStrip.x(m, w)
+            val live = d?.first == j
+            drawLine(handle, Offset(x, h * (if (live) 0.1f else 0.3f)), Offset(x, h * (if (live) 0.9f else 0.7f)), (if (live) 3.dp else 2.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        if (d != null) {
+            val label = measurer.measure(TimeDates.hhmm(d.second), bubbleStyle)
+            val pad = 6.dp.toPx()
+            val bw = label.size.width + pad * 2
+            val bh = label.size.height + pad
+            val x = (DayStrip.x(d.second, w) - bw / 2).coerceIn(0f, w - bw)
+            val y = (h - bh) / 2
+            drawRoundRect(bubbleBg, Offset(x, y), Size(bw, bh), CornerRadius(bh / 2))
+            drawText(label, topLeft = Offset(x + pad, y + pad / 2))
         }
     }
 }
@@ -166,11 +228,21 @@ fun DayGroup(
     onEntryHold: (DayEntry) -> Unit,
     modifier: Modifier = Modifier,
     total: Int? = null,
+    /** Untracked stretches to show among the entries (today's, 15 minutes or more), each one tap from filled. */
+    gaps: List<Seg> = emptyList(),
+    gapGuess: (Seg) -> String? = { null },
+    onGap: (Seg) -> Unit = {},
+    onGuess: (Seg, String) -> Unit = { _, _ -> },
+    onTotalHold: (() -> Unit)? = null,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
     val live = day.entries.any { it.running }
     val sorted = remember(entries) { entries.sortedByDescending { it.start } }
+    // Entries and gaps in one list, newest first; a gap sits where it happened.
+    val mixed: List<Any> = remember(sorted, gaps) {
+        if (gaps.isEmpty()) sorted else (sorted.map { it.start to it } + gaps.map { it.start to it }).sortedByDescending { it.first }.map { it.second }
+    }
     GroupCard(modifier) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -182,9 +254,12 @@ fun DayGroup(
                 Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.m))
                 Text(dayTitle(day.date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                if (total != null) { if (total > 0) RowValue(TimeDates.duration(total)) }
-                else if (live) LiveTotal(day, nowMs, runningStartMs)
-                else if (day.total > 0) RowValue(TimeDates.duration(day.total))
+                // Hold the total: open this day's note in Obsidian, where the time lives.
+                Box(if (onTotalHold == null) Modifier else Modifier.holdable(onTotalHold, holdLabel = "Open the day's note", onClick = onToggle)) {
+                    if (total != null) { if (total > 0) RowValue(TimeDates.duration(total)) }
+                    else if (live) LiveTotal(day, nowMs, runningStartMs)
+                    else if (day.total > 0) RowValue(TimeDates.duration(day.total))
+                }
             }
             // The strip: a larger target than it looks, so a thumb can open the day view.
             Box(
@@ -197,13 +272,16 @@ fun DayGroup(
                 exit = shrinkVertically(LocalSpring.current.spec()) + fadeOut(),
             ) {
                 Column {
-                    sorted.forEach { e ->
-                        androidx.compose.runtime.key(e.date, e.id) { EntryRow(
-                            e, rows,
-                            live = if (e.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
-                            picked = if (picked.isEmpty()) null else key(e) in picked,
-                            onClick = { onEntry(e) }, onHold = { onEntryHold(e) },
-                        ) }
+                    mixed.forEach { item ->
+                        if (item is DayEntry) androidx.compose.runtime.key(item.date, item.id) { EntryRow(
+                            item, rows,
+                            live = if (item.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
+                            picked = if (picked.isEmpty()) null else key(item) in picked,
+                            onClick = { onEntry(item) }, onHold = { onEntryHold(item) },
+                        ) } else if (item is Seg) androidx.compose.runtime.key("gap", item.start) {
+                            val g = gapGuess(item)
+                            GapRow(item, g, onFill = { onGap(item) }, onGuess = g?.let { p -> { onGuess(item, p) } })
+                        }
                     }
                 }
             }

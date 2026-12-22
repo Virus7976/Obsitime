@@ -38,6 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -106,6 +109,7 @@ fun DayView(
     fun step(by: Int) { val next = TimeDates.addDays(date, by); if (next <= today) date = next }
     val tick = rememberTickState(30_000L)
     val nowMs = tick.value
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -115,7 +119,8 @@ fun DayView(
             Text(dayTitle(date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Day before", { step(-1) })
             Spacer(Modifier.width(Space.s))
-            if (date < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next day", { step(1) })
+            // The slot stays on today, so the day-before arrow never jumps sideways.
+            Box(Modifier.alpha(if (date < today) 1f else 0.3f)) { RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next day", { step(1) }) }
         }
         AnimatedContent(
             date,
@@ -159,6 +164,13 @@ fun DayView(
                         DayStripBar(day, s.rows, nowMin = nowMin, height = 48.dp, gaps = true, onTap = { seg ->
                             val e = seg.entry
                             if (e != null) onEntry(e) else fill = d to seg
+                        }, onBoundary = { l, r, m ->
+                            scope.launch {
+                                app.tracker.moveBoundary(d, l, r, m)
+                                say.show("${TimePaths.leafOf(r.shown).ifEmpty { r.shown }} now starts ${TimeDates.hhmm(m)}", "Undo") {
+                                    scope.launch { app.tracker.moveBoundary(d, l, r, l.until) }
+                                }
+                            }
                         })
                         Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
                             listOf("00", "06", "12", "18", "24").forEachIndexed { i, t ->
@@ -177,7 +189,7 @@ fun DayView(
                                 onClick = { onEntry(e) }, onHold = { onEntryHold(e) },
                             ) else {
                                 val guess = (if (isToday) s.guesses[seg.start] else null)?.path
-                                    ?: GapGuess.guess(d, Gap(seg.start, seg.end), past)?.path
+                                    ?: remember(d, seg.start, seg.end, past) { runCatching { GapGuess.guess(d, Gap(seg.start, seg.end), past)?.path }.getOrNull() }
                                 GapRow(seg, guess, onFill = { fill = d to seg }, onGuess = guess?.let { g ->
                                     { app.tracker.add(d, g, seg.start, seg.end); say.show("Filled with ${TimePaths.leafOf(g)}") }
                                 })

@@ -98,6 +98,9 @@ fun ReviewScreen() {
     val today = s.today?.date ?: todayYmd()
     var kind by rememberSaveable { mutableStateOf("week") }
     var anchor by rememberSaveable { mutableStateOf(today) }
+    // Past midnight, a Review left on "now" moves on with the day; one you stepped back keeps its place.
+    var seenToday by rememberSaveable { mutableStateOf(today) }
+    if (seenToday != today) { if (anchor == seenToday) anchor = today; seenToday = today }
     var custom by remember { mutableStateOf<Range?>(null) }
     val range = if (kind == "custom") custom ?: Ranges.custom(TimeDates.addDays(today, -13), today) else Ranges.of(kind, anchor)
     var logFor by remember { mutableStateOf<LogFilter?>(null) }

@@ -45,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -139,6 +141,12 @@ fun HoldPill(
     holdLabel: String,
     modifier: Modifier = Modifier,
     tone: PillTone = PillTone.Main,
+    /** A small icon before the text, in the text's colour, for a state of the day (a day off). */
+    lead: ImageVector? = null,
+    /** A thin ring drawn along the pill's edge, filled this far (0..1), for a focus timer. Past 1 it is full in [ringOver]. */
+    ring: Float? = null,
+    ringOver: Boolean = false,
+    stateText: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val (bg, fg) = when (tone) {
@@ -146,17 +154,52 @@ fun HoldPill(
         PillTone.Quiet -> scheme.surfaceContainerHighest to scheme.onSurface
         PillTone.Danger -> scheme.error to scheme.onError
     }
+    val ringColour = if (ringOver) scheme.tertiary else scheme.primary
+    val fill by animateFloatAsState((ring ?: 0f).coerceIn(0f, 1f), label = "pillRing")
     Box(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(bg)
+        modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .then(if (ring == null) Modifier else Modifier.drawWithContent {
+                drawContent()
+                pillRing(fill, ringColour, 3.dp.toPx())
+            })
+            .clip(CircleShape).background(bg)
             .holdable(onHold, holdLabel, onClick)
-            .semantics(mergeDescendants = true) { role = Role.Button },
+            .semantics(mergeDescendants = true) { role = Role.Button; if (stateText != null) stateDescription = stateText },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text, Modifier.padding(horizontal = Space.xl, vertical = Space.m),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = fg,
-        )
+        Row(Modifier.padding(horizontal = Space.xl, vertical = Space.m), verticalAlignment = Alignment.CenterVertically) {
+            if (lead != null) Icon(lead, null, Modifier.padding(end = Space.s).size(20.dp), tint = fg)
+            Text(
+                text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = fg,
+            )
+        }
     }
+}
+
+/**
+ * Draws [fill] of a pill's outline, starting at the top centre and going clockwise, inset by half the stroke so it
+ * sits inside the pill's edge. Used for the focus ring on Stop.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.pillRing(fill: Float, colour: Color, stroke: Float) {
+    if (fill <= 0f) return
+    val inset = stroke / 2
+    val w = size.width - stroke
+    val h = size.height - stroke
+    val r = h / 2
+    val outline = androidx.compose.ui.graphics.Path().apply {
+        // From the top centre, clockwise round the stadium.
+        moveTo(inset + w / 2, inset)
+        lineTo(inset + w - r, inset)
+        arcTo(androidx.compose.ui.geometry.Rect(inset + w - 2 * r, inset, inset + w, inset + h), -90f, 180f, false)
+        lineTo(inset + r, inset + h)
+        arcTo(androidx.compose.ui.geometry.Rect(inset, inset, inset + 2 * r, inset + h), 90f, 180f, false)
+        lineTo(inset + w / 2, inset)
+    }
+    val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(outline, false) }
+    val part = androidx.compose.ui.graphics.Path()
+    measure.getSegment(0f, measure.length * fill.coerceIn(0f, 1f), part, true)
+    drawPath(part, colour, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
 }
 
 // ------------------------------------------------------------ The calm hold menu

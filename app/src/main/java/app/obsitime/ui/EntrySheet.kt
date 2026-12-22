@@ -114,10 +114,12 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
         }
     }
 
-    // Swiping the sheet away keeps your changes, as on the Stop sheet. A new entry that is not complete yet is dropped.
+    // Swiping the sheet away keeps your changes, as on the Stop sheet. A new entry with no path picked yet is dropped.
     fun dismiss() {
         val changed = src != null && (path != draft.path || start != draft.start || end != draft.end || rating != draft.rating || note != draft.note)
-        if (changed && valid) save() else onClose()
+        // A new entry you picked a path for is kept too: a swipe is not a way to lose it.
+        val pickedNew = src == null && path.isNotBlank() && path != draft.path
+        if ((changed || pickedNew) && valid) save() else onClose()
     }
 
     SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet) {

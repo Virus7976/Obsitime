@@ -29,6 +29,10 @@ object RunningNotice {
     private fun action(icon: Int, label: String, pi: android.app.PendingIntent) =
         Notification.Action.Builder(Icon.createWithResource("android", icon), label, pi)
 
+    /** Stop with the app's own square, so it never looks like Pause (watches and Live Updates show the icon). */
+    private fun stopAction(context: Context, pi: android.app.PendingIntent) =
+        Notification.Action.Builder(Icon.createWithResource(context, app.obsitime.R.drawable.ic_widget_stop), "Stop", pi)
+
     /** "Since 04:53 · 33m earlier today", or "Since 04:53" when nothing came before. A note, when there is one, wins. */
     fun text(run: DayEntry, earlier: Int): String {
         val note = run.note.trim().replace(Regex("""\s+"""), " ")
@@ -73,19 +77,19 @@ object RunningNotice {
             .setContentText(text(run, earlier))
             .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
-            .addAction(action(android.R.drawable.ic_media_pause, "Stop", stop).build())
+            .addAction(stopAction(context, stop).build())
             .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
             .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).setAllowGeneratedReplies(false).build())
             .extend(
                 Notification.WearableExtender()
-                    .addAction(action(android.R.drawable.ic_media_pause, "Stop", stop).build())
+                    .addAction(stopAction(context, stop).build())
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),
             )
         // Hidden paths: the lock screen says "Tracking" and the time; Stop and Switch work without unlocking.
         if (private) b.setPublicVersion(
             timer().setContentTitle("Tracking")
-                .addAction(action(android.R.drawable.ic_media_pause, "Stop", stop).build())
+                .addAction(stopAction(context, stop).build())
                 .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
                 .apply { if (live) addExtras(NoticeKit.promoteExtras()) }
                 .build(),

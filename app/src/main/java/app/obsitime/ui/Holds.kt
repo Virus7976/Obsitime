@@ -93,7 +93,7 @@ fun EntryHoldSheet(
     val name = TimePaths.leafOf(e.shown).ifEmpty { e.shown }
     val row = s.rows[TimePaths.keyOf(e.shown)]
     val goal = row?.goal?.let(Goals::parse)
-    val tiles = if (e.running) runningTiles(e, say, onStopped) else listOf(
+    val tiles = if (e.running) runningTiles(e, say, onStopped = onStopped) else listOf(
         HoldTile("Continue", Icons.Rounded.PlayArrow) { app.tracker.start(e.shown); say.show("Started $name") },
         HoldTile("Split", Icons.Rounded.ContentCut, step = if (e.min >= 2) "split" else null) { say.show("Too short to split") },
         HoldTile("Delete", Icons.Rounded.Delete) {
@@ -104,7 +104,6 @@ fun EntryHoldSheet(
         },
     )
     val rows = listOfNotNull(
-        HoldRow("Edit", Icons.Rounded.Edit) { onEdit(e) },
         HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
         onPickMore?.let { pm -> HoldRow("Pick more", Icons.Rounded.CheckCircle) { pm(e) } },
         HoldRow(if (goal?.atLeast == false) "Limit" else "Goal", Icons.Rounded.Flag, value = goal?.words ?: "None", step = "goal"),
@@ -154,12 +153,12 @@ fun stopTime(run: DayEntry, minute: Int): LocalDateTime {
 }
 
 @Composable
-private fun runningTiles(e: DayEntry, say: Say, onStopped: (StopResult) -> Unit): List<HoldTile> {
+private fun runningTiles(e: DayEntry, say: Say, stopLabel: String = "Stop", onStopped: (StopResult) -> Unit): List<HoldTile> {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val scope = rememberCoroutineScope()
     val name = TimePaths.leafOf(e.shown).ifEmpty { e.shown }
     return listOf(
-        HoldTile("Stop", Icons.Rounded.Stop) { scope.launch { onStopped(app.tracker.stopInApp()) } },
+        HoldTile(stopLabel, Icons.Rounded.Stop) { scope.launch { onStopped(app.tracker.stopInApp()) } },
         HoldTile("Stop at…", Icons.Rounded.Schedule, step = "stopAt"),
         HoldTile("Discard", Icons.Rounded.Delete) {
             scope.launch {
@@ -182,9 +181,8 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
     HoldSheet(
         title = breadcrumb(run.shown),
         subtitle = "Since ${TimeDates.hhmm(run.start)}",
-        tiles = runningTiles(run, say) { r -> onStopped(if (r is StopResult.Ended) StopResult.NotRunning.also { say.show("Stopped") } else r) },
+        tiles = runningTiles(run, say, stopLabel = if (app.tracker.asksAfterStop()) "Stop, no rating" else "Stop") { r -> onStopped(if (r is StopResult.Ended) StopResult.NotRunning.also { say.show("Stopped") } else r) },
         rows = listOf(
-            HoldRow("Edit", Icons.Rounded.Edit) { onEdit(run) },
             HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
             HoldRow("Colour", Icons.Rounded.Palette, step = "colour"),
         ),
@@ -228,6 +226,28 @@ fun StartHoldSheet(dayOff: Boolean, onDismiss: () -> Unit, onPick: (minutesAgo: 
         onDismiss = onDismiss,
         steps = { step, back, close ->
             if (step == "focus") MinutesStep("Start for", 45, onBack = back) { m -> close(); onPick(0, m) }
+        },
+    )
+}
+
+/**
+ * Holding the running task: "I switched a while ago". 5, 15 or 30 minutes back, or a time on the wheel, then the
+ * picker; what ran ends at that moment and the new one starts there.
+ */
+@Composable
+fun SwitchBackSheet(onDismiss: () -> Unit, onPick: (minutesAgo: Int) -> Unit) {
+    HoldSheet(
+        title = "Switched earlier",
+        subtitle = "What runs now ends then",
+        tiles = listOf(5, 15, 30).map { m -> HoldTile("$m min ago", Icons.Rounded.History) { onPick(m) } },
+        rows = listOf(HoldRow("At a time…", Icons.Rounded.Schedule, step = "at")),
+        onDismiss = onDismiss,
+        steps = { step, back, close ->
+            if (step == "at") ClockStep("Switched at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Next") { m, _ ->
+                val ago = minuteNow(System.currentTimeMillis()) - m
+                if (ago <= 0 || ago > 24 * 60) return@ClockStep
+                close(); onPick(ago)
+            }
         },
     )
 }

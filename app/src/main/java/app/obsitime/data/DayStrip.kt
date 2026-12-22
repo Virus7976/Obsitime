@@ -56,6 +56,42 @@ object DayStrip {
     private fun untilOf(e: DayEntry, nowMin: Int?, off: Int): Int =
         if (e.running && nowMin != null) maxOf(e.until, nowMin + off) else e.until
 
+    /** A line between two entries that touch: [left] ends at [minute] exactly where [right] starts. */
+    data class Join(val left: DayEntry, val right: DayEntry, val minute: Int)
+
+    /**
+     * The lines that can be dragged: where an ended entry of this day meets the next one at the same minute.
+     * A running entry can be on the right (its start moves), never on the left.
+     */
+    fun joins(segs: List<Seg>): List<Join> {
+        val es = segs.filter { it.entry != null && !it.spill }.sortedBy { it.start }
+        val out = ArrayList<Join>()
+        for (i in 0 until es.size - 1) {
+            val a = es[i]; val b = es[i + 1]
+            val l = a.entry!!; val r = b.entry!!
+            if (l.running || l.date != r.date) continue
+            if (l.until == r.start && a.end == b.start) out += Join(l, r, r.start)
+        }
+        return out
+    }
+
+    /** A dragged line's minute: on 5 minutes, and at least 1 minute inside each of the two entries. */
+    fun snap(j: Join, minute: Int): Int {
+        val lo = j.left.start + 1
+        val hi = j.right.until - 1
+        val five = Math.round(minute / 5f) * 5
+        return five.coerceIn(lo, maxOf(lo, hi))
+    }
+
+    /** The segments as they look while a line is dragged to [minute]. */
+    fun moved(segs: List<Seg>, j: Join, minute: Int): List<Seg> = segs.map { s ->
+        when (s.entry?.id) {
+            j.left.id -> if (s.entry.date == j.left.date) s.copy(end = minute) else s
+            j.right.id -> if (s.entry.date == j.right.date) s.copy(start = minute) else s
+            else -> s
+        }
+    }
+
     /** Where [minute] sits on a strip [width] wide, 0..width. */
     fun x(minute: Int, width: Float): Float = width * minute.coerceIn(0, DAY) / DAY
 

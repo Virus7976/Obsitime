@@ -46,6 +46,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -59,6 +62,8 @@ import app.obsi.core.ui.PillButton
 import app.obsi.core.ui.PathText
 import app.obsi.core.ui.PathDot
 import app.obsi.core.time.Day
+import app.obsi.core.time.Gap
+import app.obsi.core.time.GapGuess
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.StorageMode
 import app.obsi.core.time.TimeDates
@@ -80,12 +85,20 @@ import app.obsitime.system.Shortcuts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextOverflow
 import app.obsitime.data.WidgetState
+import app.obsitime.data.Seg
+import app.obsitime.data.Goals
+import app.obsi.core.obsidian.VaultNotes
+import app.obsi.core.obsidian.Sender
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 
@@ -148,9 +161,19 @@ fun TodayScreen(
     var stopSheet by remember { mutableStateOf<DayEntry?>(null) }
     var stopHold by remember { mutableStateOf(false) }
     var startHold by remember { mutableStateOf(false) }
+    var switchBack by remember { mutableStateOf(false) }
     var startAt by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<PickFor?>(null) }
     var dayView by rememberSaveable { mutableStateOf<String?>(null) }
+    var fill by remember { mutableStateOf<Seg?>(null) }
+    val pastDays = rememberPast(today)
+    // Today's untracked stretches of 15 minutes or more, between the first entry and now, shown in the list.
+    // Gap starts being filled: their rows go at once, so a quick second tap cannot add the block twice.
+    var filling by remember { mutableStateOf(setOf<Int>()) }
+    LaunchedEffect(todayDay) { filling = emptySet() }
+    val todayGaps = remember(todayDay) {
+        todayDay?.gaps.orEmpty().filter { it.end - it.start >= 15 }.map { Seg(it.start, it.end, null) }
+    }
     // Only the live parts read the clock, so the screen itself does not redraw every second.
     val tick = rememberTickState(if (s.running != null) 1000L else 60_000L)
     val nowMs = remember(tick) { { tick.value } }
@@ -160,7 +183,8 @@ fun TodayScreen(
         // A light tick on stop, from wherever it was stopped on this screen; a refusal when nothing ran.
         if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.stop(view)
         when (r) {
-            is StopResult.Ended -> if (app.tracker.asksAfterStop()) stopSheet = r.entry else say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
+            // "How was it?" grows up out of Start as the same small card as after a switch: Stop is one tap.
+            is StopResult.Ended -> if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
             is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
             StopResult.NotRunning -> {}
         }
@@ -245,6 +269,20 @@ fun TodayScreen(
                     onStrip = { dayView = d.date },
                     onEntry = ::entryTap, onEntryHold = ::entryHold,
                     modifier = Modifier.padding(vertical = Space.xs).animateItem(),
+                    gaps = if (d.date == today && picked.isEmpty()) todayGaps.filter { it.start !in filling } else emptyList(),
+                    gapGuess = { g -> s.guesses[g.start]?.path ?: runCatching { GapGuess.guess(today, Gap(g.start, g.end), pastDays)?.path }.getOrNull() },
+                    onGap = { g -> fill = g },
+                    onGuess = { g, p ->
+                        if (g.start !in filling) {
+                        filling = filling + g.start
+                        Haptics.start(view)
+                        scope.launch {
+                            val id = try { app.tracker.addNow(today, p, g.start, g.end) } catch (e: Exception) { filling = filling - g.start; throw e }
+                            say.show("Filled with ${TimePaths.leafOf(p).ifEmpty { p }}", "Undo") { scope.launch { app.tracker.removeNow(today, id) } }
+                        }
+                        }
+                    },
+                    onTotalHold = { openDayNote(ctx, app, d.date, say) },
                 )
             }
             if (days.isNotEmpty() && !exhausted && span < 3650) item("more") {
@@ -265,9 +303,28 @@ fun TodayScreen(
         // After a switch: "How was it?" for the one that ended, right above what runs now, for two minutes. It
         // grows up out of the panel, so the panel and Stop never move.
         val phone by app.phone.state.collectAsState()
-        val askNow = rememberTick(5_000L)
         val last = phone.lastStop
-        val ask = run != null && last != null && app.phone.value.lastStop?.id == last.id && WidgetState.showRate(last, maxOf(askNow, last.at), s.today)
+        // The 5-second clock is read only inside this derived value, so the time log itself does not redraw with it.
+        val askTick = rememberTickState(5_000L)
+        val todayNow by androidx.compose.runtime.rememberUpdatedState(s.today)
+        val lastNow by androidx.compose.runtime.rememberUpdatedState(last)
+        val runNow by androidx.compose.runtime.rememberUpdatedState(run)
+        val ask by remember {
+            androidx.compose.runtime.derivedStateOf {
+                val l = lastNow
+                l != null && WidgetState.showRate(l, maxOf(askTick.value, l.at), todayNow)
+            }
+        }
+        // Resume: within 20 minutes of a stop, Start offers to carry on with what just ended, in one tap.
+        val lastEnded = remember(todayDay) { todayDay?.entries?.filter { !it.running }?.maxByOrNull { it.until } }
+        val lastEndedNow by androidx.compose.runtime.rememberUpdatedState(lastEnded)
+        val resumeTick = rememberTickState(30_000L)
+        val resume by remember {
+            androidx.compose.runtime.derivedStateOf {
+                val e = lastEndedNow
+                if (runNow == null && e != null && minuteNow(resumeTick.value) - e.until in 0..ResumeMinutes) e else null
+            }
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift),
             verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -276,6 +333,10 @@ fun TodayScreen(
                 if (last != null) AskCard(
                     title = TimePaths.leafOf(last.path).ifEmpty { last.path },
                     onRate = { r -> if (r != null) app.tracker.rate(last.date, last.id, r) },
+                    onMore = {
+                        val e = todayDay?.entries?.firstOrNull { it.id == last.id && it.date == last.date }
+                        if (e != null) stopSheet = e
+                    },
                     onClose = {
                         app.phone.update { it.copy(lastStop = null) }
                         app.tracker.dismissCard(last.date, last.id)
@@ -284,15 +345,39 @@ fun TodayScreen(
             }
             if (run != null) RunningPanel(
                 run = run, startMs = s.runningStartMs, rows = s.rows, nowMs = nowMs,
+                focusMinutes = if (phone.focusId == run.id) phone.focusMinutes else 0,
+                goal = remember(run.shown, s.rows, todayDay) { dayGoal(run.shown, s.rows, todayDay) },
                 onOpen = { editing = draftOf(run) },
+                onOpenHold = { switchBack = true },
                 onSince = { startAt = true },
                 onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                 onStopHold = { stopHold = true },
                 onSwitch = { pick = PickFor("Switch task") },
-            ) else HoldPill(
-                "Start", onClick = { pick = PickFor("Start") },
-                onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
-            )
+            ) else {
+                val r = resume
+                // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
+                val dayOffToday = today in s.shared.daysOff || phone.quietDate == today
+                // Start stays in the same spot; soon after a stop, Resume sits beside it like Switch beside Stop.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    HoldPill(
+                        "Start", onClick = { pick = PickFor("Start") },
+                        onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
+                        modifier = Modifier.weight(1f), lead = if (dayOffToday) Icons.Rounded.BeachAccess else null,
+                        stateText = if (dayOffToday) "No reminders today" else null,
+                    )
+                    AnimatedVisibility(r != null, Modifier.weight(1f), enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(), exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()) {
+                        val keep = remember { mutableStateOf<DayEntry?>(null) }
+                        if (r != null) keep.value = r
+                        keep.value?.let { e ->
+                            PillButton(
+                                "Resume ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}",
+                                { scope.launch { app.tracker.resumeNow(e); Haptics.start(view) } },
+                                Modifier.fillMaxWidth(), tone = PillTone.Quiet,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         EntryPickBar(picked, { picked = it }, { days.flatMap { d -> d.entries.map(::key) }.toSet() }, say, Modifier.align(Alignment.TopCenter))
@@ -313,7 +398,7 @@ fun TodayScreen(
 
     pick?.let { p ->
         PathPickerSheet(
-            title = when { p.focus > 0 -> "Start for ${TimeDates.duration(p.focus)}"; p.ago > 0 -> "Started ${p.ago} min ago"; else -> p.title },
+            title = when { p.title.startsWith("Switched") -> p.title; p.focus > 0 -> "Start for ${TimeDates.duration(p.focus)}"; p.ago > 0 -> "Started ${p.ago} min ago"; else -> p.title },
             // What usually comes at this hour and weekday first, then the rest of the recents.
             known = s.known, recents = remember(s.next, s.recents) { (s.next + s.recents).distinct() }, rows = s.rows,
             today = todayDay?.rolled.orEmpty(), running = s.running?.shown,
@@ -344,6 +429,10 @@ fun TodayScreen(
     if (stopHold) s.running?.let { r ->
         StopHoldSheet(r, say, onDismiss = { stopHold = false }, onEdit = { editing = draftOf(it) }, onStopped = ::onStopped)
     }
+    if (switchBack) SwitchBackSheet(
+        onDismiss = { switchBack = false },
+        onPick = { ago -> switchBack = false; pick = PickFor("Switched $ago min ago", ago) },
+    )
     if (startAt) s.running?.let { r -> StartTimeSheet(r, say, onClose = { startAt = false }) }
     holding?.let { e ->
         EntryHoldSheet(
@@ -352,7 +441,18 @@ fun TodayScreen(
         )
     }
     editing?.let { d -> EntrySheet(d, say, onClose = { editing = null }) }
+    fill?.let { g ->
+        FillSheet(today, g, s.guesses[g.start]?.path ?: runCatching { GapGuess.guess(today, Gap(g.start, g.end), pastDays)?.path }.getOrNull(), say, onClose = { fill = null }, onDetails = { draft -> fill = null; editing = draft })
+    }
     stopSheet?.let { e -> StopSheet(e, say, onClose = { stopSheet = null }) }
+}
+
+/** Opens the note a day's time lives in, in Obsidian. Says why when it cannot. */
+fun openDayNote(ctx: android.content.Context, app: ObsiTimeApp, date: String, say: Say) {
+    val path = app.tracker.sourcePathFor(date)
+    val vault = VaultNotes.vaultName(app.settings.state.value)
+    if (path == null || vault.isEmpty()) { say.show("Link a vault to open notes"); return }
+    if (!Sender.openNote(ctx, vault, path)) say.show("Obsidian is not installed")
 }
 
 /** A set with [k] added, or taken out when it is there. */
@@ -374,6 +474,9 @@ private fun NotInVault(text: String, action: String?, onAction: () -> Unit) {
         )
     }
 }
+
+/** How long after a stop Start offers Resume beside it. */
+private const val ResumeMinutes = 20
 
 /** How high Start, or the running block, stands over the navigation bar: just above the tabs (App's dock). */
 internal val ControlsLift = 88.dp
@@ -406,7 +509,10 @@ private fun RunningPanel(
     startMs: Long,
     rows: Map<String, app.obsi.core.time.PathRow>,
     nowMs: () -> Long,
+    focusMinutes: Int,
+    goal: DayGoal?,
     onOpen: () -> Unit,
+    onOpenHold: () -> Unit,
     onSince: () -> Unit,
     onStop: () -> Unit,
     onStopHold: () -> Unit,
@@ -414,6 +520,16 @@ private fun RunningPanel(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    // The focus ring on Stop: how far toward the ping, in steps small enough to look smooth.
+    val focus by remember(focusMinutes, startMs) {
+        androidx.compose.runtime.derivedStateOf {
+            if (focusMinutes <= 0) null else ((nowMs() - startMs) / (focusMinutes * 60_000f) * 400).toInt() / 400f
+        }
+    }
+    // Today's goal for this path, counting the running minutes live (they are only in the day's sums up to the last read).
+    val goalDone by remember(goal, startMs, run.min) {
+        androidx.compose.runtime.derivedStateOf { goal?.let { it.done - run.min + liveMinutes(startMs, nowMs()) } }
+    }
     androidx.compose.material3.Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group),
         color = scheme.surfaceContainerHigh, shadowElevation = 8.dp,
@@ -427,11 +543,11 @@ private fun RunningPanel(
                     .combinedClickable(
                         onClickLabel = "Edit this entry", onClick = onOpen,
                         // Hold = the running entry's menu (Stop at, Add tag, Colour…), as on every other row.
-                        onLongClickLabel = "More: stop at, tag, colour", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onStopHold() },
+                        onLongClickLabel = "Switch, from a few minutes ago", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onOpenHold() },
                     ).padding(vertical = Space.xs),
             ) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PathDot(pathColour(run.shown, rows), size = 12)
+                    GoalDot(pathColour(run.shown, rows), goal, goalDone)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
                     PathText(run.shown, Modifier.weight(1f))
                 }
@@ -445,12 +561,65 @@ private fun RunningPanel(
                 color = scheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                HoldPill("Stop", onClick = onStop, onHold = onStopHold, holdLabel = "Stop at a time, or discard", modifier = Modifier.weight(1f))
+                val f = focus
+                HoldPill(
+                    "Stop", onClick = onStop, onHold = onStopHold, holdLabel = "Stop at a time, or discard", modifier = Modifier.weight(1f),
+                    ring = f, ringOver = (f ?: 0f) >= 1f,
+                    stateText = f?.let { if (it >= 1f) "Focus time is up" else "Focus ${TimeDates.duration((focusMinutes * (1 - it)).toInt().coerceAtLeast(1))} left" },
+                )
                 PillButton("Switch task", onSwitch, Modifier.weight(1f), tone = PillTone.Quiet)
             }
         }
     }
 }
+
+/** Today's goal (or limit) for a path or the nearest path above it that has one: minutes done and the target. */
+data class DayGoal(val done: Int, val target: Int, val limit: Boolean, val words: String)
+
+/** The daily goal that counts today for [path], from it or its nearest parent with one. Week goals stay in Review. */
+fun dayGoal(path: String, rows: Map<String, app.obsi.core.time.PathRow>, today: Day?): DayGoal? {
+    val day = today ?: return null
+    var p = TimePaths.cleanPath(path)
+    while (p.isNotEmpty()) {
+        val g = rows[TimePaths.keyOf(p)]?.goal?.let(Goals::parse)
+        if (g != null) {
+            if (g.per != "day") return null
+            val (done, target) = Goals.progress(g, p, listOf(day)) ?: return null
+            return DayGoal(done, target, !g.atLeast, g.words)
+        }
+        p = TimePaths.parentOf(p)
+    }
+    return null
+}
+
+/**
+ * The running path's dot, with today's goal as a thin ring round it: it fills toward the goal, and a passed limit
+ * turns it to the error colour. No goal: the plain dot.
+ */
+@Composable
+private fun GoalDot(colour: androidx.compose.ui.graphics.Color, goal: DayGoal?, done: Int?) {
+    if (goal == null || done == null) { PathDot(colour, size = 12); return }
+    val scheme = MaterialTheme.colorScheme
+    val fill = Goals.fill(done, goal.target)
+    val over = goal.limit && done > goal.target
+    val ring = if (over) scheme.error else colour
+    val track = scheme.outlineVariant
+    Box(
+        Modifier.size(24.dp).spoken("${TimeDates.duration(done)} of ${TimeDates.duration(goal.target)} today" + if (over) ", over the limit" else ""),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+            val st = 2.5.dp.toPx()
+            val inset = st / 2
+            val arc = androidx.compose.ui.geometry.Size(size.width - st, size.height - st)
+            drawArc(track, 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = androidx.compose.ui.graphics.drawscope.Stroke(st))
+            if (fill > 0f) drawArc(ring, -90f, 360f * fill, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = androidx.compose.ui.graphics.drawscope.Stroke(st, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        PathDot(colour, size = 12)
+    }
+}
+
+private fun Modifier.spoken(text: String): Modifier = this.then(Modifier.semantics { contentDescription = text })
 
 /** The running time, big. Only this redraws each second. */
 @Composable
@@ -491,12 +660,13 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
 
 /** "School · How was it?" with Bad, OK and Good, and a close button: the in-app question after a switch. */
 @Composable
-private fun AskCard(title: String, onRate: (Int?) -> Unit, onClose: () -> Unit) {
+private fun AskCard(title: String, onRate: (Int?) -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(start = Space.l, end = Space.xs, top = Space.xs, bottom = Space.m)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$title · How was it?", style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onMore) { Icon(Icons.Rounded.Edit, contentDescription = "Add a note or tags") }
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Not now") }
         }
         RatingRow(null, onRate, Modifier.padding(end = Space.m - Space.xs))

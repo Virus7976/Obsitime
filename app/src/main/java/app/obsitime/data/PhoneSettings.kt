@@ -69,6 +69,9 @@ data class PhoneSettings(
     val gapSince: Long = 0L,
     /** "Quiet today" on a nudge or the evening card: no more of them on this phone that day. Not a day off. */
     val quietDate: String = "",
+    /** "Start for 25 min": the run it is for and how long, so Stop can show a ring filling toward the ping. */
+    val focusId: String = "",
+    val focusMinutes: Int = 0,
     /** The day the evening check went out, so it goes once. */
     val eveningSent: String = "",
     /** ObsiTime's own first-run steps (storage, starting paths) are done. */

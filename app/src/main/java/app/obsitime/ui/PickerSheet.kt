@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,6 +156,8 @@ fun TimePathPicker(
 ) {
     var query by remember { mutableStateOf("") }
     var held by remember { mutableStateOf<String?>(null) }
+    val tracker = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.obsitime.ObsiTimeApp).tracker
+    val lastDates = tracker.state.collectAsState().value.lastDate
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { ready?.invoke(); runCatching { focus.requestFocus() } }
     val parsed = PathQuery.parse(query)
@@ -189,16 +192,16 @@ fun TimePathPicker(
             val otherRows = if (query.isBlank()) list.filter { !it.recent } else list
             val key: (PickRow) -> String = { (if (it.isNew) "new:" else "p:") + it.path.lowercase() }
             if (recentRows.isNotEmpty()) item("recent-label") { GroupLabel("Recent", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
-            items(recentRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour) }
+            items(recentRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour, lastDates[TimePaths.keyOf(r.path)]) }
             if (recentRows.isNotEmpty() && otherRows.isNotEmpty()) item("all-label") { GroupLabel("All", Modifier.padding(horizontal = Space.l, vertical = Space.xs)) }
-            items(otherRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour) }
+            items(otherRows, key = key) { r -> PickLine(r, rows, today[TimePaths.keyOf(r.path)] ?: 0, r.path.equals(running, true), held == key(r), { held = if (held == key(r)) null else key(r) }, pick, onColour, lastDates[TimePaths.keyOf(r.path)]) }
             if (list.isEmpty()) item("empty") { Caption("Type a name to make your first path, like School/Math") }
         }
     }
 }
 
 @Composable
-private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit, onColour: ((String) -> Unit)?) {
+private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit, onColour: ((String) -> Unit)?, lastDone: String? = null) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     Column {
@@ -222,7 +225,8 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
             val side = when {
                 running -> "now"
                 todayMin > 0 -> TimeDates.duration(todayMin) + " today"
-                else -> null
+                // Not today: how long since you last did it, a quiet hint at what has slipped.
+                else -> lastDone?.let { sinceWords(it) }
             }
             if (side != null) Text(side, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
@@ -237,5 +241,16 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
                 listOf(5, 10, 15, 30).forEach { m -> RowAction("${m}m ago", { pick(r.path, m) }) }
             }
         }
+    }
+}
+
+
+/** "Yesterday", "3 days ago": how long since a path was last done. Null for today. */
+fun sinceWords(date: String): String? {
+    val days = app.obsi.core.time.TimeDates.daysBetween(date, todayYmd())
+    return when {
+        days <= 0 -> null
+        days == 1 -> "yesterday"
+        else -> "$days days ago"
     }
 }

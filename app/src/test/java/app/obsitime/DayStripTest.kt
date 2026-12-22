@@ -79,4 +79,32 @@ class DayStripTest {
         val s = DayStrip.segments(day).single()
         assertEquals("School, Math, 09:00 to 10:30, Good", DayStrip.spoken(s) { r -> if (r == 5) "Good" else null })
     }
+
+    @Test fun onlyTouchingEndedEntriesMakeADraggableLine() {
+        val day = days(listOf(d2), listOf(
+            e(d2, "a", hm(9), hm(10), "School"),
+            e(d2, "b", hm(10), hm(11), "Read"),
+            e(d2, "c", hm(12), hm(13), "Gym"),
+        )).first()
+        val joins = DayStrip.joins(DayStrip.segments(day, gaps = true))
+        assertEquals(1, joins.size)
+        assertEquals("a" to "b", joins[0].left.id to joins[0].right.id)
+        assertEquals(hm(10), joins[0].minute)
+    }
+
+    @Test fun aDraggedLineSnapsToFiveAndStaysInsideBoth() {
+        val day = days(listOf(d2), listOf(e(d2, "a", hm(9), hm(10), "School"), e(d2, "b", hm(10), hm(11), "Read"))).first()
+        val j = DayStrip.joins(DayStrip.segments(day)).single()
+        assertEquals(hm(10, 25), DayStrip.snap(j, hm(10, 23)))
+        assertEquals(hm(9) + 1, DayStrip.snap(j, hm(8)))
+        assertEquals(hm(11) - 1, DayStrip.snap(j, hm(12)))
+        val moved = DayStrip.moved(DayStrip.segments(day), j, hm(9, 40))
+        assertEquals(listOf(hm(9) to hm(9, 40), hm(9, 40) to hm(11)), moved.map { it.start to it.end })
+    }
+
+    @Test fun theRunningEntryCanOnlyBeOnTheRightOfALine() {
+        val day = days(listOf(d2), listOf(e(d2, "a", hm(9), hm(10), "School"), e(d2, "r", hm(10), null, "Read")), Now(d2, hm(10, 30))).first()
+        val j = DayStrip.joins(DayStrip.segments(day, nowMin = hm(10, 30))).single()
+        assertEquals("r", j.right.id)
+    }
 }

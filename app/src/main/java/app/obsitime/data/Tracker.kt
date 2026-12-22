@@ -119,6 +119,8 @@ data class TrackState(
     val recentTags: List<String> = emptyList(),
     /** Paths by when they were last used, newest first (last two weeks): the widget's "Last used" order. */
     val lastUsed: List<String> = emptyList(),
+    /** The last day each path was done in the last two weeks, by path key ("3 days ago" in the picker). */
+    val lastDate: Map<String, String> = emptyMap(),
     /** Each path's own tags of the last two weeks, most used first, by [TimePaths.keyOf]. */
     val pathTags: Map<String, List<String>> = emptyMap(),
     /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
@@ -405,6 +407,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
         val lastUsed = if (recents) days.flatMap { d -> d.entries.map { d.date + "%05d".format(it.start) to it.shown } }
             .sortedByDescending { it.first }.map { it.second }.distinctBy { TimePaths.keyOf(it) } else _state.value.lastUsed
+        val lastDate = if (recents) buildMap { days.forEach { d -> d.entries.forEach { put(TimePaths.keyOf(it.shown), d.date) } } } else _state.value.lastDate
         val pathTags = if (recents) days.flatMap { d -> d.entries.map { it.shown } }.distinctBy { TimePaths.keyOf(it) }
             .associate { TimePaths.keyOf(it) to Tags.forPath(days, it) }.filterValues { it.isNotEmpty() } else _state.value.pathTags
         val past = if (recents) days.dropLast(1) else emptyList()
@@ -414,7 +417,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
-                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, guesses = guesses, next = next,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next,
             )
         }
         publish()
@@ -632,7 +635,10 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Starts [path] now and pings once after [minutes] ("Start for 25 min"). The entry runs on until Stop. */
     fun startFor(path: String, minutes: Int) = launch {
         startNow(path, inApp = true)
-        _state.value.running?.let { RunAlarms.focus(app, it.id, minutes) }
+        _state.value.running?.let { r ->
+            RunAlarms.focus(app, r.id, minutes)
+            app.phone.update { it.copy(focusId = r.id, focusMinutes = minutes) }
+        }
     }
 
     /**
@@ -675,11 +681,21 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /** One change to many entries (the pick bar), then one refresh. [change] gets each entry as it is now. */
-    suspend fun editMany(keys: List<Pair<String, String>>, change: (Entry) -> Edit?) = work {
+    suspend fun editMany(keys: List<Pair<String, String>>, change: (Entry) -> Edit?): List<Pair<String, Entry>> = work {
+        val before = ArrayList<Pair<String, Entry>>()
         for ((date, id) in keys) {
             val e = find(date, id) ?: continue
             val c = change(e) ?: continue
-            runCatching { sEdit(date, id, c) }
+            runCatching { sEdit(date, id, c); before += date to e }
+        }
+        refreshNow(recents = true)
+        before
+    }
+
+    /** Puts entries back as they were before [editMany] (its Undo): path, rating and note. */
+    fun revertMany(before: List<Pair<String, Entry>>) = launch {
+        for ((date, e) in before) runCatching {
+            sEdit(date, e.id, Edit(path = e.path, rating = e.rating, clearRating = e.rating == null, note = e.note))
         }
         refreshNow(recents = true)
     }
@@ -845,6 +861,25 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
     }
 
+    /** Moves the line between two touching entries: [left] now ends and [right] now starts at [minute]. */
+    suspend fun moveBoundary(date: String, left: DayEntry, right: DayEntry, minute: Int) = work {
+        if (minute <= left.start) return@work
+        if (!right.running && minute >= right.until) return@work
+        sEdit(date, left.id, Edit(end = minute))
+        sEdit(right.date, right.id, Edit(start = minute))
+        refreshNow()
+    }
+
+    /** Adds a finished entry and returns its id, so the screen can offer Undo. */
+    suspend fun addNow(date: String, path: String, start: Int, end: Int): String = work {
+        val e = sAdd(date, Entry("", start, end, TimePaths.cleanPath(path), null, ""))
+        refreshNow(recents = true)
+        e.id
+    }
+
+    /** The note a day's time is written in (its daily note, or the month or year file), for "Open in Obsidian". */
+    fun sourcePathFor(date: String): String? = if (linked) runCatching { store.sourceFor(date).path }.getOrNull() else null
+
     /** Adds a finished entry: filling a gap. */
     fun add(date: String, path: String, start: Int, end: Int) = launch {
         sAdd(date, Entry("", start, end, path, null, ""))
@@ -859,6 +894,26 @@ class Tracker(private val app: ObsiTimeApp) {
         sEdit(date, e.id, Edit(end = at))
         sAdd(date, Entry("", at, end, e.path, e.rating, ""))
         refreshNow()
+    }
+
+    /**
+     * Resume on Start, soon after a stop: a stop at most [joinMin] minutes ago reopens the same entry (a mis-stop or
+     * a short break stays one block), a later one starts the same path again now. Nothing happens while one runs.
+     */
+    suspend fun resumeNow(e: DayEntry, joinMin: Int = 5) = work {
+        if (store.running() != null) return@work
+        val now = store.nowPoint()
+        val laterToday = store.day(e.date).entries.any { it.id != e.id && it.start >= e.until }
+        if (e.date == now.date && !laterToday && now.minute - e.until in 0..joinMin) {
+            app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
+            TimeNotifications.cancelNudge(app)
+            Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+            app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, lastStop = null) }
+            sEdit(e.date, e.id, Edit(clearEnd = true))
+            refreshNow()
+        } else {
+            startNow(e.shown, inApp = true)
+        }
     }
 
     /** Joins an entry with the next one: this one runs to the next one's end, and the next one goes. */
