@@ -259,13 +259,16 @@ object Export {
     }
 
     /** "ObsiTime 2026-12-01 to 2026-12-19.csv", or "ObsiTime.csv" for everything. */
-    fun fileName(from: String?, to: String?, format: ExportFormat): String {
+    fun fileName(from: String?, to: String?, format: ExportFormat): String = "${baseName(from, to)}.${format.ext}"
+
+    /** The name before the ending: "ObsiTime 2026-12-01 to 2026-12-19", "ObsiTime report 2026-12-19" with [what]. */
+    fun baseName(from: String?, to: String?, what: String = ""): String {
         val span = when {
             from == null || to == null -> ""
             from == to -> " $from"
             else -> " $from to $to"
         }
-        return "ObsiTime$span.${format.ext}"
+        return "ObsiTime" + (if (what.isBlank()) "" else " $what") + span
     }
 
     /** The text of [format]. */

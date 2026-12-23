@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.isSpecified
@@ -37,10 +38,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,7 +83,13 @@ import app.obsi.core.ui.Space
 import app.obsi.core.ui.Tabular
 import app.obsi.core.ui.ValueRing
 import app.obsi.core.ui.pageSlide
+import app.obsi.core.ui.ObsiSnackbar
+import app.obsi.core.ui.glideToTop
+import app.obsi.core.ui.reduceMotion
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.DateSpan
 import app.obsitime.data.Faces
 import app.obsitime.data.LogFilter
 import app.obsitime.data.Range
@@ -110,6 +119,9 @@ fun ReviewScreen() {
     var holding by remember { mutableStateOf<DayEntry?>(null) }
     var choose by remember { mutableStateOf<String?>(null) }
     var pickedFrom by remember { mutableStateOf<String?>(null) }
+    // Save and share for a range: the report, CSV, calendar and the files, from the row at the end of the range.
+    var exporting by remember { mutableStateOf<Range?>(null) }
+    val exportOrigin = rememberSheetOrigin()
     val say = rememberReviewSay()
     val density = LocalDensity.current
     val swipe = remember { mutableFloatStateOf(0f) }
@@ -165,7 +177,7 @@ fun ReviewScreen() {
                 },
                 label = "range",
             ) { r ->
-                RangeReview(r, today, onLog = { logFor = it }, onDay = { dayFor = it })
+                RangeReview(r, today, onLog = { logFor = it }, onDay = { dayFor = it }, onExport = { exporting = r }, exportModifier = Modifier.sheetOrigin(exportOrigin))
             }
         }
 
@@ -190,7 +202,7 @@ fun ReviewScreen() {
         androidx.compose.material3.SnackbarHost(
             ReviewSnack.host,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp),
-        )
+        ) { ObsiSnackbar(it) }
     }
 
     // Your own dates: pick the first day, then the last, from an Omni-style list of days you can type into.
@@ -210,6 +222,10 @@ fun ReviewScreen() {
             )
         }
     }
+    exporting?.let { r ->
+        // The range as it shows, but never past today: a week still running reports up to now.
+        TimeExportSheet(DateSpan(r.from, minOf(r.to, today)), r.title, onDismiss = { exporting = null }, origin = exportOrigin)
+    }
     editing?.let { d -> EntrySheet(d, say, onClose = { editing = null }) }
     holding?.let { e -> EntryHoldSheet(e, say, onDismiss = { holding = null }, onEdit = { editing = draftOf(it) }, onStopped = {}) }
 }
@@ -221,6 +237,12 @@ private fun rememberReviewSay(): Say {
     return remember { Say(ReviewSnack.host, scope) }
 }
 
+/** The Review tab tapped while on it: back to the top of the range. */
+object ReviewNav {
+    val askTop = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun toTop() { askTop.value = true }
+}
+
 /** The host Review's notices go to. */
 object ReviewSnack {
     val host = androidx.compose.material3.SnackbarHostState()
@@ -228,7 +250,7 @@ object ReviewSnack {
 
 /** One range's review. */
 @Composable
-private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit) {
+private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit, onExport: () -> Unit = {}, exportModifier: Modifier = Modifier) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     // From the tracker's memory, so stepping ranges and switching tabs draw at once.
@@ -237,14 +259,23 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     val (good, total) = remember(list) { ReviewMath.worth(list) }
     val rated = remember(list) { ReviewMath.rated(list) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
+    val scroll = rememberScrollState()
+    val still = reduceMotion()
+    val askTop by ReviewNav.askTop.collectAsState()
+    LaunchedEffect(askTop) { if (askTop) { ReviewNav.askTop.value = false; scroll.glideToTop(still) } }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 120.dp)) {
         if (total == 0) {
             EmptyState(Icons.Rounded.Insights, "Nothing tracked here", "Track a few days and this fills in. Step back with the arrow or a swipe.")
             YearOfWorth(r, today, onDay)
             return@Column
         }
         // The one number, and the ring that says how much of it was good.
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s).clickable { onLog(LogFilter(range = r)) }, verticalAlignment = Alignment.CenterVertically) {
+        // Tap: the entries behind the number. Hold: save and share the range.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s)
+                .combinedClickable(onClickLabel = "Show the entries", onLongClickLabel = "Save and share", onLongClick = onExport) { onLog(LogFilter(range = r)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
                 Text("tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -299,6 +330,13 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
         }
 
         YearOfWorth(r, today, onDay)
+
+        // The way out: one row, at the end, where you finish reading the range.
+        Section("Save and share") {
+            androidx.compose.foundation.layout.Box(exportModifier) {
+                ListRow("Report, spreadsheet, calendar", subtitle = "PDF, Markdown, CSV, ICS and the time files", icon = Icons.Rounded.Share, onClick = onExport)
+            }
+        }
     }
 }
 

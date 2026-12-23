@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.export.ExportNames
 import app.obsi.core.time.BuildInput
 import app.obsi.core.time.DayBuild
 import app.obsi.core.time.Entry
@@ -103,6 +104,35 @@ class DataTools(private val app: ObsiTimeApp) {
         val name = if (span == DateSpan.ALL) Export.fileName(null, null, format)
         else Export.fileName(span.from ?: list.firstOrNull()?.date, span.to ?: list.lastOrNull()?.date, format)
         return Made(text, list.size, name, format)
+    }
+
+    /**
+     * The time files themselves (month notes, daily notes, import archives, Waiting) that hold an entry in [span],
+     * as (path in the vault or phone folder, text), as they are on disk. For "Time files (zip)".
+     */
+    suspend fun rawFiles(span: DateSpan): List<Pair<String, String>> = serial {
+        val s = store
+        val files = s.allEntries(s.shared.storage).map { f -> f.path to f.entries.map { it.date } } +
+            s.archiveEntries().map { f -> f.path to f.entries.map { it.date } } +
+            listOf(TimeStore.WAITING_PATH to s.waitingEntries().map { it.date })
+        val io = io()
+        filesIn(files, span).mapNotNull { p -> io.readOrNull(p)?.let { p to it } }
+    }
+
+    /** True when reports can go into the vault (one is linked). */
+    val canSaveToVault: Boolean get() = linked
+
+    /**
+     * Saves a Markdown report as a note at "Obsi/ObsiTime/Reports/<name>.md", replacing one of the same name.
+     * Never read back as time: the folder holds no time regions, and month files are read only from the top.
+     * Returns the note's path.
+     */
+    suspend fun saveReport(name: String, text: String): String = serial {
+        check(linked) { "Link a vault first." }
+        val path = reportPath(name)
+        val io = io()
+        if (io.readOrNull(path) == null) io.create(path, text) else io.process(path) { text }
+        path
     }
 
     /** The full backup: settings, paths and every entry, as one JSON file. */
@@ -351,6 +381,14 @@ class DataTools(private val app: ObsiTimeApp) {
     }
 
     companion object {
+        /** Where a report note goes: always under Obsi/ObsiTime, with a name safe on every vault. */
+        fun reportPath(name: String): String =
+            "Obsi/ObsiTime/Reports/" + ExportNames.fileName(name, "md")
+
+        /** The paths (in order, each once) of the files with at least one entry dated inside [span]. */
+        fun filesIn(files: List<Pair<String, List<String>>>, span: DateSpan): List<String> =
+            files.filter { (_, dates) -> dates.any { span.has(it) } }.map { it.first }.distinct()
+
         /**
          * "Only days with a daily note": the items whose date has a note ([hasNote] is asked once per date), and
          * how many dates had none. Order is kept.

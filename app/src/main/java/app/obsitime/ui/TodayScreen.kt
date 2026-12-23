@@ -106,6 +106,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import app.obsi.core.ui.SwipeAction
+import app.obsi.core.ui.SwipeRow
+import app.obsi.core.ui.glideToTop
+import app.obsi.core.ui.reduceMotion
+import app.obsi.core.ui.sideScrub
+import app.obsi.core.ui.swipeAway
 import app.obsitime.data.GestureMath
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
@@ -220,6 +225,17 @@ fun TodayScreen(
             }
         }
     }
+    // The three swipes that start a timer (an entry, Start, the running task) end what runs: Undo takes the new
+    // entry out and the old one runs on, as if the swipe never happened.
+    fun startWithUndo(p: String, said: String) {
+        Haptics.start(view)
+        Shortcuts.used(app, p)
+        scope.launch {
+            runCatching { app.tracker.startWithUndo(p) }
+                .onSuccess { u -> if (u != null) say.show(said, "Undo") { app.tracker.undoStart(u) } }
+                .onFailure { say.show("Could not start it") }
+        }
+    }
     fun entryTap(e: DayEntry) { if (picked.isNotEmpty()) picked = picked.toggle(key(e)) else editing = draftOf(e) }
     fun entryHold(e: DayEntry) { if (picked.isNotEmpty()) picked = picked.toggle(key(e)) else holding = e }
 
@@ -235,12 +251,12 @@ fun TodayScreen(
     val askAdd by TimeLogNav.askAddPast.collectAsState()
     LaunchedEffect(askAdd) { if (askAdd) { TimeLogNav.askAddPast.value = false; addPast() } }
     val askTop by TimeLogNav.askTop.collectAsState()
-    val still = stillMotion()
+    val still = reduceMotion()
     LaunchedEffect(askTop) {
         if (!askTop) return@LaunchedEffect
         TimeLogNav.askTop.value = false
         open[today] = true
-        if (still) list.scrollToItem(0) else list.animateScrollToItem(0)
+        list.glideToTop(still)
     }
 
     val link = rememberVaultLink()
@@ -318,11 +334,7 @@ fun TodayScreen(
                         }
                     },
                     onTotalHold = { openDayNote(ctx, app, d.date, say) },
-                    onEntryContinue = { e ->
-                        app.tracker.start(e.shown)
-                        Haptics.start(view)
-                        say.show("Started ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}")
-                    },
+                    onEntryContinue = { e -> startWithUndo(e.shown, "Started ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}") },
                     onEntryDelete = { e ->
                         scope.launch {
                             val gone = app.tracker.removeNow(e.date, e.id) ?: return@launch
@@ -396,12 +408,7 @@ fun TodayScreen(
                 backTo = remember(run.shown, todayDay, s.recents) {
                     GestureMath.previousPath(todayDay?.entries.orEmpty().filter { !it.running }.map { it.shown to it.until }, s.recents, run.shown)
                 },
-                onSwitchBack = { p ->
-                    app.tracker.start(p)
-                    Haptics.start(view)
-                    Shortcuts.used(app, p)
-                    say.show("Switched to ${TimePaths.leafOf(p).ifEmpty { p }}")
-                },
+                onSwitchBack = { p -> startWithUndo(p, "Switched to ${TimePaths.leafOf(p).ifEmpty { p }}") },
                 // A drag on "Since" stays out of earlier entries; only today's run (one from last night uses the wheel).
                 sinceFloor = if (run.date == today) remember(run.start, todayDay) {
                     GestureMath.nudgeFloor(run.start, todayDay?.entries.orEmpty().filter { it.id != run.id && !it.running }.map { it.start to it.until })
@@ -424,13 +431,11 @@ fun TodayScreen(
                 val again = lastEnded?.shown ?: s.recents.firstOrNull()
                 val againAction = again?.let { p ->
                     SwipeAction("Start ${TimePaths.leafOf(p).ifEmpty { p }} again", Icons.Rounded.PlayArrow) {
-                        app.tracker.start(p)
-                        Haptics.start(view)
-                        Shortcuts.used(app, p)
+                        startWithUndo(p, "Started ${TimePaths.leafOf(p).ifEmpty { p }}")
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    CardSwipe(againAction, againAction, Color.Transparent, Modifier.weight(1f), inset = 0.dp, shape = CircleShape) {
+                    SwipeRow(againAction, againAction, Modifier.weight(1f), background = Color.Transparent, hint = MaterialTheme.colorScheme.surfaceContainerHighest, inset = 0.dp, shape = CircleShape) {
                         HoldPill(
                             "Start", onClick = { pick = PickFor("Start") },
                             onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
@@ -620,13 +625,13 @@ private fun RunningPanel(
             // timer keeps running. "Since" under it has its own tap, for the start time alone.
             // Swipe the task either way to switch back to what ran before it, like flicking between apps.
             val back = backTo?.let { p -> SwipeAction("Back to ${TimePaths.leafOf(p).ifEmpty { p }}", Icons.Rounded.SwapHoriz) { onSwitchBack(p) } }
-            CardSwipe(back, back, scheme.surfaceContainerHigh, inset = 0.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile)) {
+            SwipeRow(back, back, background = scheme.surfaceContainerHigh, hint = scheme.surfaceContainerHighest, inset = 0.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile)) {
                 Column(
                     Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile))
                         .combinedClickable(
                             onClickLabel = "Edit this entry", onClick = onOpen,
                             // Hold = the running entry's menu (Stop at, Add tag, Colour…), as on every other row.
-                            onLongClickLabel = "Switch, from a few minutes ago", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onOpenHold() },
+                            onLongClickLabel = "Switch, from a few minutes ago", onLongClick = onOpenHold,
                         ).padding(vertical = Space.xs),
                 ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -788,7 +793,7 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
 private fun AskCard(title: String, onRate: (Int?) -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     // Swipe it sideways to put it away, like a notification: the same as its close button.
-    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().swipeAway("Not now", onClose)) {
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().swipeAway("Not now", onAway = onClose)) {
     Column(Modifier.padding(start = Space.l, end = Space.xs, top = Space.xs, bottom = Space.m)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$title · How was it?", style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

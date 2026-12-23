@@ -75,6 +75,8 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.awaitOpen
 import app.obsi.core.ui.pathColour
+import app.obsi.core.ui.reduceMotion
+import app.obsi.core.ui.sideScrub
 import androidx.compose.foundation.layout.statusBarsPadding
 
 /**
@@ -213,10 +215,11 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
     val stepPx = with(density) { GestureMath.AGO_DP_PER_STEP.dp.toPx() }
     var ago by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var slide by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val still = reduceMotion()
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                .graphicsLayer { translationX = slide }
+                .graphicsLayer { translationX = if (still) 0f else slide }
                 .sideScrub(
                     onMove = { dx ->
                         // The row leans a little after the finger, never far: the number at the right is what counts.
@@ -234,7 +237,7 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
                 .combinedClickable(
                     onClick = { pick(r.path, 0) },
                     onLongClickLabel = if (onColour != null && !r.isNew) "Started a while ago, or colour" else "Started a while ago",
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+                    onLongClick = onHold,
                 )
                 .padding(horizontal = Space.l + Space.xs, vertical = Space.s),
             verticalAlignment = Alignment.CenterVertically,

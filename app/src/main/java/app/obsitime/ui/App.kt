@@ -65,6 +65,8 @@ import app.obsi.core.ui.UpdateReadySheet
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.FloatingTabs
+import app.obsi.core.ui.ObsiSnackbar
+import app.obsi.core.ui.undoNotice
 import app.obsi.core.ui.MenuItem
 import app.obsi.core.ui.Onboarding
 import app.obsi.core.ui.RoundIconButton
@@ -87,6 +89,8 @@ class Say(
 ) {
     fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
         toast?.let { it(text); return }
+        // Undo is the same three-second notice as in every Obsi app.
+        if (action == "Undo") { scope.undoNotice(host, text, onAction); return }
         scope.launch {
             host.currentSnackbarData?.dismiss()
             // An action alone makes Material keep the message up for ever; it leaves on its own like everywhere else.
@@ -219,15 +223,19 @@ fun TimeApp() {
                 Page.Widgets -> WidgetsScreen(onBack = back)
             }
         }
-        // The Time log tab tapped while on it: back to the top of the log.
-        if (stack.isEmpty()) Dock(tab, onTab = { if (it == tab && it == "today") TimeLogNav.toTop(); tab = it }, onSearch = { stack.add(Page.Log) })
+        // The tab you are on tapped again: back to the top of that tab.
+        if (stack.isEmpty()) Dock(
+            tab, onTab = { tab = it },
+            onReselect = { if (it == "today") TimeLogNav.toTop() else ReviewNav.toTop() },
+            onSearch = { stack.add(Page.Log) },
+        )
         // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
         val above = when {
             stack.isNotEmpty() -> Space.s
             tab == "today" -> ControlsLift + (if (state.running != null) RunningPanelHeight else StartPillHeight) + Space.s
             else -> DockHeight + Space.s
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above)) { ObsiSnackbar(it) }
         val colourFor by PathColour.ask.collectAsState()
         colourFor?.let { p -> PathColourSheet(p, onDismiss = { PathColour.ask.value = null }) }
     }
@@ -266,7 +274,7 @@ private fun TopBar(
  * (HomeDock's fade is sized for a media bar and would wash over them).
  */
 @Composable
-private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onSearch: () -> Unit) {
+private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onReselect: (String) -> Unit, onSearch: () -> Unit) {
     val page = MaterialTheme.colorScheme.surface
     Box(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -286,6 +294,7 @@ private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onSearch: () -> 
                 ),
                 selected = tab,
                 onSelect = onTab,
+                onReselect = onReselect,
             )
         }
         Surface(

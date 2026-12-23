@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,7 +67,10 @@ import app.obsi.core.ui.Tabular
 import app.obsi.core.ui.ValueRing
 import app.obsi.core.ui.pageSlide
 import app.obsi.core.ui.pathColour
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.DateSpan
 import app.obsitime.data.DayStrip
 import app.obsitime.data.Goals
 import app.obsitime.data.ReviewMath
@@ -104,6 +109,9 @@ fun DayView(
     val today = s.today?.date ?: todayYmd()
     var date by rememberSaveable { mutableStateOf(startDate) }
     var fill by remember { mutableStateOf<Pair<String, Seg>?>(null) }
+    // Save and share a day (its report, CSV, calendar): hold the day's name, or the row at the end of the day.
+    var exporting by remember { mutableStateOf<String?>(null) }
+    val exportOrigin = rememberSheetOrigin()
     val density = LocalDensity.current
     val swipe = remember { mutableFloatStateOf(0f) }
     fun step(by: Int) { val next = TimeDates.addDays(date, by); if (next <= today) date = next }
@@ -116,7 +124,7 @@ fun DayView(
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
             RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(Space.m))
-            Text(dayTitle(date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(dayTitle(date, today), Modifier.weight(1f).pointerInput(date) { detectTapGestures(onLongPress = { exporting = date }) }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Day before", { step(-1) })
             Spacer(Modifier.width(Space.s))
             // The slot stays on today, so the day-before arrow never jumps sideways.
@@ -207,10 +215,18 @@ fun DayView(
                         }
                     }
                 }
+                item("share") {
+                    GroupCard(Modifier.padding(top = Space.m).sheetOrigin(exportOrigin)) {
+                        ListRow("Save and share this day", subtitle = "Report, spreadsheet, calendar", icon = Icons.Rounded.Share, onClick = { exporting = d })
+                    }
+                }
             }
         }
     }
 
+    exporting?.let { d ->
+        TimeExportSheet(DateSpan(d, d), dayTitle(d, today), onDismiss = { exporting = null }, origin = exportOrigin)
+    }
     fill?.let { (d, seg) ->
         FillSheet(d, seg, rememberGuess(d, seg), say, onClose = { fill = null }, onDetails = { draft -> fill = null; onAdd(draft) })
     }

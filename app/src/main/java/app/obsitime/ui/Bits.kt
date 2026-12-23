@@ -49,9 +49,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -118,13 +116,13 @@ fun faceName(r: Int?): String? = r?.let { when (faceOf(it)) { TimeActions.BAD ->
  */
 @Composable
 fun Modifier.holdable(onHold: (() -> Unit)?, holdLabel: String = "More", onClick: () -> Unit): Modifier {
-    val haptic = LocalHapticFeedback.current
+    // combinedClickable ticks on a hold by itself: no second buzz here.
     return this
         .combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = androidx.compose.material3.ripple(),
             onLongClickLabel = if (onHold != null) holdLabel else null,
-            onLongClick = onHold?.let { h -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); h() } },
+            onLongClick = onHold,
             onClick = onClick,
         )
 }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Check
 import app.obsi.core.ui.SwipeAction
+import app.obsi.core.ui.SwipeRow
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
@@ -249,7 +250,6 @@ fun DayGroup(
     /** Hold the day's header: open this day and fold the others. */
     onOnly: (() -> Unit)? = null,
 ) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
     val live = day.entries.any { it.running }
@@ -265,7 +265,7 @@ fun DayGroup(
                     .combinedClickable(
                         onClickLabel = if (open) "Fold" else "Open", onClick = onToggle,
                         onLongClickLabel = if (onOnly != null) "Open only this day" else null,
-                        onLongClick = onOnly?.let { o -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); o() } },
+                        onLongClick = onOnly,
                     )
                     .padding(start = Space.l, end = Space.l, top = Space.s)
                     .semantics { stateDescription = if (open) "Open" else "Folded" },
@@ -299,7 +299,7 @@ fun DayGroup(
                             val right = if (item.running) null else onEntryContinue?.let { c -> SwipeAction("Start $name again", Icons.Rounded.PlayArrow) { c(item) } }
                             val left = if (item.running) onEntryStop?.let { st -> SwipeAction("Stop", Icons.Rounded.Stop) { st(item) } }
                                 else onEntryDelete?.let { d -> SwipeAction("Delete", Icons.Rounded.Delete) { d(item) } }
-                            CardSwipe(right, left, MaterialTheme.colorScheme.surfaceContainer, enabled = picked.isEmpty()) {
+                            SwipeRow(right, left, enabled = picked.isEmpty(), background = MaterialTheme.colorScheme.surfaceContainer, hint = MaterialTheme.colorScheme.surfaceContainerHighest) {
                                 EntryRow(
                                     item, rows,
                                     live = if (item.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
@@ -311,7 +311,7 @@ fun DayGroup(
                             val g = gapGuess(item)
                             // Swipe a gap right to fill it with the guess, the same as its "Math?" button.
                             val fillWith = g?.let { p -> SwipeAction("Fill with ${TimePaths.leafOf(p).ifEmpty { p }}", Icons.Rounded.Check) { onGuess(item, p) } }
-                            CardSwipe(fillWith, null, MaterialTheme.colorScheme.surfaceContainer) {
+                            SwipeRow(fillWith, null, background = MaterialTheme.colorScheme.surfaceContainer, hint = MaterialTheme.colorScheme.surfaceContainerHighest) {
                                 GapRow(item, g, onFill = { onGap(item) }, onGuess = g?.let { p -> { onGuess(item, p) } })
                             }
                         }

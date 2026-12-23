@@ -24,21 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,13 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.obsi.core.export.ExportPanel
 import app.obsi.core.ui.BackRow
 import app.obsi.core.time.Entry
 import app.obsi.core.time.TimeDates
 import app.obsi.core.ui.Caption
 import app.obsi.core.ui.CapsLabel
 import app.obsi.core.ui.ChoiceCards
-import app.obsi.core.ui.FileExport
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.PillButton
@@ -81,15 +75,13 @@ import app.obsitime.data.Backup
 import app.obsitime.data.BackupFile
 import app.obsitime.data.DataTools
 import app.obsitime.data.DateSpan
-import app.obsitime.data.Export
-import app.obsitime.data.ExportFormat
+import app.obsitime.data.TimeReport
 import app.obsitime.data.RestoreSummary
 import app.obsitime.system.AutoBackup
 import app.obsitime.system.Automation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -100,12 +92,6 @@ import java.time.format.FormatStyle
 /** A back button and the page's name: core's BackRow, the way every inner Settings page starts (core's own too). */
 @Composable
 internal fun DataPageTop(title: String, onBack: () -> Unit) = BackRow(title, onBack)
-
-/** Makes a file with the type of the format picked, not one type fixed when the screen opened. */
-private class SaveAs : ActivityResultContracts.CreateDocument("application/octet-stream") {
-    var mime = "text/plain"
-    override fun createIntent(context: Context, input: String): Intent = super.createIntent(context, input).setType(mime)
-}
 
 private fun copy(context: Context, label: String, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -177,7 +163,7 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
         DataPageTop("Your data", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.xxl)) {
             Section("Export") {
-                ListRow("Export", icon = Icons.Rounded.FileDownload, value = "CSV, JSON, Calendar", onClick = { exporting = true })
+                ListRow("Export", subtitle = "Report, spreadsheet, calendar, files", icon = Icons.Rounded.FileDownload, onClick = { exporting = true })
             }
 
             val last = remember(tick) { AutoBackup.lastAt(ctx) }
@@ -251,7 +237,7 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
         }
     }
 
-    if (exporting) ExportSheet(tools, onDone = { msg -> exporting = false; msg?.let { say.show(it) } })
+    if (exporting) RangeExportSheet(tools, onDone = { msg -> exporting = false; msg?.let { say.show(it) } })
 
     restoreFile?.let { (file, sum) ->
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -354,130 +340,83 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
 }
 
 /** The ranges an export offers. */
-private enum class ExportSpan(val label: String) { All("Everything"), ThisMonth("This month"), LastMonth("Last month"), ThisYear("This year"), Custom("Pick dates") }
+private enum class ExportSpan(val label: String) {
+    ThisWeek("This week"), LastWeek("Last week"), ThisMonth("This month"), LastMonth("Last month"), ThisYear("This year"), All("Everything"), Custom("Pick dates")
+}
 
 private fun spanOf(s: ExportSpan, custom: DateSpan?): DateSpan {
     val today = LocalDate.now()
+    val ymd = TimeDates.ymd(today)
     return when (s) {
         ExportSpan.All -> DateSpan.ALL
-        ExportSpan.ThisMonth -> DateSpan(TimeDates.ymd(today.withDayOfMonth(1)), TimeDates.ymd(today))
+        ExportSpan.ThisWeek -> DateSpan(TimeDates.weekStartOf(ymd), ymd)
+        ExportSpan.LastWeek -> TimeDates.addDays(TimeDates.weekStartOf(ymd), -7).let { a -> DateSpan(a, TimeDates.addDays(a, 6)) }
+        ExportSpan.ThisMonth -> DateSpan(TimeDates.ymd(today.withDayOfMonth(1)), ymd)
         ExportSpan.LastMonth -> today.minusMonths(1).let { m -> DateSpan(TimeDates.ymd(m.withDayOfMonth(1)), TimeDates.ymd(m.withDayOfMonth(m.lengthOfMonth()))) }
-        ExportSpan.ThisYear -> DateSpan(TimeDates.ymd(today.withDayOfYear(1)), TimeDates.ymd(today))
-        ExportSpan.Custom -> custom ?: DateSpan(TimeDates.ymd(today.withDayOfMonth(1)), TimeDates.ymd(today))
+        ExportSpan.ThisYear -> DateSpan(TimeDates.ymd(today.withDayOfYear(1)), ymd)
+        ExportSpan.Custom -> custom ?: DateSpan(TimeDates.ymd(today.withDayOfMonth(1)), ymd)
     }
 }
 
-private fun hint(f: ExportFormat) = when (f) {
-    ExportFormat.Csv -> "A row per entry, for Excel, Sheets and other trackers"
-    ExportFormat.Json -> "Everything, with your settings and paths"
-    ExportFormat.Ics -> "An event per entry, for any calendar"
-    ExportFormat.Markdown -> "The same lines as your vault"
-}
+/** "14 to 20 Dec 2026", or "Everything". */
+private fun spanWords(d: DateSpan): String = if (d.from == null || d.to == null) "Everything" else TimeReport.span(d.from, d.to)
+
+private fun entriesWord(n: Int) = if (n == 1) "1 entry" else "${"%,d".format(n)} entries"
 
 /**
- * Export: pick the range and the format, then save the file to a folder or send it to an app. The count of
- * what goes in shows before anything is made.
+ * Export: pick the dates (each with how many entries it holds), then core's Save and share sheet for them: the
+ * report as PDF or Markdown, CSV, calendar, JSON, the vault's lines and the time files.
  */
 @Composable
-private fun ExportSheet(tools: DataTools, onDone: (String?) -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+private fun RangeExportSheet(tools: DataTools, onDone: (String?) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var page by remember { mutableStateOf<String?>(null) }
     var span by remember { mutableStateOf(ExportSpan.ThisMonth) }
     var custom by remember { mutableStateOf<DateSpan?>(null) }
-    var format by remember { mutableStateOf(ExportFormat.Csv) }
-    var busy by remember { mutableStateOf(false) }
     val all by produceState<List<Entry>?>(null) { value = runCatching { tools.entries() }.getOrDefault(emptyList()) }
     val chosen = spanOf(span, custom)
-    val count = all?.count { chosen.has(it.date) }
-    val contract = remember { SaveAs() }
-    val saver = rememberLauncherForActivityResult(contract) { uri: Uri? ->
-        val list = all
-        if (uri == null || list == null) return@rememberLauncherForActivityResult
-        busy = true
-        scope.launch {
-            val ok = runCatching {
-                val made = withContext(Dispatchers.Default) { tools.make(list, format, chosen) }
-                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(made.text.toByteArray(Charsets.UTF_8)) } }
-            }.isSuccess
-            busy = false
-            onDone(if (ok) "Saved" else "Could not save the file")
-        }
-    }
 
     SmoothSheet(onDismissRequest = { onDone(null) }, sheetState = sheet) {
-        SheetPages(page, onBack = { page = null }) { p ->
-            if (p == "dates") {
-                val today = LocalDate.now()
-                fun ms(d: String?) = d?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
-                val picker = rememberDateRangePickerState(
-                    initialSelectedStartDateMillis = ms(custom?.from) ?: ms(TimeDates.ymd(today.withDayOfMonth(1))),
-                    initialSelectedEndDateMillis = ms(custom?.to) ?: ms(TimeDates.ymd(today)),
-                )
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.l)) {
-                    SheetHeader("Pick dates", onBack = { page = null })
-                    DateRangePicker(picker, Modifier.fillMaxWidth().height(440.dp), title = null, showModeToggle = true)
-                    val a = picker.selectedStartDateMillis
-                    val b = picker.selectedEndDateMillis ?: a
-                    PillButton("Use these dates", {
-                        fun ymd(m: Long) = TimeDates.ymd(Instant.ofEpochMilli(m).atZone(ZoneOffset.UTC).toLocalDate())
-                        if (a != null && b != null) { custom = DateSpan(ymd(a), ymd(b)); span = ExportSpan.Custom }
-                        page = null
-                    }, Modifier.padding(horizontal = Space.l), enabled = a != null)
+        SheetPages(page, onBack = { page = if (page == "formats" && span == ExportSpan.Custom) "dates" else null }, depth = { p -> when (p) { null -> 0; "dates" -> 1; else -> 2 } }) { p ->
+            when (p) {
+                "dates" -> {
+                    val today = LocalDate.now()
+                    fun ms(d: String?) = d?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
+                    val picker = rememberDateRangePickerState(
+                        initialSelectedStartDateMillis = ms(custom?.from) ?: ms(TimeDates.ymd(today.withDayOfMonth(1))),
+                        initialSelectedEndDateMillis = ms(custom?.to) ?: ms(TimeDates.ymd(today)),
+                    )
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.l)) {
+                        SheetHeader("Pick dates", onBack = { page = null })
+                        DateRangePicker(picker, Modifier.fillMaxWidth().height(440.dp), title = null, showModeToggle = true)
+                        val a = picker.selectedStartDateMillis
+                        val b = picker.selectedEndDateMillis ?: a
+                        PillButton("Use these dates", {
+                            fun ymd(m: Long) = TimeDates.ymd(Instant.ofEpochMilli(m).atZone(ZoneOffset.UTC).toLocalDate())
+                            if (a != null && b != null) { custom = DateSpan(ymd(a), ymd(b)); span = ExportSpan.Custom; page = "formats" } else page = null
+                        }, Modifier.padding(horizontal = Space.l), enabled = a != null)
+                    }
                 }
-                return@SheetPages
-            }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Space.l).padding(bottom = Space.l)) {
-                SheetHeader("Export", trailing = {
-                    IconButton(
-                        onClick = {
-                            val list = all ?: return@IconButton
-                            busy = true
-                            scope.launch {
-                                val made = runCatching { withContext(Dispatchers.Default) { tools.make(list, format, chosen) } }.getOrNull()
-                                val sent = made != null && runCatching {
-                                    val tmp = File(ctx.cacheDir, "export-out").apply { mkdirs() }.resolve(made.name)
-                                    withContext(Dispatchers.IO) { tmp.writeText(made.text, Charsets.UTF_8) }
-                                    FileExport.send(ctx, tmp, made.name, format.mime)
-                                }.getOrDefault(false)
-                                busy = false
-                                if (sent) onDone(null) else Toast.makeText(ctx, "Could not make the file", Toast.LENGTH_SHORT).show()
-                            }
+                "formats" -> {
+                    val options = remember(chosen) { TimeExports.options(tools, chosen) }
+                    ExportPanel(spanWords(chosen), options, heading = "Export", onBack = { page = if (span == ExportSpan.Custom) "dates" else null })
+                }
+                else -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Space.l).padding(bottom = Space.l)) {
+                    SheetHeader("Export", subtitle = "Pick the dates, then the file")
+                    ChoiceCards(
+                        ExportSpan.entries.toList(), span,
+                        label = { it.label },
+                        onPick = { if (it == ExportSpan.Custom) { page = "dates" } else { span = it; page = "formats" } },
+                        subtitle = sub@{ s ->
+                            if (s == ExportSpan.Custom && custom == null) return@sub null
+                            val d = spanOf(s, custom)
+                            val n = all?.count { d.has(it.date) }
+                            val words = if (s == ExportSpan.All) null else spanWords(d)
+                            listOfNotNull(words, n?.let { entriesWord(it) }).joinToString(" · ").ifEmpty { null }
                         },
-                        enabled = !busy && (count ?: 0) > 0,
-                        modifier = Modifier.padding(end = Space.xs),
-                    ) { Icon(Icons.Rounded.Share, "Send to an app") }
-                })
-                CapsLabel("Range")
-                ChoiceCards(
-                    ExportSpan.entries.toList(), span,
-                    label = { it.label },
-                    onPick = { if (it == ExportSpan.Custom) { page = "dates" } else { span = it } },
-                    subtitle = { s -> if (s == ExportSpan.Custom) custom?.let { c -> if (c.from == c.to) c.from else "${c.from} to ${c.to}" } else null },
-                )
-                CapsLabel("Format")
-                ChoiceCards(
-                    ExportFormat.entries.toList(), format,
-                    label = { it.label },
-                    onPick = { format = it },
-                    icon = { f -> when (f) { ExportFormat.Csv -> Icons.Rounded.TableChart; ExportFormat.Json -> Icons.Rounded.Code; ExportFormat.Ics -> Icons.Rounded.Event; ExportFormat.Markdown -> Icons.Rounded.Description } },
-                    subtitle = { hint(it) },
-                )
-                Spacer(Modifier.height(Space.xl))
-                PillButton(if (busy) "Making the file…" else "Save to a file", {
-                    contract.mime = format.mime
-                    if (all == null) return@PillButton
-                    saver.launch(if (chosen == DateSpan.ALL) Export.fileName(null, null, format) else Export.fileName(chosen.from, chosen.to, format))
-                }, enabled = !busy && (count ?: 0) > 0)
-                Caption(
-                    when {
-                        count == null -> "Reading your entries…"
-                        count == 0 -> "Nothing in this range."
-                        count == 1 -> "1 entry."
-                        else -> "${"%,d".format(count)} entries."
-                    },
-                )
+                    )
+                    Caption(if (all == null) "Reading your entries…" else "Reports count finished entries. A timer running now waits for the next one.")
+                }
             }
         }
     }

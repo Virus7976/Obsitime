@@ -932,6 +932,43 @@ class Tracker(private val app: ObsiTimeApp) {
         }
     }
 
+    /** What [startWithUndo] changed: the entry it started, and the one that ran before it (null when none did). */
+    data class StartUndo(val date: String, val id: String, val beforeDate: String?, val before: Entry?)
+
+    /**
+     * Starts [path] from a swipe (ending what runs, like [start]) and returns what Undo needs. Null when nothing
+     * new started (that path was already running).
+     */
+    suspend fun startWithUndo(path: String): StartUndo? = work {
+        val run = store.running()
+        val was = run?.let { find(it.date, it.id) }
+        startNow(path, inApp = true)
+        val now = store.running() ?: return@work null
+        if (run != null && now.id == run.id && now.date == run.date) return@work null
+        // Only a run this start ended (or dropped, under a minute) comes back; another phone's is left alone.
+        val left = run?.let { find(it.date, it.id) }
+        val ended = run != null && (left == null || left.end != null)
+        StartUndo(now.date, now.id, run?.date?.takeIf { ended }, was?.takeIf { ended })
+    }
+
+    /** Undo of [startWithUndo]: the new entry goes and the one it ended runs again, as if the swipe never happened. */
+    fun undoStart(u: StartUndo) = launch {
+        sRemove(u.date, u.id)
+        val old = u.before
+        val oldDate = u.beforeDate
+        if (old != null && oldDate != null) {
+            // A run under a minute was dropped by the start: put it back, still running.
+            if (find(oldDate, old.id) != null) sEdit(oldDate, old.id, Edit(clearEnd = true))
+            else sAdd(oldDate, old.copy(end = null, device = "", date = "", line = -1), old.id)
+            app.phone.value.lastStop?.takeIf { it.id == old.id }?.let { l ->
+                TimeNotifications.cancelEntry(app, l.date, l.id)
+                app.phone.update { it.copy(lastStop = null) }
+            }
+        }
+        // The running notice, widgets and tile follow from the state (publish).
+        refreshNow()
+    }
+
     /** Joins an entry with the next one: this one runs to the next one's end, and the next one goes. */
     fun mergeNext(date: String, e: DayEntry, next: DayEntry) = launch {
         val note = listOf(e.note, next.note).filter { it.isNotBlank() }.joinToString(" ")
