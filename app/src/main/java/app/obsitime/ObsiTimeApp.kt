@@ -70,7 +70,7 @@ class ObsiTimeApp : Application(), ObsiHost {
         phone = PhoneStore(this)
         tracker = Tracker(this)
         // The other Obsi apps: what runs now, and their "Track this" and Stop.
-        TimeShare.source = { tracker.now() }
+        TimeShare.source = { tracker.refreshIfOld(); tracker.now() }
         TimeShare.act = { method, path ->
             when (method) {
                 TimeShare.START -> if (!path.isNullOrBlank()) tracker.start(path)

@@ -392,6 +392,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Reads today (and the last two weeks, for recents) again. Call after any change. */
     private suspend fun refreshNow(recents: Boolean = false) {
+        readMs = System.currentTimeMillis()
         val today = store.nowPoint().date
         val days = if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today))
         val day = days.last()
@@ -434,6 +435,21 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
     fun refresh(recents: Boolean = false) = launch { clearCache(); if (recents) stale = true; refreshNow(recents) }
+
+    @Volatile private var readMs = 0L
+
+    /**
+     * Another Obsi app asked what runs: read the vault again when the last read is older than [maxAgeMs], so a timer
+     * started or stopped on another device (and synced in) shows up without opening ObsiTime. The broadcast from
+     * [publish] brings the answer to the app that asked.
+     */
+    fun refreshIfOld(maxAgeMs: Long = 20_000L) {
+        if (!_state.value.loaded) return
+        val t = System.currentTimeMillis()
+        if (t - readMs < maxAgeMs) return
+        readMs = t
+        refresh()
+    }
 
     suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); if (recents) stale = true; refreshNow(recents) }
 
