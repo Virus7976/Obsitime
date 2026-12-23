@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** ObsiTime: track your day in one tap, say how it went, read it back. Built on obsi-core. */
 class ObsiTimeApp : Application(), ObsiHost {
@@ -70,7 +72,12 @@ class ObsiTimeApp : Application(), ObsiHost {
         phone = PhoneStore(this)
         tracker = Tracker(this)
         // The other Obsi apps: what runs now, and their "Track this" and Stop.
-        TimeShare.source = { tracker.refreshIfOld(); tracker.now() }
+        // A cold start (a tag tap, another app asking) reads the vault first, so "nothing runs" is never said before it
+        // was read. Called off the main thread (the share provider, NFC); never waits more than a few seconds.
+        TimeShare.source = {
+            if (!tracker.state.value.loaded) runBlocking { withTimeoutOrNull(5_000) { tracker.ensureLoaded() } }
+            tracker.refreshIfOld(); tracker.now()
+        }
         TimeShare.act = { method, path ->
             when (method) {
                 TimeShare.START -> if (!path.isNullOrBlank()) tracker.start(path)

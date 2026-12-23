@@ -393,6 +393,16 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow(recents = true)
     }
 
+    /**
+     * Reads the vault once if nothing has been read yet. A tag tap or another app can arrive on a cold start before
+     * the first [load] has finished; without this they see "nothing runs" and act on it. Safe to call from many
+     * places at once: the check runs again inside the one-at-a-time worker, so the vault is read only once.
+     */
+    suspend fun ensureLoaded() {
+        if (_state.value.loaded) return
+        runCatching { work { if (!_state.value.loaded) load() } }
+    }
+
     /** Reads today (and the last two weeks, for recents) again. Call after any change. */
     private suspend fun refreshNow(recents: Boolean = false) {
         readMs = System.currentTimeMillis()
