@@ -40,14 +40,22 @@
 1. **Start.** Tap a path on a widget, the Quick Settings tile, a launcher shortcut or in the app. Paths have levels: `School/Math/Homework`.
 2. **Switch or stop.** The timer sits in your notifications with **Stop**, **Switch** and **Note**. On Android 16 it is a Live Update in the status bar.
 3. **Say how it went.** After a stop: **Bad · OK · Good**, then **Speak** or **Type** what you did. It goes away by itself; nothing to open.
-4. **Look back.** Review shows good hours against hours tracked, where the time went, level by level, and the gaps.
+4. **Look back.** Review shows good hours against hours tracked, where the time went, level by level, and the gaps. It says how the range compares with the one before (a week still running is held against last week up to the same time), what changed most, and each goal with its run of days in a row.
 
 ## Outside the app
 
 - **Widgets:** *Tasks* (what runs, with Stop, then your favourites and recents, set per widget) and *Quick note* (type or say a line into today's daily note). They follow your wallpaper colours and act without opening the app.
 - **Quick Settings tile:** shows what runs; tap to stop or pick.
+- **Now widget:** what runs with Stop. Make it taller and four paths sit under it: one tap starts or switches, no app opens.
+- **The running notification** carries Start buttons for the two paths you most likely do next, on the lock screen and a watch too.
+- **Usual times:** at a time you usually start something on that weekday (learned from your own days, no AI), one notification offers it: "Usually Reading now" with Start and Stop asking. Turn it off per path or for all in Settings › Notifications.
+- **Calendar:** fill untracked time from your calendar's events, one gap at a time or two weeks at once (Settings › Data). Read only, asked for only when you tap it, and never over an entry. Each event title remembers its path.
 - **Launcher shortcuts:** long-press the icon for your top paths. Pin any path to the home screen from Paths.
 - **Notifications:** a nudge after 20, 40 and 80 minutes with nothing running, then quiet. Never on a day off, outside your hours or in Do not disturb. One evening check if more than 15 minutes went untracked.
+- **Left running:** when a task runs longer than it usually does (learned from your own entries), one notification asks "Still Math?" with Stop at the time you put the phone down or when it usually ends, Stop now and Keep.
+- **Goal reached:** one ping when a running task reaches its daily goal or limit, with Stop and Keep going.
+- **Two phones at once:** entries that claim the same minutes show on that day with Keep one or Join, and Undo.
+- **Keyboard:** Ctrl + Enter starts, Ctrl + S stops, Ctrl + / lists the rest.
 - **The other Obsi apps** show what runs and can start the picker.
 
 ## In your vault

@@ -13,6 +13,8 @@
     <!-- "Speak" after a stop: on-device speech to text. Asked for the first time you tap Speak. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Fill gaps from calendar events: read only, asked for the first time you tap "Use your calendar". -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Core asks for this so audio keeps playing; ObsiTime plays nothing (alarms and the notification need no
          exemption), so it is taken out and "Keep playing in the background" is never offered. -->
     <uses-permission

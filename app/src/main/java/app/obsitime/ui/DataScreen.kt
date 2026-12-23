@@ -39,6 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import app.obsi.core.ui.sheetOrigin
+import app.obsi.core.ui.rememberSheetOrigin
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -117,6 +120,8 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
     val vault = app.tracker.treeUri() != null
 
     var exporting by remember { mutableStateOf(false) }
+    var calendarFill by remember { mutableStateOf(false) }
+    val calendarOrigin = rememberSheetOrigin()
     var restoreFile by remember { mutableStateOf<Pair<BackupFile, RestoreSummary>?>(null) }
     var weekly by remember { mutableStateOf(false) }
     var recipe by remember { mutableStateOf<String?>(null) }
@@ -195,6 +200,9 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
             val canUndoImport = remember(tick) { tools.canUndo(DataTools.Kind.Import) }
             Section("Import") {
                 ListRow("Import from another app", icon = Icons.Rounded.UploadFile, value = "CSV, JSON", onClick = openImport)
+                androidx.compose.foundation.layout.Box(Modifier.sheetOrigin(calendarOrigin)) {
+                    ListRow("Fill gaps from your calendar", subtitle = "Events in time you did not track", icon = Icons.Rounded.Event, value = "2 weeks", onClick = { calendarFill = true })
+                }
                 if (canUndoImport) ListRow("Undo last import", icon = Icons.AutoMirrored.Rounded.Undo, onClick = {
                     scope.launch {
                         val n = runCatching { tools.undo(DataTools.Kind.Import) }.getOrDefault(0)
@@ -237,6 +245,10 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
         }
     }
 
+    if (calendarFill) {
+        val today = state.today?.date ?: todayYmd()
+        CalendarFillSheet(TimeDates.addDays(today, -13), today, say, onDismiss = { calendarFill = false }, origin = calendarOrigin)
+    }
     if (exporting) RangeExportSheet(tools, onDone = { msg -> exporting = false; msg?.let { say.show(it) } })
 
     restoreFile?.let { (file, sum) ->

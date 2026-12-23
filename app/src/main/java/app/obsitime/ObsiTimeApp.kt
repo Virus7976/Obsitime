@@ -77,6 +77,8 @@ class ObsiTimeApp : Application(), ObsiHost {
                 TimeShare.STOP -> tracker.stop()
             }
         }
+        // NFC tags: start, stop and switch timers from a tag, in any Obsi app's Tags screen.
+        TimeNfc.register(tracker)
         TimeChannels.ensure(this)
         Alarms.armDaily(this)
         // Quick notes kept on the phone (no vault yet, or it could not be reached) go into their daily notes now.
