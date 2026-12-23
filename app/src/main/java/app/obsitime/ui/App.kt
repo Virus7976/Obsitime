@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -218,7 +219,8 @@ fun TimeApp() {
                 Page.Widgets -> WidgetsScreen(onBack = back)
             }
         }
-        if (stack.isEmpty()) Dock(tab, onTab = { tab = it }, onSearch = { stack.add(Page.Log) })
+        // The Time log tab tapped while on it: back to the top of the log.
+        if (stack.isEmpty()) Dock(tab, onTab = { if (it == tab && it == "today") TimeLogNav.toTop(); tab = it }, onSearch = { stack.add(Page.Log) })
         // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
         val above = when {
             stack.isNotEmpty() -> Space.s
@@ -244,7 +246,15 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        Box(Modifier.weight(1f)) { ScreenTitle(title) }
+        // On the time log, a tap on the title goes back to the top (as on the Time log tab).
+        Box(
+            Modifier.weight(1f).then(
+                if (!home) Modifier else Modifier.clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null, onClickLabel = "Back to the top", onClick = { TimeLogNav.toTop() },
+                ),
+            ),
+        ) { ScreenTitle(title) }
         if (home) RoundIconButton(Icons.Rounded.Add, "Add past entry", onAddPast)
         RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
     }

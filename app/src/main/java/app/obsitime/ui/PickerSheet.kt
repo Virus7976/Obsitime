@@ -50,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import app.obsitime.data.GestureMath
+import app.obsi.core.ui.Tabular
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -204,9 +207,30 @@ fun TimePathPicker(
 private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, running: Boolean, held: Boolean, onHold: () -> Unit, pick: (String, Int) -> Unit, onColour: ((String) -> Unit)?, lastDone: String? = null) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    // Drag a row to the right to say how long ago it started: 5 minutes a step, shown at the right as you go.
+    // Let go to start it that far back; drag back to the left edge to start nothing.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val stepPx = with(density) { GestureMath.AGO_DP_PER_STEP.dp.toPx() }
+    var ago by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var slide by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .graphicsLayer { translationX = slide }
+                .sideScrub(
+                    onMove = { dx ->
+                        // The row leans a little after the finger, never far: the number at the right is what counts.
+                        slide = (dx.coerceAtLeast(0f) / 4f).coerceAtMost(with(density) { 24.dp.toPx() })
+                        val m = GestureMath.minutesAgo(dx, stepPx)
+                        if (m != ago) { haptic.performHapticFeedback(if (ago == 0 || m == 0) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove); ago = m }
+                    },
+                    onEnd = { dx ->
+                        val m = GestureMath.minutesAgo(dx, stepPx)
+                        ago = 0; slide = 0f
+                        if (m > 0) pick(r.path, m)
+                    },
+                    onCancel = { ago = 0; slide = 0f },
+                )
                 .combinedClickable(
                     onClick = { pick(r.path, 0) },
                     onLongClickLabel = if (onColour != null && !r.isNew) "Started a while ago, or colour" else "Started a while ago",
@@ -223,12 +247,13 @@ private fun PickLine(r: PickRow, rows: Map<String, PathRow>, todayMin: Int, runn
                 color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             ) else PathText(r.path, Modifier.weight(1f))
             val side = when {
+                ago > 0 -> "${ago}m ago"
                 running -> "now"
                 todayMin > 0 -> TimeDates.duration(todayMin) + " today"
                 // Not today: how long since you last did it, a quiet hint at what has slipped.
                 else -> lastDone?.let { sinceWords(it) }
             }
-            if (side != null) Text(side, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            if (side != null) Text(side, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = Tabular), color = if (ago > 0) scheme.primary else scheme.onSurfaceVariant)
         }
         // Held: "started minutes ago" opens out of the row, like a drawer.
         AnimatedVisibility(held, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically() + fadeOut()) {

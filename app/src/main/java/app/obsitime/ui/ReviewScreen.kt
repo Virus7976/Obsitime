@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -143,7 +144,9 @@ fun ReviewScreen() {
                     kind, { k -> if (k == "custom") choose = "from" else kind = k },
                 )
                 Spacer(Modifier.width(Space.m))
-                Text(range.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                // Stepped back in time: a tap on the range goes back to now (this week, today, this month).
+                val away = kind != "custom" && range.to < today
+                Text(range.title, Modifier.weight(1f).then(if (away) Modifier.clip(CircleShape).clickable(onClickLabel = "Back to now") { anchor = today } else Modifier).padding(vertical = Space.s), style = MaterialTheme.typography.titleMedium, color = if (away) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Earlier", { step(-1) })
                 Spacer(Modifier.width(Space.s))
                 if (range.to < today) RoundIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Later", { step(1) })

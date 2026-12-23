@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,6 +33,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Check
+import app.obsi.core.ui.SwipeAction
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
@@ -234,7 +240,16 @@ fun DayGroup(
     onGap: (Seg) -> Unit = {},
     onGuess: (Seg, String) -> Unit = { _, _ -> },
     onTotalHold: (() -> Unit)? = null,
+    /** Swipe an entry right: start it again. Off while picking. */
+    onEntryContinue: ((DayEntry) -> Unit)? = null,
+    /** Swipe an entry left: delete it (the caller offers Undo). */
+    onEntryDelete: ((DayEntry) -> Unit)? = null,
+    /** Swipe the running entry left: stop it. */
+    onEntryStop: ((DayEntry) -> Unit)? = null,
+    /** Hold the day's header: open this day and fold the others. */
+    onOnly: (() -> Unit)? = null,
 ) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
     val live = day.entries.any { it.running }
@@ -246,7 +261,12 @@ fun DayGroup(
     GroupCard(modifier) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = if (open) "Fold" else "Open", onClick = onToggle)
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .combinedClickable(
+                        onClickLabel = if (open) "Fold" else "Open", onClick = onToggle,
+                        onLongClickLabel = if (onOnly != null) "Open only this day" else null,
+                        onLongClick = onOnly?.let { o -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); o() } },
+                    )
                     .padding(start = Space.l, end = Space.l, top = Space.s)
                     .semantics { stateDescription = if (open) "Open" else "Folded" },
                 verticalAlignment = Alignment.CenterVertically,
@@ -273,14 +293,27 @@ fun DayGroup(
             ) {
                 Column {
                     mixed.forEach { item ->
-                        if (item is DayEntry) androidx.compose.runtime.key(item.date, item.id) { EntryRow(
-                            item, rows,
-                            live = if (item.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
-                            picked = if (picked.isEmpty()) null else key(item) in picked,
-                            onClick = { onEntry(item) }, onHold = { onEntryHold(item) },
-                        ) } else if (item is Seg) androidx.compose.runtime.key("gap", item.start) {
+                        if (item is DayEntry) androidx.compose.runtime.key(item.date, item.id) {
+                            // Swipe right to start it again, left to delete it (the running one: left to stop).
+                            val name = TimePaths.leafOf(item.shown).ifEmpty { item.shown }
+                            val right = if (item.running) null else onEntryContinue?.let { c -> SwipeAction("Start $name again", Icons.Rounded.PlayArrow) { c(item) } }
+                            val left = if (item.running) onEntryStop?.let { st -> SwipeAction("Stop", Icons.Rounded.Stop) { st(item) } }
+                                else onEntryDelete?.let { d -> SwipeAction("Delete", Icons.Rounded.Delete) { d(item) } }
+                            CardSwipe(right, left, MaterialTheme.colorScheme.surfaceContainer, enabled = picked.isEmpty()) {
+                                EntryRow(
+                                    item, rows,
+                                    live = if (item.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
+                                    picked = if (picked.isEmpty()) null else key(item) in picked,
+                                    onClick = { onEntry(item) }, onHold = { onEntryHold(item) },
+                                )
+                            }
+                        } else if (item is Seg) androidx.compose.runtime.key("gap", item.start) {
                             val g = gapGuess(item)
-                            GapRow(item, g, onFill = { onGap(item) }, onGuess = g?.let { p -> { onGuess(item, p) } })
+                            // Swipe a gap right to fill it with the guess, the same as its "Math?" button.
+                            val fillWith = g?.let { p -> SwipeAction("Fill with ${TimePaths.leafOf(p).ifEmpty { p }}", Icons.Rounded.Check) { onGuess(item, p) } }
+                            CardSwipe(fillWith, null, MaterialTheme.colorScheme.surfaceContainer) {
+                                GapRow(item, g, onFill = { onGap(item) }, onGuess = g?.let { p -> { onGuess(item, p) } })
+                            }
                         }
                     }
                 }

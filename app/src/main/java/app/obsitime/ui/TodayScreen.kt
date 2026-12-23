@@ -101,6 +101,12 @@ import app.obsi.core.obsidian.VaultNotes
 import app.obsi.core.obsidian.Sender
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import app.obsi.core.ui.SwipeAction
+import app.obsitime.data.GestureMath
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -112,6 +118,10 @@ private data class PickFor(val title: String, val ago: Int = 0, val focus: Int =
 object TimeLogNav {
     val askAddPast = MutableStateFlow(false)
     fun addPast() { askAddPast.value = true }
+
+    /** Tap the title, or the Time log tab while on it: back to the top, with today open. */
+    val askTop = MutableStateFlow(false)
+    fun toTop() { askTop.value = true }
 }
 
 /**
@@ -193,6 +203,23 @@ fun TodayScreen(
         val end = if (at == today) (minuteNow(System.currentTimeMillis()) / 5) * 5 else 10 * 60
         editing = EntryDraft(at, "", maxOf(0, end - 60), maxOf(1, end))
     }
+    // "Since" dragged to a new start: with an entry ending right there, the line between the two moves (as in
+    // the day view); else only the start moves, never into an earlier entry. Undo puts it back.
+    fun nudgeStart(run: DayEntry, m: Int) {
+        val old = run.start
+        if (m == old) return
+        val touching = s.today?.entries.orEmpty().firstOrNull { !it.running && it.id != run.id && it.until == old && it.start < old }
+        scope.launch {
+            if (touching != null) app.tracker.moveBoundary(run.date, touching, run, m)
+            else app.tracker.saveEntry(run.date, run.id, run.path, m, null, run.rating, run.note, emptyList())
+            say.show("Started ${TimeDates.hhmm(m)}", "Undo") {
+                scope.launch {
+                    if (touching != null) app.tracker.moveBoundary(run.date, touching, run, old)
+                    else app.tracker.saveEntry(run.date, run.id, run.path, old, null, run.rating, run.note, emptyList())
+                }
+            }
+        }
+    }
     fun entryTap(e: DayEntry) { if (picked.isNotEmpty()) picked = picked.toggle(key(e)) else editing = draftOf(e) }
     fun entryHold(e: DayEntry) { if (picked.isNotEmpty()) picked = picked.toggle(key(e)) else holding = e }
 
@@ -207,6 +234,14 @@ fun TodayScreen(
     LaunchedEffect(showGaps) { if (showGaps) { dayView = today; onGapsShown() } }
     val askAdd by TimeLogNav.askAddPast.collectAsState()
     LaunchedEffect(askAdd) { if (askAdd) { TimeLogNav.askAddPast.value = false; addPast() } }
+    val askTop by TimeLogNav.askTop.collectAsState()
+    val still = stillMotion()
+    LaunchedEffect(askTop) {
+        if (!askTop) return@LaunchedEffect
+        TimeLogNav.askTop.value = false
+        open[today] = true
+        if (still) list.scrollToItem(0) else list.animateScrollToItem(0)
+    }
 
     val link = rememberVaultLink()
     // With GitSync on: one quiet line saying when it last synced, or that it did not (Settings › Sync).
@@ -283,6 +318,19 @@ fun TodayScreen(
                         }
                     },
                     onTotalHold = { openDayNote(ctx, app, d.date, say) },
+                    onEntryContinue = { e ->
+                        app.tracker.start(e.shown)
+                        Haptics.start(view)
+                        say.show("Started ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}")
+                    },
+                    onEntryDelete = { e ->
+                        scope.launch {
+                            val gone = app.tracker.removeNow(e.date, e.id) ?: return@launch
+                            say.show("Deleted ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}", "Undo") { app.tracker.restore(e.date, gone) }
+                        }
+                    },
+                    onEntryStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
+                    onOnly = { days.forEach { other -> open[other.date] = other.date == d.date } },
                 )
             }
             if (days.isNotEmpty() && !exhausted && span < 3650) item("more") {
@@ -345,6 +393,20 @@ fun TodayScreen(
             }
             if (run != null) RunningPanel(
                 run = run, startMs = s.runningStartMs, rows = s.rows, nowMs = nowMs,
+                backTo = remember(run.shown, todayDay, s.recents) {
+                    GestureMath.previousPath(todayDay?.entries.orEmpty().filter { !it.running }.map { it.shown to it.until }, s.recents, run.shown)
+                },
+                onSwitchBack = { p ->
+                    app.tracker.start(p)
+                    Haptics.start(view)
+                    Shortcuts.used(app, p)
+                    say.show("Switched to ${TimePaths.leafOf(p).ifEmpty { p }}")
+                },
+                // A drag on "Since" stays out of earlier entries; only today's run (one from last night uses the wheel).
+                sinceFloor = if (run.date == today) remember(run.start, todayDay) {
+                    GestureMath.nudgeFloor(run.start, todayDay?.entries.orEmpty().filter { it.id != run.id && !it.running }.map { it.start to it.until })
+                } else null,
+                onSinceNudge = { m -> nudgeStart(run, m) },
                 focusMinutes = if (phone.focusId == run.id) phone.focusMinutes else 0,
                 goal = remember(run.shown, s.rows, todayDay) { dayGoal(run.shown, s.rows, todayDay) },
                 onOpen = { editing = draftOf(run) },
@@ -358,13 +420,24 @@ fun TodayScreen(
                 // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
                 val dayOffToday = today in s.shared.daysOff || phone.quietDate == today
                 // Start stays in the same spot; soon after a stop, Resume sits beside it like Switch beside Stop.
+                // Swipe Start either way: start what you did last again, with no picker.
+                val again = lastEnded?.shown ?: s.recents.firstOrNull()
+                val againAction = again?.let { p ->
+                    SwipeAction("Start ${TimePaths.leafOf(p).ifEmpty { p }} again", Icons.Rounded.PlayArrow) {
+                        app.tracker.start(p)
+                        Haptics.start(view)
+                        Shortcuts.used(app, p)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    HoldPill(
-                        "Start", onClick = { pick = PickFor("Start") },
-                        onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
-                        modifier = Modifier.weight(1f), lead = if (dayOffToday) Icons.Rounded.BeachAccess else null,
-                        stateText = if (dayOffToday) "No reminders today" else null,
-                    )
+                    CardSwipe(againAction, againAction, Color.Transparent, Modifier.weight(1f), inset = 0.dp, shape = CircleShape) {
+                        HoldPill(
+                            "Start", onClick = { pick = PickFor("Start") },
+                            onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
+                            lead = if (dayOffToday) Icons.Rounded.BeachAccess else null,
+                            stateText = if (dayOffToday) "No reminders today" else null,
+                        )
+                    }
                     AnimatedVisibility(r != null, Modifier.weight(1f), enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(), exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()) {
                         val keep = remember { mutableStateOf<DayEntry?>(null) }
                         if (r != null) keep.value = r
@@ -517,9 +590,16 @@ private fun RunningPanel(
     onStop: () -> Unit,
     onStopHold: () -> Unit,
     onSwitch: () -> Unit,
+    /** What a sideways swipe on the task switches back to; null: no swipe. */
+    backTo: String? = null,
+    onSwitchBack: (String) -> Unit = {},
+    /** The earliest a drag on "Since" may move the start to; null: no drag (the tap still opens the wheels). */
+    sinceFloor: Int? = null,
+    onSinceNudge: (Int) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     // The focus ring on Stop: how far toward the ping, in steps small enough to look smooth.
     val focus by remember(focusMinutes, startMs) {
         androidx.compose.runtime.derivedStateOf {
@@ -538,27 +618,72 @@ private fun RunningPanel(
         Column(Modifier.padding(Space.l)) {
             // The task and its big time are one tap target: it opens the entry (path, start, tags, note) and the
             // timer keeps running. "Since" under it has its own tap, for the start time alone.
-            Column(
-                Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile))
-                    .combinedClickable(
-                        onClickLabel = "Edit this entry", onClick = onOpen,
-                        // Hold = the running entry's menu (Stop at, Add tag, Colour…), as on every other row.
-                        onLongClickLabel = "Switch, from a few minutes ago", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onOpenHold() },
-                    ).padding(vertical = Space.xs),
-            ) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GoalDot(pathColour(run.shown, rows), goal, goalDone)
-                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
-                    PathText(run.shown, Modifier.weight(1f))
+            // Swipe the task either way to switch back to what ran before it, like flicking between apps.
+            val back = backTo?.let { p -> SwipeAction("Back to ${TimePaths.leafOf(p).ifEmpty { p }}", Icons.Rounded.SwapHoriz) { onSwitchBack(p) } }
+            CardSwipe(back, back, scheme.surfaceContainerHigh, inset = 0.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile)) {
+                Column(
+                    Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.tile))
+                        .combinedClickable(
+                            onClickLabel = "Edit this entry", onClick = onOpen,
+                            // Hold = the running entry's menu (Stop at, Add tag, Colour…), as on every other row.
+                            onLongClickLabel = "Switch, from a few minutes ago", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onOpenHold() },
+                        ).padding(vertical = Space.xs),
+                ) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GoalDot(pathColour(run.shown, rows), goal, goalDone)
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
+                        PathText(run.shown, Modifier.weight(1f))
+                    }
+                    LiveClock(nowMs, startMs)
                 }
-                LiveClock(nowMs, startMs)
+            }
+            // Drag "Since" sideways to nudge the start a minute at a time; let go to keep it (with Undo).
+            var nudge by remember { mutableStateOf<Int?>(null) }
+            var ceil by remember { mutableIntStateOf(0) }
+            var lastShown by remember { mutableIntStateOf(run.start) }
+            val stepPx = with(density) { GestureMath.NUDGE_DP_PER_MINUTE.dp.toPx() }
+            val floor = sinceFloor
+            fun nudged(steps: Int) = GestureMath.nudgedStart(run.start, steps, latest = ceil, earliest = floor ?: 0)
+            val shownStart = nudge?.let { nudged(it) } ?: run.start
+            val nudgeActions = if (floor == null) emptyList() else listOf(-5 to "Start 5 min earlier", 5 to "Start 5 min later").map { (d, label) ->
+                CustomAccessibilityAction(label) {
+                    val m = GestureMath.nudgedStart(run.start, d, latest = minuteNow(nowMs()), earliest = floor)
+                    if (m != run.start) onSinceNudge(m)
+                    m != run.start
+                }
             }
             Text(
-                "Since ${TimeDates.hhmm(run.start)}",
-                Modifier.clip(CircleShape).clickable(onClickLabel = "Change the start time", onClick = onSince)
+                if (shownStart == run.start) "Since ${TimeDates.hhmm(run.start)}" else "Since ${TimeDates.hhmm(shownStart)} · ${GestureMath.nudgeWords(shownStart - run.start)}",
+                Modifier.clip(CircleShape)
+                    .sideScrub(
+                        enabled = floor != null,
+                        onStart = {
+                            ceil = minuteNow(nowMs())
+                            lastShown = run.start
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onMove = { dx ->
+                            val n = GestureMath.steps(dx, stepPx)
+                            nudge = n
+                            val m = nudged(n)
+                            // A tick on each five minutes, and at the ends, like the day strip's lines.
+                            if (m != lastShown) {
+                                if (m % 5 == 0 || m == ceil || m == (floor ?: 0)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastShown = m
+                            }
+                        },
+                        onEnd = { dx ->
+                            val m = nudged(GestureMath.steps(dx, stepPx))
+                            nudge = null
+                            if (m != run.start) onSinceNudge(m)
+                        },
+                        onCancel = { nudge = null },
+                    )
+                    .clickable(onClickLabel = "Change the start time", onClick = onSince)
+                    .semantics { if (nudgeActions.isNotEmpty()) customActions = nudgeActions }
                     .padding(vertical = Space.s),
                 style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular),
-                color = scheme.onSurfaceVariant,
+                color = if (nudge != null) scheme.primary else scheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 val f = focus
@@ -662,7 +787,8 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
 @Composable
 private fun AskCard(title: String, onRate: (Int?) -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+    // Swipe it sideways to put it away, like a notification: the same as its close button.
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group), color = scheme.surfaceContainer, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().swipeAway("Not now", onClose)) {
     Column(Modifier.padding(start = Space.l, end = Space.xs, top = Space.xs, bottom = Space.m)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$title · How was it?", style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
