@@ -16,6 +16,8 @@ import app.obsi.core.time.TimePaths
 import app.obsi.core.time.notify.TimeLinks
 import app.obsi.core.time.notify.TimeNotifications
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.GoalPing
+import app.obsitime.data.UsualLength
 import app.obsitime.ui.MainActivity
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -26,10 +28,13 @@ import java.time.ZoneId
 /**
  * Two quiet alarms about what runs now (brief "From the market comparison"):
  *
- * - **Left running**: once a run passes [hours] (3 by default), one calm notification, "Still School? 3h 12m",
- *   with **Stop at 15:40** (when the screen last went dark before the quiet stretch) and **Keep**. Keep means no
- *   more asking about this entry. On by default; off in [setOn].
+ * - **Left running**: once a run goes past what that path usually takes (see [UsualLength]; [hours], 3 by
+ *   default, for a path with little history), one calm notification, "Still School? 3h 12m so far, usually 50m",
+ *   with **Stop at 15:40** (when the screen last went dark before the quiet stretch, else the usual end),
+ *   **Stop now** and **Keep**. Keep means no more asking about this entry. On by default; off in [setOn].
  * - **Focus**: "Start for 25 min" sets one ping when the time is up. The entry keeps running until Stop.
+ * - **Goal reached**: one ping when what runs reaches today's goal or limit of its path (see [GoalPing]), with
+ *   Stop and Keep going. On by default; off in [setGoalOn].
  *
  * Both are inexact `setAndAllowWhileIdle` alarms, like the app's others: no exact alarms, no wake locks.
  * Needs in AndroidManifest.xml: `<receiver android:name=".system.RunAlarms" android:exported="false" />`.
@@ -44,7 +49,8 @@ class RunAlarms : BroadcastReceiver() {
                 prefs(app).edit().putString(KEPT, id).apply()
                 NotificationManagerCompat.from(app).cancel(NOTE_LEFT)
             }
-            ACTION_LEFT, ACTION_FOCUS, ACTION_STOP_AT -> {
+            ACTION_DISMISS_GOAL -> NotificationManagerCompat.from(app).cancel(NOTE_GOAL)
+            ACTION_LEFT, ACTION_FOCUS, ACTION_STOP_AT, ACTION_GOAL -> {
                 val done = goAsync()
                 app.tracker.scope.launch {
                     try {
@@ -52,15 +58,19 @@ class RunAlarms : BroadcastReceiver() {
                             app.tracker.refreshSync()
                             val run = app.tracker.state.value.running
                             if (run == null || run.id != id) {
-                                NotificationManagerCompat.from(app).cancel(if (intent.action == ACTION_FOCUS) NOTE_FOCUS else NOTE_LEFT)
+                                NotificationManagerCompat.from(app).cancel(
+                                    when (intent.action) { ACTION_FOCUS -> NOTE_FOCUS; ACTION_GOAL -> NOTE_GOAL; else -> NOTE_LEFT },
+                                )
                                 return@withTimeoutOrNull
                             }
                             when (intent.action) {
                                 ACTION_LEFT -> left(app)
+                                ACTION_GOAL -> goalUp(app)
                                 ACTION_FOCUS -> focusUp(app, intent.getIntExtra(EXTRA_MINUTES, 0))
                                 else -> {
                                     NotificationManagerCompat.from(app).cancel(NOTE_LEFT)
                                     NotificationManagerCompat.from(app).cancel(NOTE_FOCUS)
+                                    NotificationManagerCompat.from(app).cancel(NOTE_GOAL)
                                     val at = intent.getLongExtra(EXTRA_AT, 0L)
                                     val time = if (at > 0) LocalDateTime.ofInstant(Instant.ofEpochMilli(at), ZoneId.systemDefault()) else LocalDateTime.now()
                                     app.tracker.stopAtNow(time)
@@ -79,16 +89,23 @@ class RunAlarms : BroadcastReceiver() {
         const val ACTION_KEEP = "app.obsitime.action.KEEP_RUNNING"
         const val ACTION_STOP_AT = "app.obsitime.action.STOP_AT"
         private const val ACTION_DISMISS_FOCUS = "app.obsitime.action.DISMISS_FOCUS"
+        const val ACTION_GOAL = "app.obsitime.alarm.GOAL"
+        private const val ACTION_DISMISS_GOAL = "app.obsitime.action.DISMISS_GOAL"
         private const val EXTRA_ID = "id"
         private const val EXTRA_MINUTES = "minutes"
         private const val EXTRA_AT = "at"
         const val CHANNEL = "left-running"
         private const val NOTE_LEFT = 7301
         private const val NOTE_FOCUS = 7302
+        private const val NOTE_GOAL = 7303
+        private const val GOAL_ON = "goal-on"
+        private const val GOAL_ARMED = "goal-armed"
         private const val PREFS = "run-alarms"
         private const val ON = "left-on"
         private const val HOURS = "left-hours"
         private const val KEPT = "kept"
+        /** The run "Still X?" was posted for: asked once, never again for that run (dismissed means dismissed). */
+        private const val ASKED = "asked"
         private const val ARMED = "armed"
         private const val SCREEN = "screen"
 
@@ -99,6 +116,14 @@ class RunAlarms : BroadcastReceiver() {
 
         fun isOn(c: Context): Boolean = prefs(c).getBoolean(ON, true)
         fun hours(c: Context): Int = prefs(c).getInt(HOURS, 3)
+
+        fun goalOn(c: Context): Boolean = prefs(c).getBoolean(GOAL_ON, true)
+
+        /** Turns the Goal reached ping on or off. */
+        fun setGoalOn(c: Context, on: Boolean) {
+            prefs(c).edit().putBoolean(GOAL_ON, on).remove(GOAL_ARMED).apply()
+            if (!on) { cancel(c, ACTION_GOAL); NotificationManagerCompat.from(c).cancel(NOTE_GOAL) }
+        }
 
         /** Turns Left running on or off, and sets after how many hours it asks (1 to 12). */
         fun setOn(c: Context, on: Boolean, hours: Int = hours(c)) {
@@ -126,20 +151,34 @@ class RunAlarms : BroadcastReceiver() {
          * Called whenever the running entry is known (after every change): arms the Left running check for this
          * run once, or clears it when nothing runs. Cheap to call often: it does nothing when already armed.
          */
-        fun follow(c: Context, runId: String?, startMs: Long) {
+        fun follow(c: Context, runId: String?, startMs: Long, usual: UsualLength.Usual? = null, goal: GoalPing.Ping? = null) {
             val p = prefs(c)
             if (runId == null) {
                 if (p.getString(ARMED, null) != null) { cancel(c, ACTION_LEFT); p.edit().remove(ARMED).apply() }
+                if (p.getString(GOAL_ARMED, null) != null) { cancel(c, ACTION_GOAL); p.edit().remove(GOAL_ARMED).apply() }
                 NotificationManagerCompat.from(c).cancel(NOTE_LEFT)
+                NotificationManagerCompat.from(c).cancel(NOTE_GOAL)
                 cancel(c, ACTION_FOCUS)
                 return
             }
+            // Goal reached: armed for the moment this run reaches today's goal; moves when an edit moves it.
+            if (goal == null || !goalOn(c)) {
+                if (p.getString(GOAL_ARMED, null) != null) { cancel(c, ACTION_GOAL); p.edit().remove(GOAL_ARMED).apply() }
+            } else {
+                val goalKey = "$runId@${goal.atMs}"
+                if (p.getString(GOAL_ARMED, null) != goalKey) {
+                    pi(c, ACTION_GOAL, runId)?.let { set(c, it, goal.atMs) }
+                    p.edit().putString(GOAL_ARMED, goalKey).apply()
+                }
+            }
             // A new run: "Still School?" was about the one before, so it goes.
             if (p.getString(ARMED, null)?.startsWith("$runId@") == false) NotificationManagerCompat.from(c).cancel(NOTE_LEFT)
-            if (!isOn(c) || p.getString(KEPT, null) == runId) return
-            val key = "$runId@${hours(c)}"
+            if (!isOn(c) || p.getString(KEPT, null) == runId || p.getString(ASKED, null) == runId) return
+            // When to ask follows the path's own usual length; a changed answer (more history, a new setting) re-arms.
+            val after = UsualLength.askAfter(usual, hours(c))
+            val key = "$runId@$after"
             if (p.getString(ARMED, null) == key) return
-            val at = maxOf(System.currentTimeMillis() + 60_000L, startMs + hours(c) * 3_600_000L)
+            val at = maxOf(System.currentTimeMillis() + 60_000L, startMs + after * 60_000L)
             pi(c, ACTION_LEFT, runId)?.let { set(c, it, at) }
             p.edit().putString(ARMED, key).apply()
         }
@@ -178,23 +217,70 @@ class RunAlarms : BroadcastReceiver() {
             if (prefs(app).getString(KEPT, null) == run.id) return
             channel(app)
             val minutes = ((System.currentTimeMillis() - s.runningStartMs) / 60_000L).toInt()
+            val usual = app.tracker.usualFor(run.shown)
+            // The best guess at when it really ended: the phone put down, else the end of a usual run.
             val dark = quietSince(app, s.runningStartMs)
-            val stopAt = pi(app, ACTION_STOP_AT, run.id, { putExtra(EXTRA_AT, dark ?: 0L) })
-            val stopLabel = dark?.let { "Stop at " + TimeDates.hhmm(LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()).let { t -> t.hour * 60 + t.minute }) } ?: "Stop now"
+            val guess = dark ?: UsualLength.usualEnd(usual, minutes)?.let { s.runningStartMs + it * 60_000L }
             val name = TimePaths.leafOf(run.shown).ifEmpty { run.shown }
-            val n = NotificationCompat.Builder(app, CHANNEL)
+            val text = TimeDates.duration(minutes) + " so far" + (usual?.let { ", usually " + TimeDates.duration(it.median) } ?: "")
+            val b = NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(app.targets.smallIcon)
                 .setColor(TimeNotifications.accent(app))
                 .setContentTitle("Still $name?")
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentText(TimeDates.duration(minutes) + " so far")
+                .setContentText(text)
                 .setContentIntent(open(app))
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
-                .addAction(0, stopLabel, stopAt)
-                .addAction(0, "Keep", pi(app, ACTION_KEEP, run.id))
-                .build()
+            if (guess != null) {
+                val clock = LocalDateTime.ofInstant(Instant.ofEpochMilli(guess), ZoneId.systemDefault()).let { t -> t.hour * 60 + t.minute }
+                b.addAction(0, "Stop at " + TimeDates.hhmm(clock), pi(app, ACTION_STOP_AT, run.id, { putExtra(EXTRA_AT, guess) }))
+            }
+            // Its own request code, so it never overwrites the Stop at … above.
+            val stopNow = PendingIntent.getBroadcast(
+                app, NOTE_LEFT + 10,
+                Intent(app, RunAlarms::class.java).setAction(ACTION_STOP_AT).putExtra(EXTRA_ID, run.id).putExtra(EXTRA_AT, 0L),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            b.addAction(0, "Stop now", stopNow)
+            b.addAction(0, "Keep", pi(app, ACTION_KEEP, run.id))
+            val n = b.build()
+            prefs(app).edit().putString(ASKED, run.id).apply()
             runCatching { NotificationManagerCompat.from(app).notify(NOTE_LEFT, n) }
+        }
+
+        /** One ping: "Read: 1h today" (a goal) or "Phone: 1h today, at your limit", with Stop and Keep going. */
+        private fun goalUp(app: ObsiTimeApp) {
+            if (!goalOn(app)) return
+            val s = app.tracker.state.value
+            val run = s.running ?: return
+            val now = System.currentTimeMillis()
+            // An inexact alarm can come a little late; one that comes early (an edit moved the goal on) waits.
+            val ping = GoalPing.next(run, s.rows, s.today, s.runningStartMs, now, lateMs = 90 * 60_000L) ?: return
+            if (ping.atMs > now + 2 * 60_000L) return
+            channel(app)
+            val stop = PendingIntent.getBroadcast(
+                app, NOTE_GOAL,
+                Intent(app, RunAlarms::class.java).setAction(ACTION_STOP_AT).putExtra(EXTRA_ID, run.id).putExtra(EXTRA_AT, 0L),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val keep = PendingIntent.getBroadcast(
+                app, NOTE_GOAL + 1,
+                Intent(app, RunAlarms::class.java).setAction(ACTION_DISMISS_GOAL),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val n = NotificationCompat.Builder(app, CHANNEL)
+                .setSmallIcon(app.targets.smallIcon)
+                .setColor(TimeNotifications.accent(app))
+                .setContentTitle(GoalPing.title(ping))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setContentText(GoalPing.text(ping))
+                .setContentIntent(open(app))
+                .setAutoCancel(true)
+                .addAction(0, "Stop", stop)
+                .addAction(0, "Keep going", keep)
+                .build()
+            runCatching { NotificationManagerCompat.from(app).notify(NOTE_GOAL, n) }
         }
 
         /** One ping: "25 min of Math is up". */

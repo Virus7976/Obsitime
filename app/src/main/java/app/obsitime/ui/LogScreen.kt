@@ -3,6 +3,7 @@ package app.obsitime.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPick
 import app.obsi.core.ui.RoundIconButton
 import app.obsi.core.ui.SearchField
+import app.obsi.core.ui.SearchHintRow
 import app.obsi.core.ui.Space
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Faces
@@ -101,7 +103,14 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 120.dp)) {
             if (onBack != null) item("back") { DataPageTop("Log", onBack) }
-            item("search") { SearchField(query, { query = it }, "Search paths, #tags and notes", Modifier.padding(vertical = Space.s)) }
+            item("search") {
+                // Filters hide until a colon is typed: then hints for path:, tag:, is:good, after:, >1h unfold here.
+                val hintKeys = remember(days) { LogFilter.hintKeys(days.orEmpty().flatMap { it.entries }) }
+                Column {
+                    SearchField(query, { query = it }, "Search paths, #tags and notes", Modifier.padding(vertical = Space.s), filterKeys = LogFilter.KEYS)
+                    SearchHintRow(query, hintKeys, { query = it })
+                }
+            }
             item("chips") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     PickChip(f.path?.let { TimePaths.leafOf(it).ifEmpty { it } } ?: "Path", f.path != null, { choose = "path" }) { filter = filter.copy(path = null) }

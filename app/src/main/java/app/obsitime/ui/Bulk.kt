@@ -2,10 +2,14 @@ package app.obsitime.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.LabelOff
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Sell
@@ -24,6 +28,10 @@ import app.obsi.core.time.Edit
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.BulkWords
 import app.obsi.core.ui.Caption
+import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.PillTone
+import app.obsi.core.ui.QuickPickPanel
+import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.awaitOpen
 import app.obsi.core.ui.SelectAction
 import app.obsi.core.ui.SelectBar
@@ -31,6 +39,7 @@ import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.BulkShift
 import app.obsitime.data.Tags
 import kotlinx.coroutines.launch
 
@@ -67,6 +76,8 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
             SelectAction(Icons.Rounded.Route, "Change path", main = true) { step = "path" },
             SelectAction(Icons.Rounded.Sell, "Add tag", main = true) { step = "tag" },
             SelectAction(Icons.Rounded.StarHalf, "Set rating", main = true) { step = "rate" },
+            SelectAction(Icons.Rounded.Schedule, "Shift times") { step = "shift" },
+            SelectAction(Icons.Rounded.LabelOff, "Remove tag") { step = "untag" },
             SelectAction(Icons.Rounded.SelectAll, "Select all") { onPicked(all()) },
             SelectAction(Icons.Rounded.Delete, "Delete") {
                 scope.launch {
@@ -100,6 +111,49 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
                 }
                 done()
             }, onBack = { step = null })
+            "shift" -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                SheetHeader("Shift times", subtitle = if (keys.size == 1) "1 entry" else "${keys.size} entries")
+                // Earlier on the first row, later on the second, nearest the middle: the small moves are the common ones.
+                BulkShift.STEPS.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        row.forEach { by ->
+                            PillButton(BulkShift.label(by), {
+                                val n = keys.size
+                                val today = todayYmd()
+                                val nowMin = minuteNow(System.currentTimeMillis())
+                                scope.launch {
+                                    val (was, closed) = app.tracker.shiftMany(keys, by, today, nowMin)
+                                    say.show(BulkShift.words(was.size, by, n - was.size), if (was.isNotEmpty()) "Undo" else null) { app.tracker.revertMany(was, closed) }
+                                }
+                                done()
+                            }, Modifier.weight(1f), tone = PillTone.Quiet)
+                        }
+                    }
+                }
+                Caption("Each entry keeps its length. One that would leave its day, or go past now, stays where it is.")
+            }
+            "untag" -> {
+                // The tags the picked entries have, most common first.
+                val tags = remember(picked, s.today) {
+                    keys.mapNotNull { (d, id) -> app.tracker.cachedDays(d, d)?.firstOrNull()?.entries?.firstOrNull { it.id == id } }
+                        .flatMap { Tags.inNote(it.note) }.groupingBy { it.lowercase() }.eachCount().entries
+                        .sortedByDescending { it.value }.map { it.key }
+                }
+                QuickPickPanel(
+                    "Remove tag", tags.map { PickItem(it, "#$it") }, null,
+                    onPick = { t ->
+                        val n = keys.size
+                        scope.launch {
+                            val was = app.tracker.editMany(keys) { e -> Tags.remove(e.note, t.id).takeIf { it != e.note }?.let { Edit(note = it) } }
+                            say.show(if (was.size == 1) "Removed #${t.id}" else "#${t.id} removed from ${was.size}", if (was.isNotEmpty()) "Undo" else null) { app.tracker.revertMany(was) }
+                        }
+                        done()
+                    },
+                    empty = "None of these entries has a tag.",
+                    onBack = { step = null },
+                    ready = { sheet.awaitOpen() },
+                )
+            }
             else -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 SheetHeader("Set rating", subtitle = if (keys.size == 1) "1 entry" else "${keys.size} entries")
                 RatingRow(null, { r ->

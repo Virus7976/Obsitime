@@ -247,11 +247,40 @@ object Widgets {
 
     // ------------------------------------------------------------ Now
 
+    /**
+     * The Now widget: 2×1 is what runs (or Start…); made taller it adds four paths to start or switch to with one
+     * tap, right on the home screen. Both sizes are handed over at once on Android 12+, so a resize never waits.
+     */
     fun drawNow(app: ObsiTimeApp, m: AppWidgetManager, wid: Int) {
+        val views = if (Build.VERSION.SDK_INT >= 31) RemoteViews(
+            mapOf(SizeF(110f, 40f) to now(app, wid, tall = false), SizeF(110f, 100f) to now(app, wid, tall = true)),
+        ) else now(app, wid, tall = height(m, wid) >= 100)
+        runCatching { m.updateAppWidget(wid, views) }
+    }
+
+    private fun height(m: AppWidgetManager, wid: Int) =
+        runCatching { m.getAppWidgetOptions(wid).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) }.getOrDefault(0)
+
+    private fun now(app: ObsiTimeApp, wid: Int, tall: Boolean): RemoteViews {
         val s = app.tracker.state.value
         val (runPath, runStart) = running(s)
         val n = WidgetState.now(runPath, runStart)
-        val v = RemoteViews(app.packageName, R.layout.ot_widget_now)
+        val v = RemoteViews(app.packageName, if (tall) R.layout.ot_widget_now_tall else R.layout.ot_widget_now)
+        if (tall) {
+            val archived = s.rows.filterValues { it.archived }.keys
+            val quick = WidgetState.quick(app.phone.value.favourites, s.next, s.recents, runPath, archived)
+            val ids = listOf(R.id.ot_now_q1, R.id.ot_now_q2, R.id.ot_now_q3, R.id.ot_now_q4)
+            v.setViewVisibility(R.id.ot_now_quick, if (quick.isEmpty()) View.GONE else View.VISIBLE)
+            ids.forEachIndexed { i, id ->
+                val p = quick.getOrNull(i)
+                v.setViewVisibility(id, if (p == null) View.INVISIBLE else View.VISIBLE)
+                if (p != null) {
+                    v.setTextViewText(id, TimePaths.leafOf(p).ifEmpty { p })
+                    v.setContentDescription(id, if (runPath != null) "Switch to $p" else "Start $p")
+                    v.setOnClickPendingIntent(id, send(app, WidgetState.code(wid, 4 + i), TimeActions.START) { putString(TimeActions.EXTRA_PATH, p) })
+                }
+            }
+        }
         v.setTextViewText(R.id.ot_now_path, n.label)
         if (n.path != null) {
             v.setViewVisibility(R.id.ot_now_time, View.VISIBLE)
@@ -268,7 +297,7 @@ object Widgets {
             v.setOnClickPendingIntent(android.R.id.background, picker(app, WidgetState.code(wid, 3)))
             v.setOnClickPendingIntent(R.id.ot_now_body, picker(app, WidgetState.code(wid, 3)))
         }
-        runCatching { m.updateAppWidget(wid, v) }
+        return v
     }
 
     /** Draws once, holding the broadcast open until done (a closed app must finish its first frame). */
@@ -311,4 +340,7 @@ class OneTaskWidget : AppWidgetProvider() {
 class NowWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
         Widgets.async(this, context) { app -> ids.forEach { Widgets.drawNow(app, manager, it) } }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        Widgets.async(this, context) { app -> Widgets.drawNow(app, manager, id) }
 }

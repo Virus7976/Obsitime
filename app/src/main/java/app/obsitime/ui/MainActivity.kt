@@ -2,11 +2,16 @@ package app.obsitime.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.obsi.core.time.notify.TimeLinks
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.KeyMap
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Where a notification or link asked the app to open: a day, an entry, or the day's gaps. */
@@ -32,6 +37,33 @@ class MainActivity : ComponentActivity() {
         (application as ObsiTimeApp).tracker.refresh(recents = true)
     }
 
+    /**
+     * Ctrl shortcuts from a hardware keyboard (see [KeyMap]). Android asks here only for a key no view used,
+     * so a text box keeps Ctrl + A, C, V and the rest.
+     */
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val name = KeyEvent.keyCodeToString(keyCode)
+        val action = KeyMap.of(event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, name)
+            ?: return super.onKeyShortcut(keyCode, event)
+        // While typing in a text box (search, a note) only the harmless ones work: Ctrl + S must not stop the timer.
+        val typing = getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.isAcceptingText == true
+        if (typing && action !in KeyMap.whileTyping) return super.onKeyShortcut(keyCode, event)
+        keys.tryEmit(action)
+        return true
+    }
+
+    /** The same shortcuts in Android's own list (Meta + /, or Ctrl + Alt + / on some keyboards). */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        val codes = mapOf(
+            "enter" to KeyEvent.KEYCODE_ENTER, "s" to KeyEvent.KEYCODE_S, "r" to KeyEvent.KEYCODE_R, "n" to KeyEvent.KEYCODE_N,
+            "d" to KeyEvent.KEYCODE_D, "f" to KeyEvent.KEYCODE_F, "1" to KeyEvent.KEYCODE_1, "2" to KeyEvent.KEYCODE_2,
+            "comma" to KeyEvent.KEYCODE_COMMA, "slash" to KeyEvent.KEYCODE_SLASH,
+        )
+        val list = KeyMap.all.mapNotNull { s -> codes[s.key]?.let { KeyboardShortcutInfo(s.what, it, KeyEvent.META_CTRL_ON) } }
+        data.add(KeyboardShortcutGroup("ObsiTime", list))
+    }
+
     private fun take(i: Intent?) {
         val open = i?.getStringExtra(TimeLinks.EXTRA_OPEN) ?: return
         link.value = Link(open, i.getStringExtra(TimeLinks.EXTRA_DATE).orEmpty(), i.getStringExtra(TimeLinks.EXTRA_ENTRY).orEmpty())
@@ -40,5 +72,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** The place to open, set by a notification tap; the screen opens it and clears it. */
         val link = MutableStateFlow<Link?>(null)
+
+        /** Keyboard shortcuts as they come; App acts on each once. */
+        val keys = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     }
 }

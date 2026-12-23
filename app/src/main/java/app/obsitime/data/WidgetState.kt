@@ -88,5 +88,17 @@ object WidgetState {
     fun short(name: String, max: Int = 10): String = if (name.length <= max) name else name.take(max - 1).trimEnd() + "…"
 
     /** The widget id's own request codes, so no two buttons share a PendingIntent. */
+    /**
+     * The Now widget's quick starts, at most [n]: your favourites first, then what you likely do at this hour
+     * ([next]), then recents. Never what runs, never archived, each path once.
+     */
+    fun quick(favourites: List<String>, next: List<String>, recents: List<String>, running: String?, archived: Set<String> = emptySet(), n: Int = 4): List<String> {
+        val runKey = running?.let { TimePaths.keyOf(it) }
+        return (favourites + next + recents)
+            .filter { TimePaths.keyOf(it).let { k -> k.isNotEmpty() && k != runKey && k !in archived } }
+            .distinctBy { TimePaths.keyOf(it) }
+            .take(n)
+    }
+
     fun code(widgetId: Int, slot: Int): Int = 50_000 + (widgetId and 0xffff) * 16 + (slot and 15)
 }

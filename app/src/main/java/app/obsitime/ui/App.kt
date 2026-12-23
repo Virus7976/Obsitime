@@ -164,6 +164,21 @@ fun TimeApp() {
         }
         MainActivity.link.value = null
     }
+    // Keyboard shortcuts (Ctrl + key, see KeyMap): pages here, time log actions on the time log.
+    var keysHelp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        MainActivity.keys.collect { k ->
+            when (k) {
+                "log" -> { stack.clear(); tab = "today" }
+                "review" -> { stack.clear(); tab = "review" }
+                "search" -> { if (stack.lastOrNull() != Page.Log) stack.add(Page.Log) }
+                "settings" -> { if (stack.lastOrNull() != Page.Settings) stack.add(Page.Settings) }
+                "keys" -> { keysHelp = true }
+                "add" -> { stack.clear(); tab = "today"; TimeLogNav.addPast() }
+                else -> { stack.clear(); tab = "today"; TimeLogNav.key(k) }
+            }
+        }
+    }
     LaunchedEffect(importAfterOnboarding) { if (importAfterOnboarding) { importAfterOnboarding = false; stack.add(Page.Import) } }
     LaunchedEffect(state.error) { state.error?.let { say.show(it); app.tracker.clearError() } }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
@@ -236,6 +251,7 @@ fun TimeApp() {
             else -> DockHeight + Space.s
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above)) { ObsiSnackbar(it) }
+        if (keysHelp) KeysSheet(onDismiss = { keysHelp = false })
         val colourFor by PathColour.ask.collectAsState()
         colourFor?.let { p -> PathColourSheet(p, onDismiss = { PathColour.ask.value = null }) }
     }

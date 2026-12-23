@@ -13,10 +13,12 @@ import app.obsi.core.time.TimeIo
 import app.obsi.core.time.TimeLine
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.TimeShared
+import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimeStore
 import app.obsitime.ObsiTimeApp
 import kotlinx.coroutines.CompletableDeferred
 import java.io.File
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -66,6 +68,20 @@ class DataTools(private val app: ObsiTimeApp) {
     }
 
     fun options(): ExportOptions = ExportOptions(ZoneId.systemDefault(), store.shared.devices, store.aliases::resolve)
+
+    /** Each goal over [from]..[to] for the report: the path, the goal in words, and "Hit 18 of 22 days". */
+    suspend fun goalLines(from: String, to: String): List<TimeReport.GoalLine> {
+        val rows = app.tracker.state.value.rows.values.filter { !it.archived }
+        val goals = rows.mapNotNull { r -> Goals.parse(r.goal)?.let { r.path to it } }.sortedBy { it.first.lowercase() }
+        if (goals.isEmpty()) return emptyList()
+        val today = TimeDates.ymd(LocalDate.now())
+        val days = runCatching { app.tracker.days(from, minOf(to, today)) }.getOrDefault(emptyList())
+        if (days.isEmpty()) return emptyList()
+        return goals.map { (path, g) ->
+            val prog = Goals.progress(g, path, days)
+            TimeReport.GoalLine(path, g.words, prog?.first ?: 0, prog?.second ?: 0, Goals.hits(g, path, days, today)?.words.orEmpty())
+        }
+    }
 
     /**
      * Every entry, every device, with the ends worked out: an open entry that a later start closed gets that

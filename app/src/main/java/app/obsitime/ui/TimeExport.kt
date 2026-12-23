@@ -45,7 +45,9 @@ object TimeExports {
         val once = Once(tools)
         val from = span.from
         val to = span.to
+        // The report carries each goal's progress and how many days made it (a month's report is "Hit 18 of 30 days").
         suspend fun summary() = TimeReport.summarize(once.get(), from, to, tools.options().resolve)
+            .let { s -> s.copy(goals = runCatching { tools.goalLines(s.from, s.to) }.getOrDefault(emptyList())) }
         fun report(s: TimeReport.Summary) = Export.baseName(s.from, s.to, "report")
         val reportName = Export.baseName(from, to, "report")
         suspend fun data(f: ExportFormat) = tools.make(once.get(), f, span).text

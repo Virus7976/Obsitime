@@ -39,10 +39,15 @@ object TimeReport {
         val good: Int,
         val rated: Int,
         val entries: List<Line>,
+        /** Each goal in the range, when the report was made with them ([GoalLine]). */
+        val goals: List<GoalLine> = emptyList(),
     ) {
         val isDay: Boolean get() = from == to
         val isEmpty: Boolean get() = total == 0
     }
+
+    /** One goal in the report: "Reading · 30m a day · 11h of 15h · Hit 18 of 30 days". */
+    data class GoalLine(val path: String, val goal: String, val done: Int, val target: Int, val hits: String)
 
     /** A range longer than this (a year) lists no row per day: the areas and paths say it better. */
     const val MAX_DAY_ROWS = 62
@@ -172,6 +177,12 @@ object TimeReport {
         // With one level only, the paths say the same as the areas.
         if (s.byPath.map { it.name.lowercase() } != s.byArea.map { it.name.lowercase() }) table("By path", "Path", s.byPath)
 
+        if (s.goals.isNotEmpty()) {
+            append("\n## Goals\n\n| Path | Goal | Done | Days |\n| --- | --- | ---: | --- |\n")
+            for (g in s.goals) append("| ").append(cell(g.path)).append(" | ").append(cell(g.goal)).append(" | ")
+                .append(if (g.target > 0) "${TimeDates.duration(g.done)} of ${TimeDates.duration(g.target)}" else "").append(" | ").append(cell(g.hits)).append(" |\n")
+        }
+
         if (s.byTag.isNotEmpty()) {
             append("\n## By tag\n\n| Tag | Time | Share |\n| --- | ---: | ---: |\n")
             for (t in s.byTag) append("| ").append(tagCell(cell(t.name))).append(" | ").append(TimeDates.duration(t.minutes)).append(" | ").append(t.share).append("% |\n")
@@ -203,6 +214,13 @@ object TimeReport {
         if (!s.isEmpty) {
             list("By area", s.byArea)
             if (s.byPath.map { it.name.lowercase() } != s.byArea.map { it.name.lowercase() }) list("By path", s.byPath) { it.replace("/", " / ") }
+            if (s.goals.isNotEmpty()) {
+                blocks += ExportDoc.Block.Heading("Goals")
+                for (g in s.goals) {
+                    val parts = listOf(if (g.target > 0) "${TimeDates.duration(g.done)} of ${TimeDates.duration(g.target)}" else "", g.hits).filter { it.isNotEmpty() }
+                    blocks += ExportDoc.Block.Bullet("${g.path.replace("/", " / ")}:  ${g.goal}" + if (parts.isEmpty()) "" else "  (" + parts.joinToString(", ") + ")")
+                }
+            }
             list("By tag", s.byTag) { "#$it" }
             if (s.isDay) {
                 blocks += ExportDoc.Block.Heading("Entries")

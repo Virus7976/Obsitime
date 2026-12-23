@@ -69,6 +69,7 @@ import app.obsitime.data.EntryMath
 import app.obsitime.data.Goal
 import app.obsitime.data.Goals
 import app.obsitime.data.StopResult
+import app.obsitime.data.Streaks
 import app.obsitime.data.Tags
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -93,8 +94,20 @@ fun EntryHoldSheet(
     val name = TimePaths.leafOf(e.shown).ifEmpty { e.shown }
     val row = s.rows[TimePaths.keyOf(e.shown)]
     val goal = row?.goal?.let(Goals::parse)
+    // The goal's run of days in a row, from the last four months in memory, said beside the goal.
+    val today = s.today?.date ?: todayYmd()
+    val history = if (goal != null) rememberDays(TimeDates.addDays(today, -120), today) else null
+    val streak = remember(history, goal, e.shown, today) { if (goal != null && history != null) Streaks.words(goal, Streaks.of(goal, e.shown, history, today)) else null }
+    // Continue ends what runs: Undo puts that back running. On the tracker's scope, since this sheet closes at once.
+    val keep = remember { kotlinx.coroutines.CoroutineScope(app.tracker.scope.coroutineContext + kotlinx.coroutines.Dispatchers.Main) }
     val tiles = if (e.running) runningTiles(e, say, onStopped = onStopped) else listOf(
-        HoldTile("Continue", Icons.Rounded.PlayArrow) { app.tracker.start(e.shown); say.show("Started $name") },
+        HoldTile("Continue", Icons.Rounded.PlayArrow) {
+            keep.launch {
+                runCatching { app.tracker.startWithUndo(e.shown) }
+                    .onSuccess { u -> if (u != null) say.show("Started $name", "Undo") { app.tracker.undoStart(u) } else say.show("$name is already running") }
+                    .onFailure { say.show("Could not start it") }
+            }
+        },
         HoldTile("Split", Icons.Rounded.ContentCut, step = if (e.min >= 2) "split" else null) { say.show("Too short to split") },
         HoldTile("Delete", Icons.Rounded.Delete) {
             scope.launch {
@@ -106,7 +119,7 @@ fun EntryHoldSheet(
     val rows = listOfNotNull(
         HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
         onPickMore?.let { pm -> HoldRow("Pick more", Icons.Rounded.CheckCircle) { pm(e) } },
-        HoldRow(if (goal?.atLeast == false) "Limit" else "Goal", Icons.Rounded.Flag, value = goal?.words ?: "None", step = "goal"),
+        HoldRow(if (goal?.atLeast == false) "Limit" else "Goal", Icons.Rounded.Flag, value = goal?.let { g -> listOfNotNull(g.words, streak).joinToString(" · ") } ?: "None", step = "goal"),
         HoldRow("Colour", Icons.Rounded.Palette, step = "colour"),
         HoldRow(if (row?.archived == true) "Bring back to the picker" else "Archive path", Icons.Rounded.Archive) {
             val r = row ?: PathRow.empty(e.shown)

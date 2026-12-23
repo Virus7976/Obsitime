@@ -35,6 +35,11 @@ import app.obsitime.data.SettingChoices
 import app.obsitime.system.Alarms
 import app.obsi.core.ai.Ai
 import app.obsitime.system.RunAlarms
+import app.obsitime.system.UsualNudge
+import app.obsitime.data.UsualTimes
+import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimePaths
+import app.obsi.core.ui.RowAction
 
 /**
  * Notifications (design §5): when "How was it?" comes, how to rate, the gentle nudges, the evening check, the
@@ -57,6 +62,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
     // These live in the phone's own preferences, not in the shared settings, so the screen keeps its own copy.
     var leftOn by remember { mutableStateOf(RunAlarms.isOn(ctx)) }
     var leftHours by remember { mutableIntStateOf(RunAlarms.hours(ctx)) }
+    var goalOn by remember { mutableStateOf(RunAlarms.goalOn(ctx)) }
     // Coming back from the phone's Do Not Disturb access page: make the channels again so a new grant counts now.
     val dndOn = remember(tick) { DndPass.apply(ctx); DndPass.passes(ctx) }
     val leftChannel = remember(tick) {
@@ -78,13 +84,16 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                 ListRow("Add tags for me", subtitle = "Auto in AI service", value = if (ai.auto) "On" else "Off", onClick = openAi)
             }
 
-            Section("While it runs", footer = "One quiet notification with Stop at the time you put the phone down, or Keep. Always overnight too.") {
-                SwitchRow("Left running", "Asks if it still runs after $leftHours h", leftOn) { on ->
+            Section("While it runs", footer = "One quiet notification with Stop at the time you put the phone down, or when it usually ends. A path you track often asks once it runs longer than it ever does; others after the hours set here.") {
+                SwitchRow("Left running", "Asks when a task runs longer than usual", leftOn) { on ->
                     RunAlarms.setOn(ctx, on, leftHours); leftOn = on; app.tracker.refresh()
                 }
-                if (leftOn) ChoiceRow("Ask after", listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it h" }, leftHours.toString()) { v ->
+                if (leftOn) ChoiceRow("New paths ask after", listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it h" }, leftHours.toString()) { v ->
                     val h = v.toInt()
                     RunAlarms.setOn(ctx, true, h); leftHours = h; app.tracker.refresh()
+                }
+                SwitchRow("Goal reached", "One ping when a task reaches its daily goal or limit", goalOn) { on ->
+                    RunAlarms.setGoalOn(ctx, on); goalOn = on; app.tracker.refresh()
                 }
             }
 
@@ -106,6 +115,33 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                     "Show during Do Not Disturb", subtitle = "Lets reminders and the evening check through Do Not Disturb.",
                     value = if (dndOn) "On" else "Off", onClick = { DndPass.open(ctx) },
                 )
+            }
+
+            // Usual times: what you start at about this time on this weekday, learned on the phone from your days.
+            val today = st.today?.date ?: todayYmd()
+            val slots = remember(today, st.today, phone.usualOff, st.rows) { runCatching { app.tracker.usualSlots(today) }.getOrDefault(emptyList()) }
+            Section("Usual times", footer = "Learned from your own days, on this phone. A usual time is one you started at on most of the last few same weekdays.") {
+                SwitchRow("Suggest the usual task", "\"Usually Reading now\" with Start, at the time you usually begin", phone.usual) { on ->
+                    app.phone.update { it.copy(usual = on) }
+                    if (!on) UsualNudge.disarm(app)
+                    app.tracker.refresh()
+                }
+                if (phone.usual) {
+                    slots.forEach { u ->
+                        ListRow(
+                            TimePaths.leafOf(u.path).ifEmpty { u.path }, subtitle = UsualTimes.why(u, today),
+                            value = TimeDates.hhmm(u.minute),
+                            trailing = { RowAction("Stop", { app.phone.update { p -> p.copy(usualOff = p.usualOff + u.path) }; app.tracker.refresh() }) },
+                        )
+                    }
+                    if (slots.isEmpty() && phone.usualOff.isEmpty()) ListRow("Nothing usual today yet", subtitle = "Comes after a few weeks of the same weekday")
+                    phone.usualOff.forEach { p ->
+                        ListRow(
+                            TimePaths.leafOf(p).ifEmpty { p }, subtitle = "Not suggested",
+                            trailing = { RowAction("Suggest again", { UsualNudge.turnOn(app, p) }) },
+                        )
+                    }
+                }
             }
 
             Section("Lock screen and shade") {

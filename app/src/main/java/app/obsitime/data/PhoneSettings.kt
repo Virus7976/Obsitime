@@ -78,6 +78,18 @@ data class PhoneSettings(
     val onboarded: Boolean = false,
     /** The last shared settings and path rows read, so the first screen and the widgets need no file read. */
     val cachedShared: String = "",
+    /** "Usually Reading now": offer the usual task at its usual time (learned from your days, no AI). */
+    val usual: Boolean = true,
+    /** Paths never offered at their usual time ("Stop asking" on the notification), as written. */
+    val usualOff: List<String> = emptyList(),
+    /** Usual times already offered today, as "date|key@slot", so each is offered once. */
+    val usualAsked: List<String> = emptyList(),
+    /** The path each calendar event title fills a gap with, by [app.obsitime.data.CalendarFill.titleKey]. */
+    val calendarPaths: Map<String, String> = emptyMap(),
+    /** The calendars left out of gap filling, by calendar id. */
+    val calendarsOff: List<Long> = emptyList(),
+    /** Offer "Use your calendar" when filling a gap. Off once calendar access was refused. */
+    val calendarOffer: Boolean = true,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

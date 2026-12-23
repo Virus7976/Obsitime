@@ -41,8 +41,20 @@ object RunningNotice {
         return if (earlier > 0) "$since · ${TimeDates.duration(earlier)} earlier today" else since
     }
 
-    /** Posts or updates the timer. False when notifications are off. */
-    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean): Boolean {
+    /**
+     * The paths to put on the card as Start buttons: the likeliest next ones, never what runs, at most two.
+     * Pure, for tests.
+     */
+    fun switchPicks(run: String, next: List<String>): List<String> {
+        val key = TimePaths.keyOf(run)
+        return next.filter { TimePaths.keyOf(it).let { k -> k.isNotEmpty() && k != key } }.distinctBy { TimePaths.keyOf(it) }.take(2)
+    }
+
+    /**
+     * Posts or updates the timer. False when notifications are off. [next]: the likeliest next paths; the two best
+     * become Start buttons (on the phone, the lock screen and a watch), so switching needs no search.
+     */
+    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList()): Boolean {
         TimeChannels.ensure(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
@@ -61,6 +73,14 @@ object RunningNotice {
             if (recents.isNotEmpty()) setChoices(recents.take(5).toTypedArray())
         }.build()
         val switchWear = NoticeKit.broadcast(context, t.receiver, 9104, TimeActions.SWITCH_TYPED, mutable = true)
+        val picks = switchPicks(run.shown, next)
+        val starts: List<() -> Notification.Action> = picks.mapIndexed { i, p ->
+            val pi = NoticeKit.broadcast(context, t.receiver, 9106 + i, TimeActions.START) {
+                putString(TimeActions.EXTRA_PATH, p)
+                putString(TimeActions.EXTRA_FROM, "running")
+            }
+            ({ action(android.R.drawable.ic_media_play, TimeActions.startLabel(p), pi).build() })
+        }
         val category = if (Build.VERSION.SDK_INT >= 31) "stopwatch" else Notification.CATEGORY_STATUS
         fun timer() = Notification.Builder(context, TimeChannels.RUNNING)
             .setSmallIcon(t.smallIcon)
@@ -78,11 +98,16 @@ object RunningNotice {
             .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())
-            .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
-            .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).setAllowGeneratedReplies(false).build())
+            .apply {
+                // Three buttons fit: Stop, then the two likeliest next paths. With fewer, Switch (search) and Note.
+                starts.forEach { addAction(it()) }
+                if (starts.size < 2) addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
+                if (starts.isEmpty()) addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).setAllowGeneratedReplies(false).build())
+            }
             .extend(
                 Notification.WearableExtender()
                     .addAction(stopAction(context, stop).build())
+                    .apply { starts.forEach { addAction(it()) } }
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),
             )

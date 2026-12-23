@@ -109,4 +109,63 @@ object Goals {
 
     /** True when a limit has been passed. */
     fun over(g: Goal, done: Int, target: Int): Boolean = !g.atLeast && done > target
+
+    /**
+     * How many of the days (or weeks) in [days] reached [g] for [path]: the monthly report's "Hit 18 of 22 days".
+     * - Daily goals count only their weekdays. Today counts once reached; until then it is still open and left out
+     *   (a limit already passed today counts as missed at once).
+     * - A limit counts only days with something tracked: there is no telling an empty day was kept.
+     * - Weekly goals count the weeks that start inside [days]; the week still running only once reached.
+     * Null for a monthly goal, or when nothing counts.
+     */
+    fun hits(g: Goal, path: String, days: List<Day>, today: String): GoalHits? {
+        val key = TimePaths.keyOf(path)
+        val list = days.filter { it.date <= today }
+        if (list.isEmpty()) return null
+        fun kept(done: Int, tracked: Boolean) = if (g.atLeast) done >= g.minutes else tracked && done <= g.minutes
+        var hit = 0
+        var of = 0
+        when (g.per) {
+            "day" -> for (d in list) {
+                if (!g.countsOn(d.date)) continue
+                val done = d.rolled[key] ?: 0
+                val tracked = d.total > 0
+                if (!g.atLeast && !tracked) continue
+                val ok = kept(done, tracked)
+                if (d.date == today && !ok && (g.atLeast || done <= g.minutes)) continue
+                of++
+                if (ok) hit++
+            }
+            "week" -> {
+                val by = list.associateBy { it.date }
+                val first = list.minOf { it.date }
+                val last = list.maxOf { it.date }
+                val starts = list.map { TimeDates.weekStartOf(it.date) }.distinct().filter { it >= first }
+                for (w in starts) {
+                    val week = (0..6).map { TimeDates.addDays(w, it) }.filter { it <= today }
+                    val done = week.sumOf { by[it]?.rolled?.get(key) ?: 0 }
+                    val tracked = week.any { (by[it]?.total ?: 0) > 0 }
+                    if (!g.atLeast && !tracked) continue
+                    val ok = kept(done, tracked)
+                    val current = TimeDates.addDays(w, 6) >= today
+                    // A week cut off by the end of the range is not judged on half its days.
+                    if (!current && TimeDates.addDays(w, 6) > last) continue
+                    if (current && !ok && (g.atLeast || done <= g.minutes)) continue
+                    of++
+                    if (ok) hit++
+                }
+            }
+            else -> return null
+        }
+        return if (of == 0) null else GoalHits(hit, of, g.per, g.atLeast)
+    }
+}
+
+/** [hit] of [of] days (or weeks) reached a goal or kept a limit. */
+data class GoalHits(val hit: Int, val of: Int, val per: String, val atLeast: Boolean) {
+    /** "Hit 18 of 22 days", "Kept on 20 of 22 days", "Hit 3 of 4 weeks". */
+    val words: String get() {
+        val unit = if (per == "week") (if (of == 1) "week" else "weeks") else (if (of == 1) "day" else "days")
+        return (if (atLeast) "Hit $hit of $of " else "Kept on $hit of $of ") + unit
+    }
 }

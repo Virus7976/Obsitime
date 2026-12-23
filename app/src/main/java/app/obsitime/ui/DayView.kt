@@ -70,9 +70,11 @@ import app.obsi.core.ui.pathColour
 import app.obsi.core.ui.rememberSheetOrigin
 import app.obsi.core.ui.sheetOrigin
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.CalFill
 import app.obsitime.data.DateSpan
 import app.obsitime.data.DayStrip
 import app.obsitime.data.Goals
+import app.obsitime.data.Overlaps
 import app.obsitime.data.ReviewMath
 import app.obsitime.data.Seg
 
@@ -148,6 +150,8 @@ fun DayView(
             val past = rememberPast(d)
             val isToday = d == today
             val nowMin = if (isToday) minuteNow(nowMs) else null
+            // Two phones tracking at once leave the same minutes in two entries: shown here, only when there are some.
+            val overlaps = remember(day) { day?.let { Overlaps.find(it) }.orEmpty() }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 120.dp)) {
                 if (day == null) return@LazyColumn
                 val segs = DayStrip.segments(day, nowMin, gaps = true)
@@ -155,7 +159,7 @@ fun DayView(
                 if (day.entries.isEmpty() && day.spill.isEmpty()) {
                     item("empty") {
                         EmptyState(
-                            Icons.Rounded.Today, "Nothing tracked", "Add what you did, and it shows here.",
+                            Icons.Rounded.Today, "Nothing tracked", "Add what you did, and it shows here. Swipe sideways for the days around it.",
                             action = "Add past entry", onAction = { onAdd(EntryDraft(d, "", 9 * 60, 10 * 60)) },
                         )
                     }
@@ -188,6 +192,7 @@ fun DayView(
                         }
                     }
                 }
+                if (overlaps.isNotEmpty()) item("overlaps") { OverlapRows(overlaps, say, Modifier.padding(top = Space.s)) }
                 item("list") {
                     GroupCard(Modifier.padding(top = Space.s)) {
                         segs.filter { it.entry != null || it.minutes >= 5 }.forEach { seg ->
@@ -199,7 +204,7 @@ fun DayView(
                                 val guess = (if (isToday) s.guesses[seg.start] else null)?.path
                                     ?: remember(d, seg.start, seg.end, past) { runCatching { GapGuess.guess(d, Gap(seg.start, seg.end), past)?.path }.getOrNull() }
                                 GapRow(seg, guess, onFill = { fill = d to seg }, onGuess = guess?.let { g ->
-                                    { app.tracker.add(d, g, seg.start, seg.end); say.show("Filled with ${TimePaths.leafOf(g)}") }
+                                    { fillGap(app, say, d, g, seg) }
                                 })
                             }
                         }
@@ -229,6 +234,17 @@ fun DayView(
     }
     fill?.let { (d, seg) ->
         FillSheet(d, seg, rememberGuess(d, seg), say, onClose = { fill = null }, onDetails = { draft -> fill = null; onAdd(draft) })
+    }
+}
+
+/** Fills a gap with [path], with Undo (the new entry goes again). */
+fun fillGap(app: ObsiTimeApp, say: Say, date: String, path: String, seg: Seg) {
+    // The tracker's own scope: the sheet that asked may already be gone when the write ends.
+    val scope = app.tracker.scope
+    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+        runCatching { app.tracker.addNow(date, path, seg.start, seg.end) }
+            .onSuccess { id -> say.show("Filled with ${TimePaths.leafOf(path).ifEmpty { path }}", "Undo") { scope.launch { runCatching { app.tracker.removeNow(date, id) } } } }
+            .onFailure { say.show("Could not fill it") }
     }
 }
 
@@ -283,15 +299,24 @@ fun FillSheet(date: String, seg: Seg, guess: String?, say: Say, onClose: () -> U
     val s by app.tracker.state.collectAsState()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var step by remember { mutableStateOf<String?>(null) }
+    var calPick by remember { mutableStateOf<CalFill?>(null) }
     fun fillWith(p: String) {
-        app.tracker.add(date, TimePaths.cleanPath(p), seg.start, seg.end)
         onClose()
-        say.show("Filled with ${TimePaths.leafOf(p).ifEmpty { p }}")
+        fillGap(app, say, date, TimePaths.cleanPath(p), seg)
+    }
+    // A calendar event's part of the gap, with its path; the path is remembered for that title.
+    fun fillEvent(f: CalFill, p: String) {
+        rememberCalendarPath(app, f.title, p)
+        onClose()
+        fillGap(app, say, date, TimePaths.cleanPath(p), seg.copy(start = f.start, end = f.end, entry = null))
     }
     val picks = (listOfNotNull(guess) + s.recents).distinctBy { TimePaths.keyOf(it) }.take(5)
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
-            if (page == "pick") TimePathPicker(
+            if (page == "cal") TimePathPicker(
+                known = s.known, recents = s.recents, rows = s.rows, title = calPick?.title ?: "Event",
+                onBack = { step = null }, onPick = { p, _ -> calPick?.let { fillEvent(it, p) } ?: fillWith(p) },
+            ) else if (page == "pick") TimePathPicker(
                 known = s.known, recents = s.recents, rows = s.rows, title = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)}",
                 onBack = { step = null }, onPick = { p, _ -> fillWith(p) },
             ) else Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -307,6 +332,7 @@ fun FillSheet(date: String, seg: Seg, guess: String?, say: Say, onClose: () -> U
                     }
                     ListRow("Something else", icon = Icons.Rounded.Search, onClick = { step = "pick" })
                     ListRow("With details", subtitle = "Rating, tags, note", icon = Icons.Rounded.Edit, onClick = { onDetails(EntryDraft(date, guess.orEmpty(), seg.start, seg.end)) })
+                    CalendarGapRows(date, seg, onFill = { f -> f.path?.let { fillEvent(f, it) } }, onPick = { f -> calPick = f; step = "cal" })
                 }
             }
         }

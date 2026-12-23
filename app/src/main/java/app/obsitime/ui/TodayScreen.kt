@@ -112,6 +112,8 @@ import app.obsi.core.ui.reduceMotion
 import app.obsi.core.ui.sideScrub
 import app.obsi.core.ui.swipeAway
 import app.obsitime.data.GestureMath
+import app.obsitime.data.Overlaps
+import androidx.compose.material.icons.rounded.CallMerge
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -127,6 +129,10 @@ object TimeLogNav {
     /** Tap the title, or the Time log tab while on it: back to the top, with today open. */
     val askTop = MutableStateFlow(false)
     fun toTop() { askTop.value = true }
+
+    /** A keyboard shortcut for the time log (see Keys.kt): "start", "stop", "switch", "resume" or "day". */
+    val askKey = MutableStateFlow<String?>(null)
+    fun key(what: String) { askKey.value = what }
 }
 
 /**
@@ -168,6 +174,10 @@ fun TodayScreen(
         listOfNotNull(todayDay?.takeIf { it.entries.isNotEmpty() }) + older.asReversed().filter { it.entries.isNotEmpty() }
     }
 
+    // Days of the last two weeks where two entries claim the same minutes, newest first.
+    val overlapDays = remember(todayDay, older) {
+        (listOfNotNull(todayDay) + older.takeLast(14)).filter { Overlaps.find(it).isNotEmpty() }.map { it.date }.distinct().sortedDescending()
+    }
     val open = remember { mutableStateMapOf<String, Boolean>() }
     fun isOpen(d: String) = open[d] ?: (d == today)
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -300,6 +310,17 @@ fun TodayScreen(
                     }
                 }
             }
+            // Two phones tracked the same minutes (synced later): one row while it lasts, into the day to fix it.
+            if (overlapDays.isNotEmpty() && picked.isEmpty()) item("overlaps") {
+                GroupCard(Modifier.padding(bottom = Space.s)) {
+                    ListRow(
+                        if (overlapDays.size == 1) dayTitle(overlapDays.first(), today).let { t -> if (t == "Today" || t == "Yesterday") "Times overlap ${t.lowercase()}" else "Times overlap on $t" } else "Times overlap on ${overlapDays.size} days",
+                        subtitle = "Two entries count the same minutes. Tap to fix",
+                        icon = Icons.Rounded.CallMerge,
+                        onClick = { dayView = overlapDays.first() },
+                    )
+                }
+            }
             if (s.loaded && days.isEmpty()) item("empty") {
                 // Until the first entry: one quiet line on where it will go, so the first tap holds no surprise.
                 val goes = when {
@@ -383,6 +404,18 @@ fun TodayScreen(
             androidx.compose.runtime.derivedStateOf {
                 val e = lastEndedNow
                 if (runNow == null && e != null && minuteNow(resumeTick.value) - e.until in 0..ResumeMinutes) e else null
+            }
+        }
+        // Keyboard shortcuts (a tablet or Chromebook keyboard): the same actions as the buttons here.
+        val askKey by TimeLogNav.askKey.collectAsState()
+        LaunchedEffect(askKey) {
+            val k = askKey ?: return@LaunchedEffect
+            TimeLogNav.askKey.value = null
+            when (k) {
+                "start", "switch" -> { pick = PickFor(if (s.running == null) "Start" else "Switch task") }
+                "stop" -> { scope.launch { onStopped(app.tracker.stopInApp()) } }
+                "resume" -> { val e = resume; if (e != null) scope.launch { app.tracker.resumeNow(e); Haptics.start(view) } else say.show("Nothing to resume") }
+                "day" -> { dayView = today }
             }
         }
         Column(

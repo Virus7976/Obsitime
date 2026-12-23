@@ -25,7 +25,14 @@ class TimeReceiver : BroadcastReceiver() {
             refresh(app, intent)
             return
         }
+        // Usual times: the alarm, and Stop asking / Undo on its card. Not core actions, so they are handled here.
+        when (intent.action) {
+            UsualNudge.ALARM -> { hold(app) { app.tracker.usualCheck() }; return }
+            UsualNudge.OFF -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOff(app, it) }; return }
+            UsualNudge.ON -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOn(app, it) }; return }
+        }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
+        if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)
         val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
         // A path started from a card after a stop ("Start Eating"): that card has done its job.
         if (act is Act.Start && extras[TimeActions.EXTRA_FROM] == "notification") {
@@ -53,6 +60,14 @@ class TimeReceiver : BroadcastReceiver() {
                 Widgets.settled(app)
                 done.finish()
             }
+        }
+    }
+
+    /** Runs [block] with the broadcast held open, within its time limit. */
+    private fun hold(app: ObsiTimeApp, block: suspend () -> Unit) {
+        val done = goAsync()
+        app.tracker.scope.launch {
+            try { withTimeoutOrNull(9_000) { block() } } finally { done.finish() }
         }
     }
 

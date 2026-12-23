@@ -95,6 +95,11 @@ import app.obsitime.data.LogFilter
 import app.obsitime.data.Range
 import app.obsitime.data.Ranges
 import app.obsitime.data.ReviewMath
+import app.obsitime.data.Compare
+import app.obsitime.data.Goals
+import app.obsitime.data.YearMath
+import app.obsi.core.ui.pathColour
+import app.obsitime.data.Streaks
 
 /**
  * Review (brief "Review"): was the time worth it? A range you step or swipe (day, week, month, year or your own
@@ -258,6 +263,11 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     var open by rememberSaveable(r) { mutableStateOf("") }
     val (good, total) = remember(list) { ReviewMath.worth(list) }
     val rated = remember(list) { ReviewMath.rated(list) }
+    // Against the range before, fairly: a week still running is held against last week up to this weekday and time.
+    val prior = remember(r, today) { Compare.prior(r, today, 0).first }
+    val priorDays = rememberDays(prior.from, prior.to)?.takeIf { it.firstOrNull()?.date == prior.from }
+    val cmp = remember(list, priorDays, r, today) { priorDays?.let { Compare.compare(r, list, it, today, minuteNow(System.currentTimeMillis())) } }
+    val cmpWords = cmp?.let { Compare.words(it, r, today) }
 
     val scroll = rememberScrollState()
     val still = reduceMotion()
@@ -266,7 +276,8 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 120.dp)) {
         if (total == 0) {
             EmptyState(Icons.Rounded.Insights, "Nothing tracked here", "Track a few days and this fills in. Step back with the arrow or a swipe.")
-            YearOfWorth(r, today, onDay)
+            GoalsSection(r, today, list, s.rows, onLog)
+            YearOfWorth(r, today, onDay, open)
             return@Column
         }
         // The one number, and the ring that says how much of it was good.
@@ -278,7 +289,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
         ) {
             Column(Modifier.weight(1f)) {
                 Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
-                Text("tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (cmpWords != null) "tracked · " + cmpWords.replaceFirstChar { it.lowercase() } else "tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (rated > 0) ValueRing(
                 "${ReviewMath.percent(good, rated)}%", good.toFloat() / rated, size = 64.dp,
@@ -297,6 +308,21 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
                 PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) })
             }
         }
+
+        // What moved most against the range before: only when something moved by half an hour or more.
+        val changes = cmp?.changes.orEmpty()
+        if (changes.isNotEmpty()) Section("Most changed from ${Compare.priorName(r, today)}") {
+            changes.take(5).forEach { c ->
+                ListRow(
+                    TimePaths.leafOf(c.path).ifEmpty { c.path },
+                    subtitle = "${TimeDates.duration(c.now)}, was ${TimeDates.duration(c.before)}",
+                    value = Compare.signed(c.delta),
+                    onClick = { onLog(LogFilter(path = c.path, range = r)) },
+                )
+            }
+        }
+
+        GoalsSection(r, today, list, s.rows, onLog)
 
         Section("Worth it", footer = if (rated == 0) "Rate entries Bad, OK or Good when you stop, and this fills in." else null) {
             if (rated > 0) {
@@ -329,13 +355,52 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             gaps.take(7).forEach { (d, m) -> ListRow(dayTitle(d, today), value = TimeDates.duration(m), onClick = { onDay(d) }) }
         }
 
-        YearOfWorth(r, today, onDay)
+        YearOfWorth(r, today, onDay, open)
 
         // The way out: one row, at the end, where you finish reading the range.
         Section("Save and share") {
             androidx.compose.foundation.layout.Box(exportModifier) {
                 ListRow("Report, spreadsheet, calendar", subtitle = "PDF, Markdown, CSV, ICS and the time files", icon = Icons.Rounded.Share, onClick = onExport)
             }
+        }
+    }
+}
+
+/**
+ * Every goal and limit, with how far along it is in this range and its run of days (or weeks) in a row. Shows
+ * only when some path has a goal; a goal with nothing tracked still shows, since that is the one to notice.
+ * Tap a row for its entries.
+ */
+@Composable
+private fun GoalsSection(r: Range, today: String, list: List<app.obsi.core.time.Day>, rows: Map<String, app.obsi.core.time.PathRow>, onLog: (LogFilter) -> Unit) {
+    val goals = remember(rows) {
+        rows.values.filter { !it.archived }.mapNotNull { row -> Goals.parse(row.goal)?.let { row.path to it } }.sortedBy { it.first.lowercase() }
+    }
+    if (goals.isEmpty()) return
+    // Runs are counted back from today over the last four months kept in memory.
+    val history = rememberDays(TimeDates.addDays(today, -120), today)
+    Section("Goals") {
+        goals.forEach { (path, g) ->
+            val prog = remember(list, path, g) { Goals.progress(g, path, list) }
+            val streak = remember(history, path, g, today) { history?.let { Streaks.of(g, path, it, today) } ?: 0 }
+            // Over a month or more: how many days (or weeks) made it, the report's one line per goal.
+            val hits = remember(list, path, g, today, r.kind) { if (r.kind == "day") null else Goals.hits(g, path, list, today)?.takeIf { it.of >= 2 } }
+            val (done, target) = prog ?: (0 to 0)
+            val over = prog != null && Goals.over(g, done, target)
+            ListRow(
+                TimePaths.leafOf(path).ifEmpty { path },
+                subtitle = listOfNotNull(g.words, hits?.words, Streaks.words(g, streak)).joinToString(" · "),
+                value = if (prog != null) "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" else null,
+                onClick = { onLog(LogFilter(path = path, range = r)) },
+                trailing = if (prog == null) null else ({
+                    ValueRing(
+                        "${ReviewMath.percent(done, target).coerceAtMost(99)}", Goals.fill(done, target),
+                        Modifier.padding(start = Space.s, end = Space.s),
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",
+                    )
+                }),
+            )
         }
     }
 }
@@ -369,19 +434,43 @@ private fun HourStrip(hours: List<Double?>, onHour: (Int) -> Unit) {
  * a faint cell for a day tracked but not rated. Tap a cell for that day.
  */
 @Composable
-private fun YearOfWorth(r: Range, today: String, onDay: (String) -> Unit) {
+private fun YearOfWorth(r: Range, today: String, onDay: (String) -> Unit, open: String = "") {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val st by app.tracker.state.collectAsState()
+    // One path's year: follows the path opened in Where it went, or the one picked on the section's own button.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    val path = picked ?: open
     val year = r.from.take(4).toIntOrNull() ?: return
     val yearDays = rememberDays("%04d-01-01".format(year), minOf("%04d-12-31".format(year), today)) ?: return
     val list = remember(yearDays, year, today) { runCatching { ReviewMath.year(yearDays, year, today) }.getOrNull() } ?: return
     if (list.none { it.tracked > 0 }) return
+    val goal = remember(path, st.rows) { st.rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)?.takeIf { it.per == "day" && it.atLeast } }
+    val py = remember(yearDays, year, today, path, goal) { if (path.isEmpty()) null else runCatching { YearMath.pathYear(yearDays, year, today, path, goal?.minutes) }.getOrNull() }
+    val tint = if (path.isEmpty()) MaterialTheme.colorScheme.primary else pathColour(path, st.rows)
     val scheme = MaterialTheme.colorScheme
     val goodDays = list.count { (it.good ?: 0f) >= 0.5f }
-    Section("$year, a cell a day", footer = if (goodDays > 0) "$goodDays days mostly good" else "Rate entries to colour the days.") {
+    if (choosing) QuickPick(
+        "A path's year",
+        listOf(PickItem("", "All paths", subtitle = "How good each day was")) + st.known.map { PickItem(it, TimePaths.leafOf(it).ifEmpty { it }, subtitle = TimePaths.parentOf(it)) },
+        path, onPick = { picked = it.id; choosing = false }, onDismiss = { choosing = false }, placeholder = "Type a path",
+    )
+    val leaf = TimePaths.leafOf(path).ifEmpty { path }
+    Section(
+        if (path.isEmpty()) "$year, a cell a day" else "$leaf, $year",
+        footer = when {
+            py != null -> if (py.days == 0) "Nothing on $leaf this year." else py.words + if (goal != null) " · full cells reached ${TimeDates.duration(goal.minutes)}" else ""
+            goodDays > 0 -> "$goodDays days mostly good"
+            else -> "Rate entries to colour the days."
+        },
+        action = { RowAction(if (path.isEmpty()) "All paths" else leaf, { choosing = true }) },
+    ) {
+        val cells = py?.cells
         val first = TimeDates.parseYmd(list.first().date) ?: return@Section
         val lead = first.dayOfWeek.value - 1
         Canvas(
             Modifier.fillMaxWidth().height(96.dp).padding(Space.l)
-                .semantics { contentDescription = "$year, one cell a day. $goodDays days mostly good." }
+                .semantics { contentDescription = if (py != null) "$leaf in $year, one cell a day. ${py.words}" else "$year, one cell a day. $goodDays days mostly good." }
                 .pointerInput(list) {
                     detectTapGestures { o ->
                         val cols = (lead + list.size + 6) / 7
@@ -400,7 +489,9 @@ private fun YearOfWorth(r: Range, today: String, onDay: (String) -> Unit) {
                 val k = i + lead
                 val col = k / 7
                 val row = k % 7
+                val pc = cells?.getOrNull(i)
                 val colour: Color = when {
+                    cells != null -> if (pc != null && pc.minutes > 0) tint.copy(alpha = pc.fill) else scheme.surfaceContainerHighest
                     c.good != null -> scheme.primary.copy(alpha = 0.2f + 0.8f * c.good)
                     c.tracked > 0 -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
                     else -> scheme.surfaceContainerHighest

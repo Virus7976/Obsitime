@@ -7,7 +7,7 @@
     <string name="widget_one">One task</string>
     <string name="widget_one_about">One path. Tap to start, tap again to stop.</string>
     <string name="widget_now">Now</string>
-    <string name="widget_now_about">What runs now, with Stop.</string>
+    <string name="widget_now_about">What runs now, with Stop. Make it taller for four paths to start in one tap.</string>
     <string name="widget_start">Start…</string>
     <string name="widget_stop">Stop</string>
     <string name="widget_empty">Pick a path in ObsiTime and it shows here.</string>

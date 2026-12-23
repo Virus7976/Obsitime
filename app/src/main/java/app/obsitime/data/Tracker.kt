@@ -22,6 +22,7 @@ import app.obsi.core.time.GapGuess
 import app.obsi.core.time.Guess
 import app.obsi.core.time.Lines
 import app.obsi.core.time.NextPaths
+import app.obsi.core.time.Now
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.PlainFormatter
 import app.obsi.core.time.SafTimeIo
@@ -46,7 +47,9 @@ import app.obsitime.system.RunAlarms
 import app.obsitime.system.RunningNotice
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
+import app.obsitime.system.UsualNudge
 import app.obsitime.widget.Widgets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -415,7 +418,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(
-                vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> msOf(r.date, r.start) } ?: 0L,
+                vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next,
@@ -474,8 +477,14 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun days(from: String, to: String): List<Day> =
         cachedDays(from, to) ?: work { cachedDays(from, to) ?: store.days(from, to).also { keep(it) } }
 
-    fun msOf(date: String, minute: Int): Long =
-        (TimeDates.parseYmd(date) ?: LocalDate.now()).atStartOfDay(zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
+    /** The days read fresh from the store (today refreshed first), never from the cache: for planning writes. */
+    suspend fun freshDays(from: String, to: String): List<Day> = work {
+        refreshNow()
+        store.days(from, to).also { keep(it) }
+    }
+
+    /** A wall-clock minute of [date] as a real moment, right on the two daylight-saving days too ([WallClock]). */
+    fun msOf(date: String, minute: Int): Long = WallClock.msOf(date, minute, zone)
 
     /** What runs now, for the other Obsi apps. */
     fun now(): TimeNow? = _state.value.running?.let { r ->
@@ -492,14 +501,113 @@ class Tracker(private val app: ObsiTimeApp) {
         if (run != null && run.id != p.dismissedId) {
             // Today's minutes before this entry: they do not change while it runs, so the text never goes stale.
             val earlier = s.today?.let { d -> (d.total - d.entries.filter { it.running }.sumOf { it.min }).coerceAtLeast(0) } ?: 0
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate)
+            // The two likeliest next paths go on the card as Start buttons, so a switch needs no unlock or search.
+            val next = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next)
         } else TimeNotifications.cancelRunning(app)
         Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
         TimeTile.ask(app)
         Shortcuts.update(app, s.next.ifEmpty { s.recents }, s.rows)
         TimeShare.tell(app, now())
-        RunAlarms.follow(app, run?.id, s.runningStartMs)
+        RunAlarms.follow(
+            app, run?.id, s.runningStartMs, run?.let { usualFor(it.shown) },
+            // The same lateness goalUp allows: a goal just passed keeps its alarm (same key, so no re-arm, no second ping).
+            run?.let { GoalPing.next(it, s.rows, s.today, s.runningStartMs, System.currentTimeMillis(), lateMs = 90 * 60_000L) },
+        )
+        // Something new started (here, on the widget or the desktop): a usual-time card has had its answer.
+        if (run != null && run.id != lastRunId) UsualNudge.cancel(app)
+        lastRunId = run?.id.orEmpty()
+        runCatching { armUsual() }
+    }
+
+    @Volatile private var lastRunId = ""
+
+    // ------------------------------------------------------------ Usual times
+
+    @Volatile private var usualMemo: Pair<String, List<UsualSlot>>? = null
+
+    /** The usual times of [date], learned from the six weeks before it as kept in memory (never a read). */
+    fun usualSlots(date: String): List<UsualSlot> {
+        val p = app.phone.value
+        val rows = _state.value.rows
+        val key = "$date|${_history.value.version}|${p.usualOff}|${rows.hashCode()}"
+        usualMemo?.takeIf { it.first == key }?.let { return it.second }
+        val days = (1..UsualTimes.WEEKS * 7).mapNotNull { cache[TimeDates.addDays(date, -it)] }
+        val off = p.usualOff.map { TimePaths.keyOf(it) }.toSet()
+        return UsualTimes.learn(days, date, rows, off).also { usualMemo = key to it }
+    }
+
+    private fun askedToday(date: String): Set<String> =
+        app.phone.value.usualAsked.filter { it.startsWith("$date|") }.map { it.substringAfter('|') }.toSet()
+
+    /** The alarm for the next usual time today (or none), after every change. */
+    private fun armUsual() {
+        if (!app.phone.value.usual) { UsualNudge.disarm(app); return }
+        val now = store.nowPoint()
+        val slots = usualSlots(now.date)
+        val asked = askedToday(now.date)
+        UsualNudge.arm(app, now.date, slots, now.minute, asked, usualRetry(now.date, now.minute, slots, asked))
+    }
+
+    /**
+     * A usual time due now but held back (what runs has not run half an hour, or Do Not Disturb, or outside awake
+     * hours): the minute to look again, within the slot's window, so it is not lost until the next usual time.
+     * Days off and Quiet today last all day, so they never retry. From memory only.
+     */
+    private fun usualRetry(date: String, minute: Int, slots: List<UsualSlot>, asked: Set<String>): Int? {
+        val s = _state.value
+        if (date in s.shared.daysOff || app.phone.value.quietDate == date) return null
+        val run = s.running
+        val pending = UsualTimes.due(slots, minute, s.today, run?.shown, asked) ?: return null
+        val settled = run == null || System.currentTimeMillis() - s.runningStartMs >= 30 * 60_000L
+        val settleAt = if (settled) null else WallClock.pointOf(s.runningStartMs + 30 * 60_000L, zone).let { (d, m) -> if (d == date) m else minute + 1 }
+        return UsualTimes.retryAt(pending, minute, settleAt)
+    }
+
+    /**
+     * The usual-time alarm: offers the usual task when it is due and nothing stands in the way. While something
+     * else runs it asks only once that has run half an hour, so it never interrupts what you just started.
+     */
+    suspend fun usualCheck() {
+        if (!app.phone.value.usual) { UsualNudge.disarm(app); return }
+        if (!_state.value.loaded) runCatching { load() }
+        work {
+            clearCache()
+            refreshNow()
+            val p = app.phone.value
+            val s = _state.value
+            val now = store.nowPoint()
+            // Six weeks before today, read once when a cold start has not warmed them yet.
+            val from = TimeDates.addDays(now.date, -UsualTimes.WEEKS * 7)
+            val to = TimeDates.addDays(now.date, -1)
+            if (cachedDays(from, to) == null) runCatching { keep(store.days(from, to)) }
+            usualMemo = null
+            val slots = usualSlots(now.date)
+            val asked = askedToday(now.date)
+            val run = s.running
+            val blocked = now.date in s.shared.daysOff || !TimeActions.isAwake(now.minute, s.shared.awake) ||
+                p.quietDate == now.date || DndPass.hidesNudge(app)
+            val settled = run == null || System.currentTimeMillis() - s.runningStartMs >= 30 * 60_000L
+            val slot = if (blocked || !settled) null else UsualTimes.due(slots, now.minute, s.today, run?.shown, asked)
+            if (slot != null) {
+                UsualNudge.post(app, slot, now.date, switching = run != null, private = p.privateLock)
+                val mark = now.date + "|" + UsualTimes.askKey(slot)
+                app.phone.update { q -> q.copy(usualAsked = q.usualAsked.filter { it.startsWith(now.date + "|") } + mark) }
+            }
+            val askedNow = asked + listOfNotNull(slot?.let { UsualTimes.askKey(it) })
+            UsualNudge.arm(app, now.date, slots, now.minute, askedNow, usualRetry(now.date, now.minute, slots, askedNow))
+        }
+    }
+
+    /**
+     * How long [path] usually runs, from the last six weeks kept in memory (never a read), so Left running can
+     * ask when this path has gone on longer than it ever does. Null with too little history.
+     */
+    fun usualFor(path: String): UsualLength.Usual? {
+        val today = _state.value.today?.date ?: return null
+        val days = (1..42).mapNotNull { cache[TimeDates.addDays(today, -it)] } + listOfNotNull(_state.value.today)
+        return UsualLength.of(days, path)
     }
 
     // ------------------------------------------------------------ Changes
@@ -708,10 +816,36 @@ class Tracker(private val app: ObsiTimeApp) {
         before
     }
 
-    /** Puts entries back as they were before [editMany] (its Undo): path, rating and note. */
-    fun revertMany(before: List<Pair<String, Entry>>) = launch {
+    /**
+     * Shifts entries [by] minutes ([BulkShift]), each read as a counted day entry so an open-ended one closed by the
+     * next start gets an explicit end. Returns Undo's entries and the ids given an end here (Undo opens them again).
+     */
+    suspend fun shiftMany(keys: List<Pair<String, String>>, by: Int, today: String, nowMinute: Int): Pair<List<Pair<String, Entry>>, Set<String>> = work {
+        val before = ArrayList<Pair<String, Entry>>()
+        val closed = HashSet<String>()
+        for ((date, id) in keys) {
+            val d = store.day(date).entries.firstOrNull { it.id == id } ?: continue
+            val until = d.until.takeIf { d.end == null && !d.running }
+            val c = BulkShift.edit(d.entry, by, today, nowMinute, until) ?: continue
+            runCatching {
+                sEdit(date, id, c)
+                before += date to d.entry
+                if (until != null) closed += id
+            }
+        }
+        refreshNow(recents = true)
+        before to closed
+    }
+
+    /**
+     * Puts entries back as they were before [editMany] (its Undo): path, rating, note and times. An end is put
+     * back only when there was one, so an entry stopped since is never opened again; [reopen] are the ids the
+     * change itself gave an end ([shiftMany]), which go back to having none.
+     */
+    fun revertMany(before: List<Pair<String, Entry>>, reopen: Set<String> = emptySet()) = launch {
         for ((date, e) in before) runCatching {
-            sEdit(date, e.id, Edit(path = e.path, rating = e.rating, clearRating = e.rating == null, note = e.note))
+            val clear = e.end == null && e.id in reopen
+            sEdit(date, e.id, Edit(path = e.path, start = e.start, end = e.end, clearEnd = clear, rating = e.rating, clearRating = e.rating == null, note = e.note))
         }
         refreshNow(recents = true)
     }
@@ -893,6 +1027,25 @@ class Tracker(private val app: ObsiTimeApp) {
         e.id
     }
 
+    /**
+     * Adds many finished entries at once (calendar fills), one read at the end. Returns each as (date, id), for one
+     * Undo with [removeMany]. A fill with no path is skipped.
+     */
+    suspend fun addMany(list: List<CalFill>): List<Pair<String, String>> = work {
+        val out = ArrayList<Pair<String, String>>()
+        for (f in list) {
+            val path = f.path?.let { TimePaths.cleanPath(it) }?.takeIf { it.isNotEmpty() } ?: continue
+            // The plan may be stale: fit each fill to the day as it is now, never at or after a running start.
+            val run = runCatching { store.running() }.getOrNull()?.let { Now(it.date, it.start) }
+            val day = runCatching { store.day(f.date) }.getOrNull() ?: continue
+            for (piece in CalendarFill.fit(f, day, run)) {
+                runCatching { out += f.date to sAdd(f.date, Entry("", piece.start, piece.end, path, null, "")).id }
+            }
+        }
+        refreshNow(recents = true)
+        out
+    }
+
     /** The note a day's time is written in (its daily note, or the month or year file), for "Open in Obsidian". */
     fun sourcePathFor(date: String): String? = if (linked) runCatching { store.sourceFor(date).path }.getOrNull() else null
 
@@ -966,6 +1119,85 @@ class Tracker(private val app: ObsiTimeApp) {
             }
         }
         // The running notice, widgets and tile follow from the state (publish).
+        refreshNow()
+    }
+
+    /** What an overlap fix changed: every entry as it was before, and the ids of pieces it added (a cut's tail). */
+    /**
+     * What Undo of an overlap fix needs: [before] each entry as it was right before it changed, [added] the pieces
+     * made. Built as the fix goes, so a fix that fails half way ([failed]) still undoes what did land.
+     */
+    data class FixUndo(val before: List<Pair<String, Entry>>, val added: List<Pair<String, String>>, val failed: Boolean = false) {
+        val landed: Boolean get() = before.isNotEmpty() || added.isNotEmpty()
+    }
+
+    /**
+     * Fixes an overlap by keeping [keep] whole: [trims] (from [Overlaps.keep]) end, move, cut or remove the other.
+     * Returns what Undo needs. Read again first, so a fix made from an old screen never undoes a newer sync.
+     */
+    suspend fun keepWhole(trims: List<Trim>): FixUndo = work {
+        val before = ArrayList<Pair<String, Entry>>()
+        val added = ArrayList<Pair<String, String>>()
+        val failed = try {
+            for (t in trims) {
+                val o = t.other
+                val was = find(o.date, o.id) ?: continue
+                before += o.date to was
+                when (t) {
+                    is Trim.End -> sEdit(o.date, o.id, Edit(end = t.end))
+                    is Trim.Start -> sEdit(o.date, o.id, Edit(start = t.start))
+                    is Trim.Remove -> sRemove(o.date, o.id)
+                    is Trim.Cut -> {
+                        val tail = o.until
+                        sEdit(o.date, o.id, Edit(end = t.cutFrom))
+                        added += o.date to sAdd(o.date, Entry("", t.cutTo, tail, o.path, o.rating, o.note)).id
+                    }
+                }
+            }
+            false
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            true
+        }
+        runCatching { refreshNow() }
+        FixUndo(before, added, failed)
+    }
+
+    /** Fixes an overlap of one stretch tracked twice: the two become one (see [Overlaps.join]). */
+    suspend fun joinOverlap(a: DayEntry, b: DayEntry): FixUndo = work {
+        val j = Overlaps.join(a, b)
+        val first = find(j.first.date, j.first.id) ?: return@work FixUndo(emptyList(), emptyList())
+        val second = find(j.second.date, j.second.id)
+        val before = ArrayList<Pair<String, Entry>>()
+        val failed = try {
+            val edit = if (j.end == null) Edit(start = j.start, clearEnd = true, note = j.note) else Edit(start = j.start, end = j.end, note = j.note)
+            before += j.first.date to first
+            sEdit(j.first.date, j.first.id, if (j.rating != null) edit.copy(rating = j.rating) else edit)
+            if (second != null) {
+                before += j.second.date to second
+                sRemove(j.second.date, j.second.id)
+            }
+            false
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            true
+        }
+        runCatching { refreshNow() }
+        FixUndo(before, emptyList(), failed)
+    }
+
+    /** Undo of [keepWhole] and [joinOverlap]: added pieces go, every entry comes back as it was, with its own id. */
+    fun undoFix(u: FixUndo) = launch {
+        for ((d, id) in u.added) runCatching { sRemove(d, id) }
+        for ((d, e) in u.before) runCatching {
+            if (find(d, e.id) != null) sEdit(d, e.id, Edit(
+                path = e.path, start = e.start, end = e.end, clearEnd = e.end == null,
+                rating = e.rating, clearRating = e.rating == null, note = e.note,
+            ))
+            else sAdd(d, e.copy(device = "", date = "", line = -1), e.id)
+        }
         refreshNow()
     }
 
