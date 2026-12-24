@@ -291,10 +291,14 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
                 Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
                 Text(if (cmpWords != null) "tracked · " + cmpWords.replaceFirstChar { it.lowercase() } else "tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (rated > 0) ValueRing(
-                "${ReviewMath.percent(good, rated)}%", good.toFloat() / rated, size = 64.dp,
-                label = "${ReviewMath.percent(good, rated)} percent of rated time was good",
-            )
+            // The ring says what it counts: the share of rated time that was good.
+            if (rated > 0) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ValueRing(
+                    "${ReviewMath.percent(good, rated)}%", good.toFloat() / rated, size = 64.dp,
+                    label = "${ReviewMath.percent(good, rated)} percent of rated time was good",
+                )
+                Text("good", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
         val where = remember(list, open) { ReviewMath.where(list, open) }

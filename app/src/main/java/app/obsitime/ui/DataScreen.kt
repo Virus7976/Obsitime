@@ -107,7 +107,7 @@ private fun shortDate(ms: Long): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 /**
- * Settings › Your data: export, backup and restore, import, and automation, for people who keep their data
+ * Settings › Export and import: export, backup and restore, import, and automation, for people who keep their data
  * in more than one tool. One page; each action opens one sheet. Works the same with no vault.
  */
 @Composable
@@ -165,7 +165,7 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        DataPageTop("Your data", onBack)
+        DataPageTop("Export and import", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.xxl)) {
             Section("Export") {
                 ListRow("Export", subtitle = "Report, spreadsheet, calendar, files", icon = Icons.Rounded.FileDownload, onClick = { exporting = true })

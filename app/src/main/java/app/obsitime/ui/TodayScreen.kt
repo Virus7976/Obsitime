@@ -113,7 +113,17 @@ import app.obsi.core.ui.sideScrub
 import app.obsi.core.ui.swipeAway
 import app.obsitime.data.GestureMath
 import app.obsitime.data.Overlaps
-import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import app.obsitime.data.LongRun
+import app.obsitime.system.RunAlarms
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -133,6 +143,14 @@ object TimeLogNav {
     /** A keyboard shortcut for the time log (see Keys.kt): "start", "stop", "switch", "resume" or "day". */
     val askKey = MutableStateFlow<String?>(null)
     fun key(what: String) { askKey.value = what }
+
+    /**
+     * Days of the last two weeks whose times overlap and whose row is out of sight: the count on the Time log
+     * tab. Tapping the tab while on it then opens the newest of them, where the fix is ([fixOverlaps]).
+     */
+    val overlapsAway = MutableStateFlow(0)
+    val askFixOverlaps = MutableStateFlow(false)
+    fun fixOverlaps() { askFixOverlaps.value = true }
 }
 
 /**
@@ -178,6 +196,18 @@ fun TodayScreen(
     val overlapDays = remember(todayDay, older) {
         (listOfNotNull(todayDay) + older.takeLast(14)).filter { Overlaps.find(it).isNotEmpty() }.map { it.date }.distinct().sortedDescending()
     }
+    // The ones whose row is out of sight (scrolled away, or under the running card) count on the Time log tab.
+    val overlapsAway by remember(overlapDays) {
+        derivedStateOf {
+            val info = list.layoutInfo
+            // Before the list is laid out nothing is known to be out of sight: no count that flashes and goes.
+            if (info.visibleItemsInfo.isEmpty()) return@derivedStateOf emptyList<String>()
+            val end = info.viewportEndOffset - info.afterContentPadding
+            val seen = info.visibleItemsInfo.filter { it.offset + it.size / 2 < end && it.offset + it.size / 2 > info.viewportStartOffset }.map { it.key }.toSet()
+            overlapDays.filter { it !in seen }
+        }
+    }
+    LaunchedEffect(overlapsAway) { TimeLogNav.overlapsAway.value = overlapsAway.size }
     val open = remember { mutableStateMapOf<String, Boolean>() }
     fun isOpen(d: String) = open[d] ?: (d == today)
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -215,6 +245,10 @@ fun TodayScreen(
         }
     }
     fun addPast(at: String = today) {
+        // Today, it starts in the latest untracked stretch (its last hour at most), so the new entry fills a gap
+        // instead of cutting into what is there; with no gap, the hour up to now.
+        val gap = if (at == today) todayGaps.lastOrNull() else null
+        if (gap != null) { editing = EntryDraft(at, "", maxOf(gap.start, gap.end - 60), gap.end); return }
         val end = if (at == today) (minuteNow(System.currentTimeMillis()) / 5) * 5 else 10 * 60
         editing = EntryDraft(at, "", maxOf(0, end - 60), maxOf(1, end))
     }
@@ -260,6 +294,12 @@ fun TodayScreen(
     LaunchedEffect(showGaps) { if (showGaps) { dayView = today; onGapsShown() } }
     val askAdd by TimeLogNav.askAddPast.collectAsState()
     LaunchedEffect(askAdd) { if (askAdd) { TimeLogNav.askAddPast.value = false; addPast() } }
+    val askFix by TimeLogNav.askFixOverlaps.collectAsState()
+    LaunchedEffect(askFix) {
+        if (!askFix) return@LaunchedEffect
+        TimeLogNav.askFixOverlaps.value = false
+        (overlapsAway.firstOrNull() ?: overlapDays.firstOrNull())?.let { dayView = it }
+    }
     val askTop by TimeLogNav.askTop.collectAsState()
     val still = reduceMotion()
     LaunchedEffect(askTop) {
@@ -276,11 +316,24 @@ fun TodayScreen(
     val syncLine = sync?.takeIf { it.on }?.short
     val syncBad = sync?.problem == true
     val ctx = LocalContext.current
+    // The list ends with room for what floats over it (Start, or the running card with anything above it), so the
+    // last day scrolls fully into view. Measured, since the card grows with a question or the "How was it?" card.
+    var controlsPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val endRoom = if (controlsPx == 0) (if (s.running != null) RunningRoom else IdleRoom) + navBottom
+        else with(density) { controlsPx.toDp() } + ControlsLift + navBottom + Space.l
+    // Before the first read, with no copy from last time: quiet cards the shape of days, and no Start yet, so the
+    // page never says nothing runs while it is still reading.
+    val ready = s.loaded || s.seen
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(), state = list,
-            contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = if (s.running != null) RunningRoom else IdleRoom),
+            contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = endRoom),
         ) {
+            if (!ready && days.isEmpty()) items(3, key = { "waiting-day-$it" }) {
+                GroupCard(Modifier.padding(vertical = Space.xs)) { Box(Modifier.fillMaxWidth().height(76.dp)) }
+            }
             // No vault: tracking works the same, kept on the phone. One calm line, never a blocking screen.
             if (s.loaded && (!s.vault || s.onPhone > 0)) item("phone") {
                 NotInVault(
@@ -308,17 +361,6 @@ fun TodayScreen(
                             })
                         }
                     }
-                }
-            }
-            // Two phones tracked the same minutes (synced later): one row while it lasts, into the day to fix it.
-            if (overlapDays.isNotEmpty() && picked.isEmpty()) item("overlaps") {
-                GroupCard(Modifier.padding(bottom = Space.s)) {
-                    ListRow(
-                        if (overlapDays.size == 1) dayTitle(overlapDays.first(), today).let { t -> if (t == "Today" || t == "Yesterday") "Times overlap ${t.lowercase()}" else "Times overlap on $t" } else "Times overlap on ${overlapDays.size} days",
-                        subtitle = "Two entries count the same minutes. Tap to fix",
-                        icon = Icons.Rounded.CallMerge,
-                        onClick = { dayView = overlapDays.first() },
-                    )
                 }
             }
             if (s.loaded && days.isEmpty()) item("empty") {
@@ -364,6 +406,8 @@ fun TodayScreen(
                     },
                     onEntryStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                     onOnly = { days.forEach { other -> open[other.date] = other.date == d.date } },
+                    // Times that overlap say so on the day's own row; a tap there opens the day, where the fix is.
+                    onOverlap = { dayView = d.date },
                 )
             }
             if (days.isNotEmpty() && !exhausted && span < 3650) item("more") {
@@ -418,8 +462,19 @@ fun TodayScreen(
                 "day" -> { dayView = today }
             }
         }
+        // A run gone on much longer than that path usually does (or through a night): the card asks, with Keep
+        // going, Stop at the usual end and Stop now. Worked out once a minute, not each second.
+        var keptRun by remember { mutableStateOf<String?>(null) }
+        val minuteTick = rememberTickState(60_000L)
+        val longAsk by remember(run?.id, run?.shown, s.runningStartMs, keptRun) {
+            derivedStateOf {
+                val r = run
+                if (r == null || keptRun == r.id) null else longAskFor(ctx, app, r, s.runningStartMs, minuteTick.value)
+            }
+        }
         Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift)
+                .onSizeChanged { controlsPx = it.height },
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             AnimatedVisibility(ask, enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()) {
@@ -455,7 +510,16 @@ fun TodayScreen(
                 onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                 onStopHold = { stopHold = true },
                 onSwitch = { pick = PickFor("Switch task") },
-            ) else {
+                ask = longAsk,
+                onKeep = {
+                    RunAlarms.keep(ctx, run.id)
+                    keptRun = run.id
+                },
+                onStopAt = { ms ->
+                    val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
+                    scope.launch { onStopped(app.tracker.stopInApp(at)) }
+                },
+            ) else if (ready) {
                 val r = resume
                 // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
                 val dayOffToday = today in s.shared.daysOff || phone.quietDate == today
@@ -634,6 +698,10 @@ private fun RunningPanel(
     /** The earliest a drag on "Since" may move the start to; null: no drag (the tap still opens the wheels). */
     sinceFloor: Int? = null,
     onSinceNudge: (Int) -> Unit = {},
+    /** The run has gone on much longer than usual: the card asks, and its buttons answer. */
+    ask: LongAsk? = null,
+    onKeep: () -> Unit = {},
+    onStopAt: (Long) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -723,17 +791,52 @@ private fun RunningPanel(
                 style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular),
                 color = if (nudge != null) scheme.primary else scheme.onSurfaceVariant,
             )
+            // "Longer than usual. Still on School?" with Keep going beside it; the buttons under it answer.
+            if (ask != null) Row(Modifier.fillMaxWidth().padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                Text(ask.question, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = scheme.primary)
+                RowAction("Keep going", onKeep)
+            }
             Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 val f = focus
-                HoldPill(
-                    "Stop", onClick = onStop, onHold = onStopHold, holdLabel = "Stop at a time, or discard", modifier = Modifier.weight(1f),
-                    ring = f, ringOver = (f ?: 0f) >= 1f,
-                    stateText = f?.let { if (it >= 1f) "Focus time is up" else "Focus ${TimeDates.duration((focusMinutes * (1 - it)).toInt().coerceAtLeast(1))} left" },
-                )
-                PillButton("Switch task", onSwitch, Modifier.weight(1f), tone = PillTone.Quiet)
+                val stopAt = ask?.stopAtMs
+                if (ask != null && stopAt != null) {
+                    PillButton(ask.stopAtWords, { onStopAt(stopAt) }, Modifier.weight(1f))
+                    PillButton("Stop now", onStop, Modifier.weight(1f), tone = PillTone.Quiet)
+                } else {
+                    HoldPill(
+                        if (ask != null) "Stop now" else "Stop", onClick = onStop, onHold = onStopHold, holdLabel = "Stop at a time, or discard", modifier = Modifier.weight(1f),
+                        ring = f, ringOver = (f ?: 0f) >= 1f,
+                        stateText = f?.let { if (it >= 1f) "Focus time is up" else "Focus ${TimeDates.duration((focusMinutes * (1 - it)).toInt().coerceAtLeast(1))} left" },
+                    )
+                    PillButton("Switch task", onSwitch, Modifier.weight(1f), tone = PillTone.Quiet)
+                }
             }
         }
     }
+}
+
+/** What the running card asks about a long run: the question, and the stop time to offer (null: only Stop now). */
+data class LongAsk(val question: String, val stopAtMs: Long?, val stopAtWords: String)
+
+/**
+ * The question for [run] when it has gone on much longer than its path usually does, or through a night (see
+ * [LongRun]); null while it has not, or once Keep going was picked (here or on the notification).
+ */
+fun longAskFor(ctx: android.content.Context, app: ObsiTimeApp, run: DayEntry, startMs: Long, nowMs: Long): LongAsk? {
+    if (RunAlarms.kept(ctx, run.id)) return null
+    val ran = liveMinutes(startMs, nowMs)
+    val now = LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZoneId.systemDefault())
+    val crossed = LongRun.crossedNight(run.date, TimeDates.ymd(now), now.hour * 60 + now.minute)
+    val usual = app.tracker.usualFor(run.shown)
+    if (!LongRun.isLong(usual, RunAlarms.hours(ctx), ran, crossed)) return null
+    val guess = RunAlarms.stopGuess(ctx, startMs, usual, ran)?.takeIf { it in (startMs + 60_000L) until nowMs }
+    val words = guess?.let { ms ->
+        val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
+        val clock = TimeDates.hhmm(t.hour * 60 + t.minute)
+        if (t.toLocalDate() == now.toLocalDate()) "Stop at $clock"
+        else "Stop at " + t.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + clock
+    }.orEmpty()
+    return LongAsk(LongRun.question(TimePaths.leafOf(run.shown).ifEmpty { run.shown }, usual, ran, crossed), guess, words)
 }
 
 /** Today's goal (or limit) for a path or the nearest path above it that has one: minutes done and the target. */

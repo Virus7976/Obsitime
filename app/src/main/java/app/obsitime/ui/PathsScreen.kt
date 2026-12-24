@@ -1,5 +1,7 @@
 package app.obsitime.ui
 
+import app.obsi.core.ui.GroupLabel
+import app.obsitime.data.Goals
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,8 +98,12 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         DataPageTop("Paths", onBack)
         SearchField(query, { query = it }, "Search paths", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
-        if (all.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from Today. Type a path like School/Math to make it.")
+        if (all.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from the Time log. Type a path like School/Math to make it.")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
+            // The times at the right are this week's: the header says so once.
+            if (shown.isNotEmpty()) item("head") {
+                GroupLabel(if (shown.size == 1) "1 path" else "${shown.size} paths", trailing = if (totals.isNotEmpty()) "This week" else null)
+            }
             items(shown, key = { TimePaths.keyOf(it) }) { p ->
                 val row = s.rows[TimePaths.keyOf(p)]
                 val depth = if (query.isBlank()) TimePaths.segments(p).size - 1 else 0
@@ -107,8 +113,13 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
                 ) {
                     PathDot(pathColour(p, s.rows), size = 10)
                     Spacer(Modifier.width(Space.m))
-                    Text(if (query.isBlank()) TimePaths.leafOf(p) else p, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                        color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                    // Under the name, what is set on it: its goal, or that it is archived.
+                    val sub = listOfNotNull(row?.goal?.let(Goals::parse)?.words, if (row?.archived == true) "Archived" else null).joinToString(" · ")
+                    Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
+                        Text(if (query.isBlank()) TimePaths.leafOf(p) else p, style = MaterialTheme.typography.bodyLarge,
+                            color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(p) }) Text("★ ", color = MaterialTheme.colorScheme.primary)
                     totals[TimePaths.keyOf(p)]?.let { Text(TimeDates.duration(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }

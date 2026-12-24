@@ -101,6 +101,8 @@ data class TrackState(
     val onPhone: Int = 0,
     /** The first read is done. */
     val loaded: Boolean = false,
+    /** Before the first read: the days and the running entry come from [LastSeen], the copy kept at the last read. */
+    val seen: Boolean = false,
     val running: DayEntry? = null,
     val runningStartMs: Long = 0L,
     val today: Day? = null,
@@ -324,7 +326,42 @@ class Tracker(private val app: ObsiTimeApp) {
             _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths()) }
         }
         preparePhone()
+        runCatching { showLastSeen() }
         RunAlarms.watchScreen(app)
+    }
+
+    /**
+     * Before the first read: the days and the running entry as they were at the last read, so the time log draws
+     * them in its first frame. The read that follows replaces them (it re-reads the recent window as "stale").
+     */
+    private fun showLastSeen() {
+        val f = File(app.filesDir, LastSeen.FILE)
+        if (!f.isFile) return
+        val now = LocalDateTime.now()
+        val today = TimeDates.ymd(now)
+        val days = LastSeen.decode(f.readText(Charsets.UTF_8), today, now.hour * 60 + now.minute, vaultStore.aliases) ?: return
+        if (_state.value.loaded) return
+        for (d in days) cache.putIfAbsent(d.date, d)
+        _history.update { it.copy(version = it.version + 1) }
+        val run = days.flatMap { it.entries }.lastOrNull { it.running }
+        _state.update {
+            if (it.loaded) it else it.copy(
+                seen = true, today = days.lastOrNull { d -> d.date == today }, running = run,
+                runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
+            )
+        }
+    }
+
+    @Volatile private var lastSeenText: String? = null
+
+    /** Keeps the newest days as read now for [showLastSeen] on the next cold start. Only writes when they changed. */
+    private fun keepLastSeen(today: String) {
+        val text = LastSeen.encode(cache, today) ?: return
+        if (text == lastSeenText) return
+        val f = File(app.filesDir, LastSeen.FILE)
+        val tmp = File(app.filesDir, LastSeen.FILE + ".tmp")
+        tmp.writeText(text, Charsets.UTF_8)
+        if (tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) }) lastSeenText = text
     }
 
     /** Reads the phone's settings (or takes the vault's last ones), then pins them so every entry goes to Waiting. */
@@ -432,7 +469,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(
-                vault = linked, loaded = true, running = run, runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
+                vault = linked, loaded = true, seen = false, running = run, runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next,
@@ -440,6 +477,7 @@ class Tracker(private val app: ObsiTimeApp) {
         }
         publish()
         keep(days)
+        runCatching { keepLastSeen(today) }
         // The days a change touched, and the whole window when it is stale, after the screens have the new today.
         if (stale || dirty.isNotEmpty()) scope.launch { runCatching { work { syncHistory() } } }
     }

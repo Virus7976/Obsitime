@@ -219,7 +219,7 @@ fun TimeApp() {
                         SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
                         SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
-                        SettingsEntry("data", "Your data", "Export, import, backup, automation", Icons.Rounded.ImportExport),
+                        SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
                     onAppPage = { id ->
                         stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; else -> Page.Paths })
@@ -241,7 +241,8 @@ fun TimeApp() {
         // The tab you are on tapped again: back to the top of that tab.
         if (stack.isEmpty()) Dock(
             tab, onTab = { tab = it },
-            onReselect = { if (it == "today") TimeLogNav.toTop() else ReviewNav.toTop() },
+            // With overlapping days out of sight (the count on the tab), the tap opens the newest of them to fix.
+            onReselect = { if (it != "today") ReviewNav.toTop() else if (TimeLogNav.overlapsAway.value > 0) TimeLogNav.fixOverlaps() else TimeLogNav.toTop() },
             onSearch = { stack.add(Page.Log) },
         )
         // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
@@ -292,6 +293,7 @@ private fun TopBar(
 @Composable
 private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onReselect: (String) -> Unit, onSearch: () -> Unit) {
     val page = MaterialTheme.colorScheme.surface
+    val overlapsAway by TimeLogNav.overlapsAway.collectAsState()
     Box(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .height(DockHeight + Space.s + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding())
@@ -305,7 +307,7 @@ private fun BoxScope.Dock(tab: String, onTab: (String) -> Unit, onReselect: (Str
         Box(Modifier.weight(1f)) {
             FloatingTabs(
                 tabs = listOf(
-                    TabItem("today", "Time log", Icons.AutoMirrored.Rounded.ListAlt),
+                    TabItem("today", "Time log", Icons.AutoMirrored.Rounded.ListAlt, badge = overlapsAway.takeIf { it > 0 }?.toString()),
                     TabItem("review", "Review", Icons.Rounded.Insights),
                 ),
                 selected = tab,

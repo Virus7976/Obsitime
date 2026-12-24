@@ -77,6 +77,7 @@ import app.obsi.core.ui.groupGap
 import app.obsi.core.ui.pathColour
 import app.obsi.core.ui.selectedFill
 import app.obsitime.data.DayStrip
+import app.obsitime.data.Overlaps
 import app.obsitime.data.Seg
 import app.obsitime.data.Tags
 import java.time.LocalDate
@@ -249,6 +250,8 @@ fun DayGroup(
     onEntryStop: ((DayEntry) -> Unit)? = null,
     /** Hold the day's header: open this day and fold the others. */
     onOnly: (() -> Unit)? = null,
+    /** The day's times overlap: a tap on the red line under its date (where the fix is). Null: the line only says so. */
+    onOverlap: (() -> Unit)? = null,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
@@ -275,13 +278,16 @@ fun DayGroup(
                 Spacer(Modifier.width(Space.m))
                 Column(Modifier.weight(1f)) {
                     Text(dayTitle(day.date, today), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    // Folded, the day says what it held, so you need not open it to know.
-                    val over = day.total > 24 * 60
+                    // Folded, the day says what it held, so you need not open it to know. Two entries claiming the
+                    // same minutes say so first, in red, open or folded: a tap there goes to the fix.
+                    val over = remember(day) { Overlaps.find(day).isNotEmpty() }
                     val summary = remember(entries, over) { daySummary(entries, over) }
-                    if (!open && summary != null) Text(
-                        summary, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    val line = if (!open) summary else if (over) (if (onOverlap != null) "Times overlap · Tap to fix" else "Times overlap") else null
+                    if (line != null) Text(
+                        line, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = if (over && onOverlap != null) Modifier.clickable(onClickLabel = "Fix the times", onClick = onOverlap).padding(vertical = 2.dp) else Modifier,
                     )
                 }
                 // Hold the total: open this day's note in Obsidian, where the time lives.
@@ -333,8 +339,8 @@ fun DayGroup(
 }
 
 /**
- * The line under a folded day: "5 entries · mostly School", or "3 entries · all Work". Over 24 hours it says the
- * times overlap first, since that total cannot be right.
+ * The line under a folded day: "5 entries · mostly School", or "3 entries · all Work". With entries that claim
+ * the same minutes ([over]) it says the times overlap first, since that total cannot be right.
  */
 internal fun daySummary(entries: List<DayEntry>, over: Boolean): String? {
     if (entries.isEmpty()) return null
@@ -348,7 +354,9 @@ internal fun daySummary(entries: List<DayEntry>, over: Boolean): String? {
         byPath.size == 1 -> "all $name"
         else -> "mostly $name"
     }
-    return listOfNotNull(if (over) "Times overlap" else null, count, what).joinToString(" · ")
+    // More than a day's minutes with no overlap: a run went on past midnight and counts on the day it started.
+    val past = !over && entries.sumOf { it.min } > 24 * 60
+    return listOfNotNull(if (over) "Times overlap" else null, if (past) "A run went past midnight" else null, count, what).joinToString(" · ")
 }
 
 /** A day total that counts the running entry up to now. Only this redraws as the clock ticks. */

@@ -119,6 +119,22 @@ class RunAlarms : BroadcastReceiver() {
 
         fun goalOn(c: Context): Boolean = prefs(c).getBoolean(GOAL_ON, true)
 
+        /** Keep going was picked for [runId] (here or on the running card): no more asking about it. */
+        fun kept(c: Context, runId: String): Boolean = prefs(c).getString(KEPT, null) == runId
+
+        /** Keep going on the running card: the same as Keep on the notification, which goes too. */
+        fun keep(c: Context, runId: String) {
+            prefs(c).edit().putString(KEPT, runId).apply()
+            NotificationManagerCompat.from(c).cancel(NOTE_LEFT)
+        }
+
+        /**
+         * The best guess at when a long run really ended, in ms: when the screen went dark for a long stretch after
+         * [startMs], else the start plus the path's usual length. Null when there is no better guess than now.
+         */
+        fun stopGuess(c: Context, startMs: Long, usual: UsualLength.Usual?, minutes: Int): Long? =
+            quietSince(c, startMs) ?: UsualLength.usualEnd(usual, minutes)?.let { startMs + it * 60_000L }
+
         /** Turns the Goal reached ping on or off. */
         fun setGoalOn(c: Context, on: Boolean) {
             prefs(c).edit().putBoolean(GOAL_ON, on).remove(GOAL_ARMED).apply()
@@ -219,8 +235,7 @@ class RunAlarms : BroadcastReceiver() {
             val minutes = ((System.currentTimeMillis() - s.runningStartMs) / 60_000L).toInt()
             val usual = app.tracker.usualFor(run.shown)
             // The best guess at when it really ended: the phone put down, else the end of a usual run.
-            val dark = quietSince(app, s.runningStartMs)
-            val guess = dark ?: UsualLength.usualEnd(usual, minutes)?.let { s.runningStartMs + it * 60_000L }
+            val guess = stopGuess(app, s.runningStartMs, usual, minutes)
             val name = TimePaths.leafOf(run.shown).ifEmpty { run.shown }
             val text = TimeDates.duration(minutes) + " so far" + (usual?.let { ", usually " + TimeDates.duration(it.median) } ?: "")
             val b = NotificationCompat.Builder(app, CHANNEL)

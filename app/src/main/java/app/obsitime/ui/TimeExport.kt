@@ -88,7 +88,7 @@ object TimeExports {
 
 /**
  * The Save and share sheet for [span], titled [title] ("15–21 Dec"), growing from [origin]. Used by a day and by
- * Review; Settings' Your data adds a step to pick the dates first.
+ * Review; Settings' Export and import adds a step to pick the dates first.
  */
 @Composable
 fun TimeExportSheet(span: DateSpan, title: String, onDismiss: () -> Unit, origin: SheetOrigin? = null) {

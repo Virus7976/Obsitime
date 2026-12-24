@@ -1,5 +1,8 @@
 package app.obsitime.ui
 
+import androidx.compose.material.icons.rounded.Today
+import app.obsi.core.ui.PickItem
+import app.obsi.core.ui.QuickPickPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -89,10 +92,12 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     var rating by remember { mutableStateOf(draft.rating) }
     var note by remember { mutableStateOf(draft.note) }
     var step by remember { mutableStateOf<String?>(null) }
+    // A new entry can go on another day (yesterday's forgotten hour): the Day row picks it.
+    var date by remember { mutableStateOf(draft.date) }
 
     // The other entries of the day, to say what saving would trim.
     // From memory, so the sheet opens with them; today is the live one.
-    val others = rememberDay(draft.date)?.entries.orEmpty()
+    val others = rememberDay(date)?.entries.orEmpty()
     val trims = end?.let { EntryMath.overlaps(others, src?.id, start, it) }.orEmpty()
     val valid = TimePaths.cleanPath(path).isNotEmpty() && (if (running) true else (end ?: 0) > start)
     val minutes = (end ?: src?.until ?: start) - start
@@ -104,7 +109,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
         // open looks like Save did nothing. The write goes on in the tracker's own scope after the sheet is gone.
         onClose()
         app.tracker.scope.launch {
-            val gone = app.tracker.saveEntry(draft.date, src?.id.orEmpty(), path, start, endToSave, rating, note, trims)
+            val gone = app.tracker.saveEntry(date, src?.id.orEmpty(), path, start, endToSave, rating, note, trims)
             withContext(Dispatchers.Main) { when {
                 gone.isNotEmpty() -> say.show(if (gone.size == 1) "Saved. 1 entry removed" else "Saved. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
                 trims.isNotEmpty() -> say.show("Saved. Overlaps trimmed")
@@ -152,6 +157,21 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         app.tracker.split(draft.date, e, at); onClose(); say.show("Split at ${TimeDates.hhmm(m)}")
                     }
                 }
+                "day" -> {
+                    val today = s.today?.date ?: todayYmd()
+                    val recent = rememberDays(TimeDates.addDays(today, -59), today).orEmpty().associateBy { it.date }
+                    QuickPickPanel(
+                        title = "Day",
+                        items = (0..59).map { TimeDates.addDays(today, -it) }.map { d ->
+                            val got = recent[d]?.total ?: 0
+                            PickItem(d, dayTitle(d, today), subtitle = if (got > 0) "${TimeDates.duration(got)} tracked" else "Nothing tracked")
+                        },
+                        selected = date,
+                        onPick = { date = it.id; step = null },
+                        placeholder = "Find a day",
+                        onBack = { step = null },
+                    )
+                }
                 "tag" -> TagPickPanel(s.tagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
@@ -159,9 +179,10 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                 ) {
                     SheetHeader(
                         if (src == null) "Add past entry" else "Edit entry",
-                        subtitle = listOfNotNull(dayTitle(draft.date, s.today?.date ?: todayYmd()), if (minutes > 0 && !running) TimeDates.duration(minutes) else null).joinToString(" · "),
+                        subtitle = listOfNotNull(dayTitle(date, s.today?.date ?: todayYmd()), if (minutes > 0 && !running) TimeDates.duration(minutes) else null).joinToString(" · "),
                     )
                     GroupCard {
+                        if (src == null) ListRow("Day", value = dayTitle(date, s.today?.date ?: todayYmd()), icon = Icons.Rounded.Today, onClick = { step = "day" })
                         ListRow(
                             "Path", value = path.ifBlank { "Pick one" }, icon = Icons.Rounded.Route, onClick = { step = "path" },
                             trailing = if (path.isNotBlank()) ({ PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) }) else null,

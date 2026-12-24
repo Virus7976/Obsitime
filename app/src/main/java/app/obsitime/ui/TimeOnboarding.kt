@@ -415,5 +415,5 @@ private fun OldTimePage(onImport: () -> Unit) {
     Lead("Used WorkingHours, Toggl or a CSV? Import it into one separate file. Your daily notes are not touched.")
     Lead("You see the first entries and the total before anything is written, and Undo takes it all out again.")
     PillButton("Import old time", onImport, Modifier.fillMaxWidth(), tone = PillTone.Quiet)
-    Text("Or skip it. Import any time from Settings › Your data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Or skip it. Import any time from Settings › Export and import.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

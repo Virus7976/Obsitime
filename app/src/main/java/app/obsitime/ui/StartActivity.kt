@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
  * toast. Shortcuts must open an activity; this one has no window.
  *
  * It is exported (launchers start it), so a launch that is not ObsiTime's own ([Trust]) is treated like any other
- * app's request: it acts only while Settings › Your data › Automation is on, else it does nothing and logs one
+ * app's request: it acts only while Settings › Export and import › Automation is on, else it does nothing and logs one
  * line, the same as the Automation broadcasts and links.
  */
 class StartActivity : Activity() {
