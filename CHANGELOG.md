@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 (24 Dec 2026)
 
 - The time log opens with your days already on screen, even after a quiet day or with a timer left running.
 - Settings shows where entries go and how many paths you have, without opening them.
