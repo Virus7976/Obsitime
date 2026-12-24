@@ -40,6 +40,7 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.NoticeCard
 import app.obsi.core.ui.PathDot
 import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SmoothSheet
@@ -187,11 +188,21 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                             "Path", value = path.ifBlank { "Pick one" }, icon = Icons.Rounded.Route, onClick = { step = "path" },
                             trailing = if (path.isNotBlank()) ({ PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) }) else null,
                         )
-                        ListRow("From", value = TimeDates.hhmm(start), icon = Icons.Rounded.Schedule, onClick = { step = "start" })
+                        // One tap meets the entry before (From) or after (To), so no gap or overlap is left.
+                        val snap = remember(others, src?.id, start, end) { EntryMath.snaps(others, src?.id, start, end) }
+                        val snapFrom = snap.from
+                        val snapTo = snap.to
+                        ListRow(
+                            "From", value = TimeDates.hhmm(start), icon = Icons.Rounded.Schedule, onClick = { step = "start" },
+                            subtitle = snapFrom?.let { "Previous ended ${TimeDates.hhmm(it)}" },
+                            trailing = if (snapFrom != null) ({ RowAction("Use ${TimeDates.hhmm(snapFrom)}", { start = snapFrom }) }) else null,
+                        )
                         if (running) ListRow("To", value = "Running", icon = Icons.Rounded.Timer)
                         else ListRow(
                             "To", value = end?.let { TimeDates.hhmm(it) + if (EntryMath.isNextDay(it)) " +1 day" else "" } ?: "Pick a time",
                             icon = Icons.Rounded.Schedule, onClick = { step = "end" },
+                            subtitle = snapTo?.let { "Next starts ${TimeDates.hhmm(it)}" },
+                            trailing = if (snapTo != null) ({ RowAction("Use ${TimeDates.hhmm(snapTo)}", { end = snapTo }) }) else null,
                         )
                     }
                     if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")

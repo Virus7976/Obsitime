@@ -120,6 +120,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import app.obsitime.data.LongRun
+import app.obsitime.data.SmartPick
 import app.obsitime.system.RunAlarms
 import java.time.Instant
 import java.time.LocalDateTime
@@ -222,6 +223,20 @@ fun TodayScreen(
     var dayView by rememberSaveable { mutableStateOf<String?>(null) }
     var fill by remember { mutableStateOf<Seg?>(null) }
     val pastDays = rememberPast(today)
+    // One-tap guesses, learned from your own days: what you usually start about now (beside Start, and first in
+    // its picker), and what usually comes after the task that runs (on the running card, and first in Switch).
+    val phoneSet by app.phone.state.collectAsState()
+    val usualTick = rememberTickState(60_000L)
+    val runShown = s.running?.shown
+    val usualNow by remember(today, todayDay, s.rows, phoneSet.usual, phoneSet.usualOff, runShown) {
+        derivedStateOf {
+            if (!phoneSet.usual) null
+            else runCatching { SmartPick.usualNow(app.tracker.usualSlots(today), minuteNow(usualTick.value), todayDay, runShown) }.getOrNull()
+        }
+    }
+    val follows = remember(runShown, older, todayDay, s.rows) {
+        runShown?.let { r -> runCatching { SmartPick.follower(older.takeLast(42) + listOfNotNull(todayDay), r, s.rows) }.getOrNull() }
+    }
     // Today's untracked stretches of 15 minutes or more, between the first entry and now, shown in the list.
     // Gap starts being filled: their rows go at once, so a quick second tap cannot add the block twice.
     var filling by remember { mutableStateOf(setOf<Int>()) }
@@ -510,6 +525,8 @@ fun TodayScreen(
                 onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                 onStopHold = { stopHold = true },
                 onSwitch = { pick = PickFor("Switch task") },
+                then = follows,
+                onThen = { p -> startWithUndo(p, "Switched to ${TimePaths.leafOf(p).ifEmpty { p }}") },
                 ask = longAsk,
                 onKeep = {
                     RunAlarms.keep(ctx, run.id)
@@ -540,15 +557,24 @@ fun TodayScreen(
                             stateText = if (dayOffToday) "No reminders today" else null,
                         )
                     }
-                    AnimatedVisibility(r != null, Modifier.weight(1f), enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(), exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()) {
-                        val keep = remember { mutableStateOf<DayEntry?>(null) }
-                        if (r != null) keep.value = r
-                        keep.value?.let { e ->
-                            PillButton(
-                                "Resume ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}",
-                                { scope.launch { app.tracker.resumeNow(e); Haptics.start(view) } },
+                    // With nothing to resume, the same spot offers what you usually start about now ("Start School").
+                    val u = usualNow
+                    AnimatedVisibility(r != null || u != null, Modifier.weight(1f), enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(), exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()) {
+                        // Keeps the last one on screen while it shrinks away. A DayEntry is a Resume, a String a usual path.
+                        val keep = remember { mutableStateOf<Any?>(null) }
+                        if (r != null) keep.value = r else if (u != null) keep.value = u
+                        when (val k = keep.value) {
+                            is DayEntry -> PillButton(
+                                "Resume ${TimePaths.leafOf(k.shown).ifEmpty { k.shown }}",
+                                { scope.launch { app.tracker.resumeNow(k); Haptics.start(view) } },
                                 Modifier.fillMaxWidth(), tone = PillTone.Quiet,
                             )
+                            is String -> PillButton(
+                                "Start ${TimePaths.leafOf(k).ifEmpty { k }}",
+                                { startWithUndo(k, "Started ${TimePaths.leafOf(k).ifEmpty { k }}") },
+                                Modifier.fillMaxWidth(), tone = PillTone.Quiet,
+                            )
+                            else -> {}
                         }
                     }
                 }
@@ -575,7 +601,13 @@ fun TodayScreen(
         PathPickerSheet(
             title = when { p.title.startsWith("Switched") -> p.title; p.focus > 0 -> "Start for ${TimeDates.duration(p.focus)}"; p.ago > 0 -> "Started ${p.ago} min ago"; else -> p.title },
             // What usually comes at this hour and weekday first, then the rest of the recents.
-            known = s.known, recents = remember(s.next, s.recents) { (s.next + s.recents).distinct() }, rows = s.rows,
+            // Switch puts what usually follows the running task first; Start, what you usually start about now.
+            known = s.known,
+            recents = remember(s.next, s.recents, follows, usualNow, p.title) {
+                val first = if (s.running != null) follows else usualNow
+                (listOfNotNull(first) + s.next + s.recents).distinctBy { TimePaths.keyOf(it) }
+            },
+            rows = s.rows,
             today = todayDay?.rolled.orEmpty(), running = s.running?.shown,
             onColour = { PathColour.open(it) },
             onDismiss = { pick = null },
@@ -692,6 +724,9 @@ private fun RunningPanel(
     onStop: () -> Unit,
     onStopHold: () -> Unit,
     onSwitch: () -> Unit,
+    /** What usually comes after this task: a one-tap "Then X" beside Since; null: none. */
+    then: String? = null,
+    onThen: (String) -> Unit = {},
     /** What a sideways swipe on the task switches back to; null: no swipe. */
     backTo: String? = null,
     onSwitchBack: (String) -> Unit = {},
@@ -758,39 +793,47 @@ private fun RunningPanel(
                     m != run.start
                 }
             }
-            Text(
-                if (shownStart == run.start) "Since ${startedAt(run.date, run.start)}" else "Since ${startedAt(run.date, shownStart)} · ${GestureMath.nudgeWords(shownStart - run.start)}",
-                Modifier.clip(CircleShape)
-                    .sideScrub(
-                        enabled = floor != null,
-                        onStart = {
-                            ceil = minuteNow(nowMs())
-                            lastShown = run.start
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onMove = { dx ->
-                            val n = GestureMath.steps(dx, stepPx)
-                            nudge = n
-                            val m = nudged(n)
-                            // A tick on each five minutes, and at the ends, like the day strip's lines.
-                            if (m != lastShown) {
-                                if (m % 5 == 0 || m == ceil || m == (floor ?: 0)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                lastShown = m
-                            }
-                        },
-                        onEnd = { dx ->
-                            val m = nudged(GestureMath.steps(dx, stepPx))
-                            nudge = null
-                            if (m != run.start) onSinceNudge(m)
-                        },
-                        onCancel = { nudge = null },
-                    )
-                    .clickable(onClickLabel = "Change the start time", onClick = onSince)
-                    .semantics { if (nudgeActions.isNotEmpty()) customActions = nudgeActions }
-                    .padding(vertical = Space.s),
-                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular),
-                color = if (nudge != null) scheme.primary else scheme.onSurfaceVariant,
-            )
+            // "Then Homework" at the end of the Since line: one tap switches to what usually comes next, with Undo.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (shownStart == run.start) "Since ${startedAt(run.date, run.start)}" else "Since ${startedAt(run.date, shownStart)} · ${GestureMath.nudgeWords(shownStart - run.start)}",
+                    Modifier.clip(CircleShape)
+                        .sideScrub(
+                            enabled = floor != null,
+                            onStart = {
+                                ceil = minuteNow(nowMs())
+                                lastShown = run.start
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onMove = { dx ->
+                                val n = GestureMath.steps(dx, stepPx)
+                                nudge = n
+                                val m = nudged(n)
+                                // A tick on each five minutes, and at the ends, like the day strip's lines.
+                                if (m != lastShown) {
+                                    if (m % 5 == 0 || m == ceil || m == (floor ?: 0)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    lastShown = m
+                                }
+                            },
+                            onEnd = { dx ->
+                                val m = nudged(GestureMath.steps(dx, stepPx))
+                                nudge = null
+                                if (m != run.start) onSinceNudge(m)
+                            },
+                            onCancel = { nudge = null },
+                        )
+                        .clickable(onClickLabel = "Change the start time", onClick = onSince)
+                        .semantics { if (nudgeActions.isNotEmpty()) customActions = nudgeActions }
+                        .padding(vertical = Space.s),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular),
+                    color = if (nudge != null) scheme.primary else scheme.onSurfaceVariant,
+                )
+                val next = then
+                if (next != null && ask == null && nudge == null) {
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    RowAction("Then ${TimePaths.leafOf(next).ifEmpty { next }}", { onThen(next) })
+                }
+            }
             // "Longer than usual. Still on School?" with Keep going beside it; the buttons under it answer.
             if (ask != null) Row(Modifier.fillMaxWidth().padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Text(ask.question, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = scheme.primary)

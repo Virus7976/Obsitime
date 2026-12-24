@@ -84,4 +84,23 @@ object EntryMath {
 
     /** "Under a minute": a stop this short is not kept unless you say Keep. */
     fun keptEnd(start: Int): Int = start + 1
+
+    /** The farthest a one-tap snap reaches, in minutes: past that it is a different stretch of the day. */
+    const val SNAP_REACH = 120
+
+    /**
+     * Where one tap moves the entry's times to meet its neighbours: [from] is the end of the entry before it,
+     * [to] the start of the one after. Each is null when it is already there, too far away (over [SNAP_REACH]),
+     * or would leave the entry with no time. [end] null: a running entry, so no [to].
+     */
+    data class Snaps(val from: Int?, val to: Int?)
+
+    fun snaps(others: List<DayEntry>, selfId: String?, start: Int, end: Int?): Snaps {
+        val rest = others.filter { it.id != selfId }
+        val before = rest.filter { it.start < start && !it.running }.maxByOrNull { it.start }
+        val after = rest.filter { it.start > start }.minByOrNull { it.start }
+        val from = before?.until?.takeIf { it != start && Math.abs(it - start) <= SNAP_REACH && (end == null || it < end) }
+        val to = if (end == null) null else after?.start?.takeIf { it != end && Math.abs(it - end) <= SNAP_REACH && it > start }
+        return Snaps(from, to)
+    }
 }

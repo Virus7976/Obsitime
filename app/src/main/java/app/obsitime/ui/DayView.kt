@@ -260,13 +260,14 @@ private fun rememberGuess(date: String, seg: Seg): String? {
  * when it has one (the ring fills toward the goal; a passed limit shows in the error colour).
  */
 @Composable
-fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null) {
+fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null, change: String? = null) {
     val goal = rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)
     val prog = goal?.let { Goals.progress(it, path, days) }
     ListRow(
         TimePaths.leafOf(path).ifEmpty { path },
         // What share of the time it was, so a row with no goal still says something.
-        subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }).joinToString(" · ").ifEmpty { null },
+        // and against the range before when it moved ("+2h vs last week").
+        subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }, change).joinToString(" · ").ifEmpty { null },
         value = TimeDates.duration(minutes),
         onClick = onClick,
         trailing = {

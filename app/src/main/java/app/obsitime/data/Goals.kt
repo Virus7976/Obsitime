@@ -104,6 +104,17 @@ object Goals {
         return done to target
     }
 
+    /**
+     * "1h 20m left today" for a daily goal (or limit) that counts on [today] and is not reached (or used up) yet.
+     * Null for weekly and monthly goals, a day it does not count on, or once it is met.
+     */
+    fun leftToday(g: Goal, path: String, today: Day?): String? {
+        if (today == null || g.per != "day" || !g.countsOn(today.date)) return null
+        val left = g.minutes - (today.rolled[TimePaths.keyOf(path)] ?: 0)
+        if (left <= 0) return null
+        return "${TimeDates.duration(left)} left today"
+    }
+
     /** The ring's fill: done over target, 0..1. A limit fills the same way and is over when it passes 1. */
     fun fill(done: Int, target: Int): Float = if (target <= 0) 0f else (done.toFloat() / target).coerceIn(0f, 1f)
 

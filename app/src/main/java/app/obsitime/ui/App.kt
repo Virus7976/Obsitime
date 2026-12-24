@@ -42,6 +42,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.obsi.core.time.TimePaths
+import app.obsitime.data.SettingChoices
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -209,15 +211,22 @@ fun TimeApp() {
                     }
                 }
                 Page.Log -> Box(Modifier.fillMaxSize().statusBarsPadding()) { LogScreen(say, onBack = back) }
-                Page.Settings -> SettingsScreen(
+                Page.Settings -> {
+                // Each row says what it is set to now, so you need not open it to know.
+                val tst by app.tracker.state.collectAsState()
+                val storageValue = SettingChoices.STORAGE.firstOrNull { it.first == tst.shared.storage.id }?.second
+                val pathCount = remember(tst.known, tst.rows) {
+                    (tst.known + tst.rows.values.map { it.path }).flatMap { TimePaths.ancestors(it) }.map { TimePaths.keyOf(it) }.distinct().size
+                }
+                SettingsScreen(
                     onBack = back,
                     onEditTemplate = {},
                     // Core puts "Your Obsi apps" first, then these, then its own rows. The reading apps' rows stay
                     // out by themselves: ObsiTime's brand has no clips.
                     appPages = listOf(
-                        SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage),
+                        SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),
                         SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
-                        SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree),
+                        SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
@@ -225,6 +234,7 @@ fun TimeApp() {
                         stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; else -> Page.Paths })
                     },
                 )
+                }
                 Page.Storage -> StorageScreen(say, onBack = back)
                 Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) })
                 // Core's AI service page on its own, from Notifications' "Add tags for me": Back returns there.

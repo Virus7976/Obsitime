@@ -139,7 +139,7 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
                 GroupLabel(if (matched == 1) "1 entry" else "$matched entries", Modifier.padding(top = Space.s), trailing = TimeDates.duration(minutes))
             }
             if (days != null && shown.isEmpty()) item("empty") {
-                if (f.isEmpty) EmptyState(Icons.Rounded.Timer, "Nothing tracked yet", "Everything you track shows here, newest first.")
+                if (f.isEmpty) EmptyState(Icons.Rounded.Timer, "Nothing tracked yet", "Tap Start on the Time log. What you track shows here, newest first.")
                 else EmptyState(Icons.Rounded.SearchOff, "Nothing found", "Try other words, or take a chip off.")
             }
             items(shown, key = { it.first.date }) { (d, list) ->

@@ -97,6 +97,26 @@ object Compare {
         return TimeDates.duration(Math.abs(d)) + (if (d > 0) " more than " else " less than ") + name + tail
     }
 
+    /** Minutes of [path] and everything under it, from a [byPath] map. */
+    fun under(by: Map<String, Pair<String, Int>>, path: String): Int {
+        val k = TimePaths.keyOf(path)
+        if (k.isEmpty()) return by.values.sumOf { it.second }
+        return by.entries.sumOf { (key, v) -> if (key == k || key.startsWith("$k/")) v.second else 0 }
+    }
+
+    /** Minutes per exact path in the range before [r], cut fairly as [compare] does. */
+    fun priorByPath(r: Range, before: List<Day>, today: String, nowMin: Int): Map<String, Pair<String, Int>> {
+        val (prior, cut) = prior(r, today, nowMin)
+        return byPath(before.filter { it.date >= prior.from && it.date <= prior.to }, cut)
+    }
+
+    /** A path row's second line against the range before: "+2h vs last week". Null for a move under [SAME_MINUTES]. */
+    fun pathWords(now: Int, before: Int, r: Range, today: String): String? {
+        val d = now - before
+        if (Math.abs(d) < SAME_MINUTES) return null
+        return signed(d) + " vs " + priorName(r, today)
+    }
+
     /** "+2h 10m", "-40m" for a change's value. */
     fun signed(delta: Int): String = (if (delta >= 0) "+" else "-") + TimeDates.duration(Math.abs(delta))
 }

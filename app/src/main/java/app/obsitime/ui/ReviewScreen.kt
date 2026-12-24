@@ -268,6 +268,9 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     val priorDays = rememberDays(prior.from, prior.to)?.takeIf { it.firstOrNull()?.date == prior.from }
     val cmp = remember(list, priorDays, r, today) { priorDays?.let { Compare.compare(r, list, it, today, minuteNow(System.currentTimeMillis())) } }
     val cmpWords = cmp?.let { Compare.words(it, r, today) }
+    // Each path's minutes now and in the range before, for the "+2h vs last week" under its row.
+    val nowBy = remember(list) { Compare.byPath(list) }
+    val wasBy = remember(priorDays, r, today) { priorDays?.let { Compare.priorByPath(r, it, today, minuteNow(System.currentTimeMillis())) } }
 
     val scroll = rememberScrollState()
     val still = reduceMotion()
@@ -309,7 +312,8 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             val sum = (if (open.isEmpty()) total else list.sumOf { it.rolled[TimePaths.keyOf(open)] ?: 0 }).coerceAtLeast(1)
             if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = TimeDates.duration(sum), onClick = { onLog(LogFilter(path = open, range = r)) })
             where.forEach { p ->
-                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) })
+                val change = wasBy?.takeIf { it.isNotEmpty() }?.let { w -> Compare.pathWords(Compare.under(nowBy, p.path), Compare.under(w, p.path), r, today) }
+                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) }, change = change)
             }
         }
 
@@ -393,7 +397,8 @@ private fun GoalsSection(r: Range, today: String, list: List<app.obsi.core.time.
             val over = prog != null && Goals.over(g, done, target)
             ListRow(
                 TimePaths.leafOf(path).ifEmpty { path },
-                subtitle = listOfNotNull(g.words, hits?.words, Streaks.words(g, streak)).joinToString(" · "),
+                // A range with today in it says what is left today first: the one number to act on.
+                subtitle = listOfNotNull(Goals.leftToday(g, path, list.firstOrNull { it.date == today }), g.words, hits?.words, Streaks.words(g, streak)).joinToString(" · "),
                 value = if (prog != null) "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" else null,
                 onClick = { onLog(LogFilter(path = path, range = r)) },
                 trailing = if (prog == null) null else ({
