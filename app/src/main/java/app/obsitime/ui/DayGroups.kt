@@ -273,7 +273,17 @@ fun DayGroup(
             ) {
                 Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(24.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(Space.m))
-                Text(dayTitle(day.date, today), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(dayTitle(day.date, today), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    // Folded, the day says what it held, so you need not open it to know.
+                    val over = day.total > 24 * 60
+                    val summary = remember(entries, over) { daySummary(entries, over) }
+                    if (!open && summary != null) Text(
+                        summary, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // Hold the total: open this day's note in Obsidian, where the time lives.
                 Box(if (onTotalHold == null) Modifier else Modifier.holdable(onTotalHold, holdLabel = "Open the day's note", onClick = onToggle)) {
                     if (total != null) { if (total > 0) RowValue(TimeDates.duration(total)) }
@@ -320,6 +330,25 @@ fun DayGroup(
             }
         }
     }
+}
+
+/**
+ * The line under a folded day: "5 entries · mostly School", or "3 entries · all Work". Over 24 hours it says the
+ * times overlap first, since that total cannot be right.
+ */
+internal fun daySummary(entries: List<DayEntry>, over: Boolean): String? {
+    if (entries.isEmpty()) return null
+    val n = entries.size
+    val byPath = entries.groupBy { it.path }
+    val top = byPath.maxByOrNull { (_, l) -> l.sumOf { it.min } }?.value?.first()?.shown.orEmpty()
+    val name = TimePaths.leafOf(top).ifEmpty { top }
+    val count = "$n ${if (n == 1) "entry" else "entries"}"
+    val what = when {
+        name.isBlank() -> null
+        byPath.size == 1 -> "all $name"
+        else -> "mostly $name"
+    }
+    return listOfNotNull(if (over) "Times overlap" else null, count, what).joinToString(" · ")
 }
 
 /** A day total that counts the running entry up to now. Only this redraws as the clock ticks. */
@@ -412,3 +441,19 @@ private fun dashColour(c: Color) = c.copy(alpha = 0.8f)
 
 /** Today's date in the form the store uses. */
 fun todayYmd(): String = TimeDates.ymd(LocalDate.now())
+
+/**
+ * "22:04" for a start today, "yesterday 22:04" or "Mon 22:04" for an earlier day, so a timer left running
+ * overnight says so instead of looking like it started this evening.
+ */
+fun startedAt(date: String, minute: Int): String {
+    val d = TimeDates.parseYmd(date) ?: return TimeDates.hhmm(minute)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(d, LocalDate.now())
+    val day = when {
+        days <= 0L -> ""
+        days == 1L -> "yesterday "
+        days < 7L -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " "
+        else -> d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + d.dayOfMonth + " "
+    }
+    return day + TimeDates.hhmm(minute)
+}

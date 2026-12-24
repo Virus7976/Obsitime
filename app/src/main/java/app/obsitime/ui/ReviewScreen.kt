@@ -394,7 +394,7 @@ private fun GoalsSection(r: Range, today: String, list: List<app.obsi.core.time.
                 onClick = { onLog(LogFilter(path = path, range = r)) },
                 trailing = if (prog == null) null else ({
                     ValueRing(
-                        "${ReviewMath.percent(done, target).coerceAtMost(99)}", Goals.fill(done, target),
+                        goalRingText(done, target, over), Goals.fill(done, target),
                         Modifier.padding(start = Space.s, end = Space.s),
                         color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",

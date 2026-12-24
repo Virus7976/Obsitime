@@ -18,6 +18,7 @@ import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.Edit
 import app.obsi.core.time.Entry
+import app.obsi.core.time.FileTimeMemo
 import app.obsi.core.time.GapGuess
 import app.obsi.core.time.Guess
 import app.obsi.core.time.Lines
@@ -164,6 +165,9 @@ class Tracker(private val app: ObsiTimeApp) {
             templateFormats = { templateFormats },
             zone = ZoneId.systemDefault().id,
             onConflictMerged = { p, n -> _notices.trySend(TimeConflict.mergedText(p, n)) },
+            // What each time file looked like before GitSync pulled, kept in app storage, so a merge keeps the
+            // line that changed (see Before in core's TimeConflict).
+            memo = FileTimeMemo(File(app.filesDir, "time-memo")),
         ),
     )
     /** The phone's own copy while no vault is linked. Runs with [PhoneLog.pinned] settings: all in one Waiting file. */
@@ -1137,8 +1141,24 @@ class Tracker(private val app: ObsiTimeApp) {
      * What Undo of an overlap fix needs: [before] each entry as it was right before it changed, [added] the pieces
      * made. Built as the fix goes, so a fix that fails half way ([failed]) still undoes what did land.
      */
-    data class FixUndo(val before: List<Pair<String, Entry>>, val added: List<Pair<String, String>>, val failed: Boolean = false) {
+    data class FixUndo(
+        val before: List<Pair<String, Entry>>,
+        val added: List<Pair<String, String>>,
+        val failed: Boolean = false,
+        val refused: String? = null,
+        /** Ids of entries with no end that the fix itself gave one. Only these go back to having none. */
+        val closed: Set<String> = emptySet(),
+    ) {
         val landed: Boolean get() = before.isNotEmpty() || added.isNotEmpty()
+
+        /**
+         * The edit that puts [e] back as it was. An end is cleared only when the fix wrote it ([closed]), so an
+         * entry stopped since the fix is never opened again.
+         */
+        fun putBack(e: Entry): Edit = Edit(
+            path = e.path, start = e.start, end = e.end, clearEnd = e.end == null && e.id in closed,
+            rating = e.rating, clearRating = e.rating == null, note = e.note,
+        )
     }
 
     /**
@@ -1148,17 +1168,22 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun keepWhole(trims: List<Trim>): FixUndo = work {
         val before = ArrayList<Pair<String, Entry>>()
         val added = ArrayList<Pair<String, String>>()
+        val closed = HashSet<String>()
         val failed = try {
             for (t in trims) {
                 val o = t.other
                 val was = find(o.date, o.id) ?: continue
                 before += o.date to was
                 when (t) {
-                    is Trim.End -> sEdit(o.date, o.id, Edit(end = t.end))
+                    is Trim.End -> {
+                        if (was.end == null) closed += o.id
+                        sEdit(o.date, o.id, Edit(end = t.end))
+                    }
                     is Trim.Start -> sEdit(o.date, o.id, Edit(start = t.start))
                     is Trim.Remove -> sRemove(o.date, o.id)
                     is Trim.Cut -> {
                         val tail = o.until
+                        if (was.end == null) closed += o.id
                         sEdit(o.date, o.id, Edit(end = t.cutFrom))
                         added += o.date to sAdd(o.date, Entry("", t.cutTo, tail, o.path, o.rating, o.note)).id
                     }
@@ -1171,22 +1196,31 @@ class Tracker(private val app: ObsiTimeApp) {
             true
         }
         runCatching { refreshNow() }
-        FixUndo(before, added, failed)
+        FixUndo(before, added, failed, closed = closed)
     }
 
-    /** Fixes an overlap of one stretch tracked twice: the two become one (see [Overlaps.join]). */
+    /**
+     * Fixes an overlap of one stretch tracked twice: the two become one (see [Overlaps.join]). The running one
+     * stays running. Refused, with nothing changed, when another entry starts inside the stretch
+     * ([FixUndo.refused] says so).
+     */
     suspend fun joinOverlap(a: DayEntry, b: DayEntry): FixUndo = work {
-        val j = Overlaps.join(a, b)
-        val first = find(j.first.date, j.first.id) ?: return@work FixUndo(emptyList(), emptyList())
-        val second = find(j.second.date, j.second.id)
+        val day = store.day(a.date).entries
+        val fa = day.firstOrNull { it.id == a.id } ?: return@work FixUndo(emptyList(), emptyList())
+        val fb = (if (b.date == a.date) day else store.day(b.date).entries).firstOrNull { it.id == b.id } ?: return@work FixUndo(emptyList(), emptyList())
+        val j = Overlaps.join(fa, fb, day)
+        Overlaps.refusal(j)?.let { return@work FixUndo(emptyList(), emptyList(), refused = it) }
+        val keep = find(j.keep.date, j.keep.id) ?: return@work FixUndo(emptyList(), emptyList())
+        val drop = find(j.drop.date, j.drop.id)
         val before = ArrayList<Pair<String, Entry>>()
         val failed = try {
-            val edit = if (j.end == null) Edit(start = j.start, clearEnd = true, note = j.note) else Edit(start = j.start, end = j.end, note = j.note)
-            before += j.first.date to first
-            sEdit(j.first.date, j.first.id, if (j.rating != null) edit.copy(rating = j.rating) else edit)
-            if (second != null) {
-                before += j.second.date to second
-                sRemove(j.second.date, j.second.id)
+            // The running one keeps running: no end is written on it.
+            val edit = if (j.end == null) Edit(start = j.start, note = j.note) else Edit(start = j.start, end = j.end, note = j.note)
+            before += j.keep.date to keep
+            sEdit(j.keep.date, j.keep.id, if (j.rating != null) edit.copy(rating = j.rating) else edit)
+            if (drop != null) {
+                before += j.drop.date to drop
+                sRemove(j.drop.date, j.drop.id)
             }
             false
         } catch (c: CancellationException) {
@@ -1195,17 +1229,17 @@ class Tracker(private val app: ObsiTimeApp) {
             true
         }
         runCatching { refreshNow() }
-        FixUndo(before, emptyList(), failed)
+        // The kept one had no end and the join wrote one: Undo takes that end away again.
+        val closed = if (keep.end == null && j.end != null) setOf(keep.id) else emptySet()
+        FixUndo(before, emptyList(), failed, closed = closed)
     }
 
     /** Undo of [keepWhole] and [joinOverlap]: added pieces go, every entry comes back as it was, with its own id. */
     fun undoFix(u: FixUndo) = launch {
         for ((d, id) in u.added) runCatching { sRemove(d, id) }
         for ((d, e) in u.before) runCatching {
-            if (find(d, e.id) != null) sEdit(d, e.id, Edit(
-                path = e.path, start = e.start, end = e.end, clearEnd = e.end == null,
-                rating = e.rating, clearRating = e.rating == null, note = e.note,
-            ))
+            // An end comes off only where the fix wrote it: an entry stopped since stays stopped.
+            if (find(d, e.id) != null) sEdit(d, e.id, u.putBack(e))
             else sAdd(d, e.copy(device = "", date = "", line = -1), e.id)
         }
         refreshNow()

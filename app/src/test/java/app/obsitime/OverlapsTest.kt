@@ -52,6 +52,29 @@ class OverlapsTest {
         assertNull(Overlaps.join(o.a, o.b).end)
     }
 
+    @Test fun joiningIntoTheRunningLaterOneKeepsItRunningFromTheEarlierStart() {
+        val x = day(d, listOf(e(d, "a", hm(9), hm(10), "Read", rating = 4, device = "Desk"), e(d, "r", hm(9, 30), null, "Read")), Now(d, hm(11)))
+        val o = Overlaps.find(x, nowMin = hm(11)).single()
+        val j = Overlaps.join(o.a, o.b, x.entries)
+        assertEquals("the running line stays, so the timer goes on", "r", j.keep.id)
+        assertEquals("a", j.drop.id)
+        assertEquals(hm(9), j.start)
+        assertNull(j.end)
+        assertEquals(4, j.rating)
+        assertNull(j.blocker)
+        assertNull(Overlaps.refusal(j))
+    }
+
+    @Test fun aJoinIsRefusedWhenAnotherEntryStartsInside() {
+        val x = day(d, listOf(e(d, "a", hm(9), hm(10), "Read", device = "Desk"), e(d, "t", hm(9, 20), hm(9, 25), "Tea", device = "Desk"), e(d, "r", hm(9, 30), null, "Read")), Now(d, hm(11)))
+        val a = x.entries.first { it.id == "a" }
+        val r = x.entries.first { it.id == "r" }
+        assertTrue(r.running)
+        val j = Overlaps.join(a, r, x.entries)
+        assertEquals("t", j.blocker?.id)
+        assertEquals("Not joined: Tea starts at 09:20, inside that stretch", Overlaps.refusal(j))
+    }
+
     @Test fun keepingOneTrimsTheOtherLikeTheEntrySheet() {
         val x = day(d, listOf(e(d, "a", hm(9), hm(10), "School"), e(d, "b", hm(9, 20), hm(11), "Read")))
         val o = Overlaps.find(x).single()

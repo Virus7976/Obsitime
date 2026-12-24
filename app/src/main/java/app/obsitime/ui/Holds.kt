@@ -193,7 +193,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
     val scope = rememberCoroutineScope()
     HoldSheet(
         title = breadcrumb(run.shown),
-        subtitle = "Since ${TimeDates.hhmm(run.start)}",
+        subtitle = "Since ${startedAt(run.date, run.start)}",
         tiles = runningTiles(run, say, stopLabel = if (app.tracker.asksAfterStop()) "Stop, no rating" else "Stop") { r -> onStopped(if (r is StopResult.Ended) StopResult.NotRunning.also { say.show("Stopped") } else r) },
         rows = listOf(
             HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),

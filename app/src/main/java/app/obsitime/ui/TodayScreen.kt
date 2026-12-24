@@ -691,7 +691,7 @@ private fun RunningPanel(
                 }
             }
             Text(
-                if (shownStart == run.start) "Since ${TimeDates.hhmm(run.start)}" else "Since ${TimeDates.hhmm(shownStart)} · ${GestureMath.nudgeWords(shownStart - run.start)}",
+                if (shownStart == run.start) "Since ${startedAt(run.date, run.start)}" else "Since ${startedAt(run.date, shownStart)} · ${GestureMath.nudgeWords(shownStart - run.start)}",
                 Modifier.clip(CircleShape)
                     .sideScrub(
                         enabled = floor != null,

@@ -50,19 +50,44 @@ object Overlaps {
     fun keep(keep: DayEntry, other: DayEntry): List<Trim> =
         EntryMath.overlaps(listOf(other), keep.id, keep.start, keep.until).filter { it.other.id == other.id }
 
-    /** The joined stretch of two overlapping entries: the earlier start, and the later end (null while either runs). */
-    data class Joined(val first: DayEntry, val second: DayEntry, val start: Int, val end: Int?, val rating: Int?, val note: String)
+    /**
+     * The joined stretch of two overlapping entries: the earlier start, and the later end (null while either
+     * runs). [first] and [second] by start; [keep] stays (its id and line), [drop] goes. [blocker]: another entry
+     * that starts inside the stretch, so the join is refused.
+     */
+    data class Joined(
+        val first: DayEntry,
+        val second: DayEntry,
+        val start: Int,
+        val end: Int?,
+        val rating: Int?,
+        val note: String,
+        val keep: DayEntry = first,
+        val drop: DayEntry = second,
+        val blocker: DayEntry? = null,
+    )
 
     /**
-     * Two entries as one: the earlier one stays (it keeps its id, so links to it still work) and the other goes.
-     * Notes are both kept, once each; a rating on either is kept, the first one's when both have one.
+     * Two entries as one, from the earlier start to the later end. The running one stays when one runs: it takes
+     * the earlier start and keeps running (made the other way round, the earlier entry would run from its start,
+     * a later entry in between would close it there, and the timer would stop). Else the earlier stays (it keeps
+     * its id, so links to it still work). Notes are both kept, once each; a rating on either is kept, the first
+     * one's when both have one. [day]: the day's entries, to find a [Joined.blocker]. (joinOf in overlaps.ts)
      */
-    fun join(a: DayEntry, b: DayEntry): Joined {
+    fun join(a: DayEntry, b: DayEntry, day: List<DayEntry> = emptyList()): Joined {
         val (first, second) = if (a.start <= b.start) a to b else b to a
-        val end = if (first.running || second.running) null else maxOf(first.until, second.until)
+        val running = if (second.running) second else if (first.running) first else null
+        val keep = running ?: first
+        val drop = if (keep === first) second else first
+        val end = if (running != null) null else maxOf(first.until, second.until)
+        val to = maxOf(first.until, second.until)
+        val blocker = day.filter { it.id != a.id && it.id != b.id && it.date == first.date && it.start > first.start && it.start < to }.minByOrNull { it.start }
         val note = listOf(first.note.trim(), second.note.trim()).filter { it.isNotEmpty() }.distinct().joinToString(" ")
-        return Joined(first, second, first.start, end, first.rating ?: second.rating, note)
+        return Joined(first, second, first.start, end, first.rating ?: second.rating, note, keep, drop, blocker)
     }
+
+    /** Why a join is refused, or null: "Not joined: Lunch starts at 12:10, inside that stretch". */
+    fun refusal(j: Joined): String? = j.blocker?.let { "Not joined: ${name(it)} starts at ${TimeDates.hhmm(it.start)}, inside that stretch" }
 
     /** "School and Reading, 9:00 to 9:40" for a row. */
     fun words(o: Overlap): String {

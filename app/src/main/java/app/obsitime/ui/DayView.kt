@@ -265,7 +265,8 @@ fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map
     val prog = goal?.let { Goals.progress(it, path, days) }
     ListRow(
         TimePaths.leafOf(path).ifEmpty { path },
-        subtitle = goal?.words,
+        // What share of the time it was, so a row with no goal still says something.
+        subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }).joinToString(" · ").ifEmpty { null },
         value = TimeDates.duration(minutes),
         onClick = onClick,
         trailing = {
@@ -279,7 +280,7 @@ fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map
                 val (done, target) = prog
                 val over = Goals.over(goal, done, target)
                 ValueRing(
-                    "${ReviewMath.percent(done, target).coerceAtMost(99)}", Goals.fill(done, target),
+                    goalRingText(done, target, over), Goals.fill(done, target),
                     Modifier.padding(start = Space.m, end = Space.s),
                     color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",
@@ -287,6 +288,16 @@ fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map
             }
         },
     )
+}
+
+/**
+ * The number in a goal's ring: the percent done, a tick once it is reached ("99" read as nearly there when it was
+ * twice the goal), or "!" over a limit.
+ */
+internal fun goalRingText(done: Int, target: Int, over: Boolean): String = when {
+    over -> "!"
+    target > 0 && done >= target -> "✓"
+    else -> "${ReviewMath.percent(done, target).coerceAtMost(99)}"
 }
 
 /**

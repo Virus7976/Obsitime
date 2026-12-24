@@ -49,6 +49,7 @@ fun OverlapRows(overlaps: List<Overlap>, say: Say, modifier: Modifier = Modifier
     var fixing by remember { mutableStateOf<Overlap?>(null) }
     val origin = rememberSheetOrigin()
     fun done(text: String, u: Tracker.FixUndo) {
+        u.refused?.let { say.show(it); return }
         // Undo shows whenever anything landed, a fix that failed half way included.
         if (u.failed) {
             if (u.landed) say.show("Only part of it changed", "Undo") { app.tracker.undoFix(u) } else say.show("Could not change it")
@@ -69,7 +70,7 @@ fun OverlapRows(overlaps: List<Overlap>, say: Say, modifier: Modifier = Modifier
                         RowAction("Join", {
                             scope.launch {
                                 runCatching { app.tracker.joinOverlap(o.a, o.b) }
-                                    .onSuccess { done("Joined ${Overlaps.name(o.a)}", it) }
+                                    .onSuccess { done("Joined ${Overlaps.name(Overlaps.join(o.a, o.b).keep)}", it) }
                                     .onFailure { say.show("Could not join them") }
                             }
                         })
@@ -101,7 +102,7 @@ private fun OverlapSheet(
         onClose()
         scope.launch {
             runCatching { app.tracker.joinOverlap(o.a, o.b) }
-                .onSuccess { onDone("Joined ${Overlaps.name(joined.first)}", it) }
+                .onSuccess { onDone("Joined ${Overlaps.name(joined.keep)}", it) }
                 .onFailure { onFail("Could not join them") }
         }
     }
@@ -126,7 +127,7 @@ private fun OverlapSheet(
                         trailing = { PathDot(pathColour(keep.shown, s.rows), Modifier.padding(end = Space.s), size = 12) },
                     )
                 }
-                if (!o.samePath) ListRow("Join them", subtitle = "$joinWords, as ${Overlaps.name(joined.first)}", icon = Icons.Rounded.CallMerge, onClick = ::join)
+                if (!o.samePath) ListRow("Join them", subtitle = "$joinWords, as ${Overlaps.name(joined.keep)}", icon = Icons.Rounded.CallMerge, onClick = ::join)
             }
         }
     }
