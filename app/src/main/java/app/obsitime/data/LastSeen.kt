@@ -44,12 +44,14 @@ object LastSeen {
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
-     * The newest days of [days] that follow one another up to [today] (a hole ends it), at most [DAYS], as text.
+     * The newest days of [days] that follow one another up to [today] (days with nothing logged are skipped), at most [DAYS], as text.
      * Null when there is nothing to keep.
      */
     fun encode(days: Map<String, Day>, today: String): String? {
         val kept = ArrayList<Day>()
-        for (i in 0 until DAYS) kept += days[TimeDates.addDays(today, -i)] ?: break
+        // A day with nothing logged is skipped, not the end: a timer left running since Tuesday, or a quiet
+        // morning, must still leave the days before it to draw.
+        for (i in 0 until DAYS) days[TimeDates.addDays(today, -i)]?.let { kept += it }
         if (kept.isEmpty()) return null
         kept.reverse()
         val lines = kept.flatMap { d ->

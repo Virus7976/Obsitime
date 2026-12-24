@@ -226,7 +226,10 @@ class Tracker(private val app: ObsiTimeApp) {
         if (to < from) return emptyList()
         val n = TimeDates.daysBetween(from, to)
         val out = ArrayList<Day>(n + 1)
-        for (i in 0..n) out += cache[TimeDates.addDays(from, i)] ?: return null
+        // Before the first read, only the kept copy is in memory (showLastSeen): show what it has, gaps and all,
+        // rather than nothing. Once read, a gap means "not read yet" again, and the caller warms the window.
+        val early = _state.value.let { it.seen && !it.loaded }
+        for (i in 0..n) out += cache[TimeDates.addDays(from, i)] ?: if (early) continue else return null
         return out
     }
 
