@@ -26,7 +26,7 @@ import app.obsi.core.time.notify.TimeChannels
  */
 object DndPass {
     /** The reminder channels. Never the running timer: it is silent and stays in the shade anyway. */
-    val CHANNELS = listOf(TimeChannels.NUDGE, TimeChannels.EVENING, TimeChannels.REFLECT, RunAlarms.CHANNEL)
+    val CHANNELS = listOf(TimeChannels.NUDGE, TimeChannels.EVENING, TimeChannels.REFLECT, RunAlarms.CHANNEL, Notices.PLAN, Notices.USUAL, Notices.GOALS)
 
     private fun nm(c: Context) = c.getSystemService(NotificationManager::class.java)
 

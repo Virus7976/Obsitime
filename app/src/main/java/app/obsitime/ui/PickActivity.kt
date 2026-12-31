@@ -64,7 +64,8 @@ class PickActivity : ComponentActivity() {
                         Box(Modifier.navigationBarsPadding().imePadding().padding(top = 8.dp)) {
                             TimePathPicker(
                                 known = s.known,
-                                recents = s.recents,
+                                // The plan first, then goals and habit (Suggest), then the rest of the recents.
+                                recents = (s.next + s.recents).distinctBy { TimePaths.keyOf(it) },
                                 rows = s.rows,
                                 title = if (s.running != null) "Switch" else "Start",
                                 today = s.today?.rolled.orEmpty(),

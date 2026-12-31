@@ -51,6 +51,8 @@ import app.obsitime.system.RunningNotice
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
 import app.obsitime.system.UsualNudge
+import app.obsitime.system.Notices
+import app.obsitime.system.Ramp
 import app.obsitime.system.RateNudge
 import app.obsitime.widget.Widgets
 import kotlinx.coroutines.CancellationException
@@ -478,7 +480,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // An entry that ran past midnight changes the day it started on too.
         _state.value.running?.date?.let { if (it != today) touch(it) }
         run?.date?.let { if (it != today) touch(it) }
-        val next = if (recents) NextPaths.rank(days, nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown)) else _state.value.next
+        if (recents) learnedNext = NextPaths.rank(days, nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown))
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
         val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
@@ -494,7 +496,14 @@ class Tracker(private val app: ObsiTimeApp) {
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayNote.rateMinute(if (linked) app.phone.value.cachedShared else null)
-        val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
+        if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
+        // The plan first, then goals still open, the usual task for now, then habit: one order for every suggestion.
+        val next = suggestions(plan, nowP.minute, day, run?.shown, counts, learnedNext, recents = rec)
+        // A gap the plan had a block in is offered as that block; else what you usually did then.
+        val guesses = day.gaps.mapNotNull { g ->
+            val learned = learnedGuesses[g.start]
+            Suggest.gap(plan, g.start, g.end, learned?.path)?.let { path -> g.start to (if (learned?.path == path) learned else Guess(path, 0)) }
+        }.toMap()
         _state.update {
             it.copy(
                 vault = linked, loaded = true, seen = false, running = run, runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
@@ -591,11 +600,26 @@ class Tracker(private val app: ObsiTimeApp) {
         RateNudge.post(app, Plan.score(s.plan, day))
     }
 
-    /** What usually comes after [path] at this hour: the actions on the cards after a stop. */
+    /** What comes after [path] now: the plan first, then goals, then what usually follows it. The cards' actions. */
     private fun nextAfter(path: String): List<String> {
         val n = store.nowPoint()
-        return NextPaths.rank(recentDays, n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
+        val learned = NextPaths.rank(recentDays, n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
+        val s = _state.value
+        return suggestions(s.plan, n.minute, s.today, path, s.counts, learned, limit = 4, usual = false)
     }
+
+    @Volatile private var learnedNext: List<String> = emptyList()
+    @Volatile private var learnedGuesses: Map<Int, Guess> = emptyMap()
+
+    /** [Suggest.rank] with today's goals and usual task filled in. Never throws: habit alone is the fallback. */
+    private fun suggestions(plan: List<Plan.Item>, minute: Int, day: Day?, running: String?, counts: List<DayNote.Count>, learned: List<String>, limit: Int = 6, usual: Boolean = true, recents: List<String> = emptyList()): List<String> =
+        runCatching {
+            val rows = store.rowMap()
+            val goals = Suggest.goalPaths(GoalNow.all(rows, day, null, counts))
+            val usualNow = if (!usual || !app.phone.value.usual || day == null) emptyList()
+            else listOfNotNull(runCatching { SmartPick.usualNow(usualSlots(day.date), minute, day, running) }.getOrNull())
+            Suggest.rank(plan, minute, day, running, goals, usualNow, learned, limit, recents = recents)
+        }.getOrDefault(learned)
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
     fun refresh(recents: Boolean = false) = launch { clearCache(); if (recents) stale = true; refreshNow(recents) }
@@ -701,7 +725,8 @@ class Tracker(private val app: ObsiTimeApp) {
             val next = (listOfNotNull(planned) + learned).distinctBy { TimePaths.keyOf(it) }
             // The goal of what runs, in words that stay true while it runs ("1h goal at 10:35").
             val goal = runCatching { GoalNow.runningLine(run, s.rows, s.today, weekSoFar(), s.runningStartMs) }.getOrNull()
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal)
+            val planLine = runCatching { PlanNotice.runningLine(s.plan, store.nowPoint().minute, run.shown) }.getOrNull()
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine)
         } else TimeNotifications.cancelRunning(app)
         Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
@@ -768,10 +793,10 @@ class Tracker(private val app: ObsiTimeApp) {
      * The usual-time alarm: offers the usual task when it is due and nothing stands in the way. While something
      * else runs it asks only once that has run half an hour, so it never interrupts what you just started.
      */
-    suspend fun usualCheck() {
-        if (!app.phone.value.usual && _state.value.plan.isEmpty()) { UsualNudge.disarm(app); return }
+    suspend fun usualCheck(): Boolean {
+        if (!app.phone.value.usual && _state.value.plan.isEmpty()) { UsualNudge.disarm(app); return false }
         if (!_state.value.loaded) runCatching { load() }
-        work {
+        return work {
             clearCache()
             refreshNow()
             val p = app.phone.value
@@ -794,12 +819,14 @@ class Tracker(private val app: ObsiTimeApp) {
             val slot = if (blocked) null else UsualTimes.due(planSlots, now.minute, s.today, run?.shown, asked)
                 ?: if (!settled) null else UsualTimes.due(slots.filterNot { Plan.isPlanned(it) }, now.minute, s.today, run?.shown, asked)
             if (slot != null) {
-                UsualNudge.post(app, slot, now.date, switching = run != null, private = p.privateLock)
+                val runMinutes = if (run == null) 0 else ((System.currentTimeMillis() - s.runningStartMs) / 60_000L).toInt()
+                UsualNudge.post(app, slot, now.date, switching = run != null, private = p.privateLock, running = run?.shown, runMinutes = runMinutes)
                 val mark = now.date + "|" + UsualTimes.askKey(slot)
                 app.phone.update { q -> q.copy(usualAsked = q.usualAsked.filter { it.startsWith(now.date + "|") } + mark) }
             }
             val askedNow = asked + listOfNotNull(slot?.let { UsualTimes.askKey(it) })
             UsualNudge.arm(app, now.date, slots, now.minute, askedNow, usualRetry(now.date, now.minute, slots, askedNow))
+            slot != null
         }
     }
 
@@ -812,6 +839,14 @@ class Tracker(private val app: ObsiTimeApp) {
         val days = (1..42).mapNotNull { cache[TimeDates.addDays(today, -it)] } + listOfNotNull(_state.value.today)
         return UsualLength.of(days, path)
     }
+
+    /** Days in a row [path]'s daily goal was met, today counted once met, from memory (never a read). 0 with none. */
+    fun streakFor(path: String): Int = runCatching {
+        val today = _state.value.today ?: return 0
+        val (at, g) = GoalNow.goalFor(path, _state.value.rows) ?: return 0
+        val days = (1..42).mapNotNull { cache[TimeDates.addDays(today.date, -it)] } + today
+        Streaks.of(g, at, days, today.date)
+    }.getOrDefault(0)
 
     // ------------------------------------------------------------ Changes
 
@@ -837,7 +872,8 @@ class Tracker(private val app: ObsiTimeApp) {
         app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
         TimeNotifications.cancelNudge(app)
         Alarms.cancel(app, TimeActions.ALARM_NUDGE)
-        app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0) }
+        app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, nudgeSnooze = 0L) }
+        Ramp.stop()
         val fresh = autoColour(p)
         val started = store.start(p, tap)
         Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
@@ -873,7 +909,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // Watch the gap: the first nudge in 20 minutes, if nothing starts.
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
-        TimeActions.nudgeAt(0)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
+        NotTracking.at(0, app.phone.value.notTrackingAfter)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
         refreshNow()
     }
 
@@ -923,7 +959,7 @@ class Tracker(private val app: ObsiTimeApp) {
         if (done != null) ended(done, inApp)
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
-        TimeActions.nudgeAt(0)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
+        NotTracking.at(0, app.phone.value.notTrackingAfter)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
         refreshNow()
         return when {
             done != null -> StopResult.Ended(done)
@@ -1308,7 +1344,7 @@ class Tracker(private val app: ObsiTimeApp) {
             app.phone.value.lastStop?.let { TimeNotifications.cancelEntry(app, it.date, it.id) }
             TimeNotifications.cancelNudge(app)
             Alarms.cancel(app, TimeActions.ALARM_NUDGE)
-            app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, lastStop = null) }
+            app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, nudgeSnooze = 0L, lastStop = null) }
             sEdit(e.date, e.id, Edit(clearEnd = true))
             Buzzer.play(app, Buzz.Event.START)
             refreshNow()
@@ -1542,22 +1578,46 @@ class Tracker(private val app: ObsiTimeApp) {
         val p = app.phone.value
         if (p.gapSince == 0L) return@work
         if (p.quietDate == store.nowPoint().date) return@work
+        // One quick read first: a timer started on the computer (synced into the vault) means no reminder.
         clearCache()
         refreshNow()
         val s = _state.value
         val nowPoint = store.nowPoint()
+        if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
         // Do Not Disturb holds a nudge back only when the phone would hide it: not when its channel may override
         // DND, nor when DND lets reminders through.
         val dnd = DndPass.hidesNudge(app)
-        val block = TimeActions.nudgeBlock(s.shared, nowPoint.date, nowPoint.minute, s.running != null, dnd, p.nudgeStep, p.nudges)
-        if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
+        val mode = if (!p.nudges || s.shared.mode != "every-minute") NotTracking.OFF else NotTracking.clean(p.notTracking)
+        val now = System.currentTimeMillis()
+        val block = NotTracking.block(
+            mode, running = false, everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty(),
+            dayOff = nowPoint.date in s.shared.daysOff, awake = TimeActions.isAwake(nowPoint.minute, s.shared.awake), dnd = dnd,
+            quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep,
+        )
+        // "Not now": its own alarm brings this back when the hour is up; this step is not used up.
+        if (block == "not now") return@work
         if (block == null) {
-            val minutes = ((System.currentTimeMillis() - p.gapSince) / 60_000L).toInt()
-            TimeNotifications.nudge(app, app.targets, minutes, s.next.ifEmpty { TimeActions.nudgePaths(s.recents) }.take(2), p.privateLock)
+            val minutes = ((now - p.gapSince) / 60_000L).toInt()
+            val last = s.today?.entries?.filter { !it.running }?.maxByOrNull { it.start }?.shown
+            Notices.nudge(app, minutes, s.next.ifEmpty { TimeActions.nudgePaths(s.recents) }.take(2), s.plan, nowPoint.minute, last, p.privateLock)
+            when (NotTracking.level(mode, p.nudgeStep)) {
+                NotTracking.Level.BUZZ -> Buzzer.play(app, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
+                NotTracking.Level.RAMP -> Ramp.play(app)
+                else -> {}
+            }
         }
         val step = p.nudgeStep + 1
         app.phone.update { it.copy(nudgeStep = step) }
-        TimeActions.nudgeAt(step)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, p.gapSince + it * 60_000L) }
+        NotTracking.at(step, p.notTrackingAfter)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, p.gapSince + it * 60_000L) }
+    }
+
+    /** "Not now" on the reminder: away for an hour, then it comes back where it was. */
+    fun notNow() {
+        val until = System.currentTimeMillis() + NotTracking.SNOOZE_MS
+        TimeNotifications.cancelNudge(app)
+        Ramp.stop()
+        app.phone.update { it.copy(nudgeSnooze = until) }
+        Alarms.set(app, TimeActions.ALARM_NUDGE, until + 5_000L)
     }
 
     /** The evening check: once a day, above 15 minutes untracked. */
@@ -1570,7 +1630,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val p = app.phone.value
         if (p.eveningSent == day.date || p.quietDate == day.date) return@work
         if (TimeActions.eveningDue(s.shared, day.date, day.untracked, p.evening)) {
-            TimeNotifications.evening(app, app.targets, day)
+            Notices.evening(app, day, s.plan, store.nowPoint().minute)
             app.phone.update { it.copy(eveningSent = day.date) }
         }
     }

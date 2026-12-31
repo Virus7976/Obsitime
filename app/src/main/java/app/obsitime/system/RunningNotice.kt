@@ -35,15 +35,17 @@ object RunningNotice {
 
     /**
      * "Since 04:53 · 33m earlier today", or "Since 04:53" when nothing came before. A note, when there is one, wins.
-     * [goal] (GoalNow.runningLine, "1h goal at 10:35") goes at the end; it stays true while the run goes on.
+     * [plan] (PlanNotice.runningLine, "Block until 14:00 · then Reading at 14:00") comes next, then [goal]
+     * (GoalNow.runningLine, "1h goal at 10:35"). Both stay true while the run goes on; with the plan line, "earlier
+     * today" is left out so the line stays short.
      */
-    fun text(run: DayEntry, earlier: Int, goal: String? = null): String {
+    fun text(run: DayEntry, earlier: Int, goal: String? = null, plan: String? = null): String {
         val note = run.note.trim().replace(Regex("""\s+"""), " ")
         val base = if (note.isNotEmpty()) note else {
             val since = "Since ${TimeDates.hhmm(run.start)}"
-            if (earlier > 0) "$since · ${TimeDates.duration(earlier)} earlier today" else since
+            if (earlier > 0 && plan.isNullOrBlank()) "$since · ${TimeDates.duration(earlier)} earlier today" else since
         }
-        return if (goal.isNullOrBlank()) base else "$base · $goal"
+        return listOf(base, plan, goal).filterNot { it.isNullOrBlank() }.joinToString(" · ")
     }
 
     /**
@@ -72,7 +74,7 @@ object RunningNotice {
      * Posts or updates the timer. False when notifications are off. [next]: the likeliest next paths; the two best
      * become Start buttons (on the phone, the lock screen and a watch), so switching needs no search.
      */
-    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList(), full: Boolean = false, goal: String? = null): Boolean {
+    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList(), full: Boolean = false, goal: String? = null, plan: String? = null): Boolean {
         TimeChannels.ensure(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
@@ -112,7 +114,7 @@ object RunningNotice {
             .setContentIntent(open)
         val b = timer()
             .setContentTitle(run.shown)
-            .setContentText(text(run, earlier, goal))
+            .setContentText(text(run, earlier, goal, plan))
             .setVisibility(if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())

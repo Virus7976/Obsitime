@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Opening the app answers a ramping "nothing tracked" sound.
+        app.obsitime.system.Ramp.stop()
         // What the desktop or another device wrote meanwhile.
         (application as ObsiTimeApp).tracker.refresh(recents = true)
     }

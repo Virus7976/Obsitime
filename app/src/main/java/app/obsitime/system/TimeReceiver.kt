@@ -20,6 +20,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class TimeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
+        // Any tap on a notice, widget or tile answers a ramping reminder sound; only an alarm leaves it playing.
+        if (intent.action?.contains(".alarm.") != true && intent.action != TimeActions.ALARM_NUDGE) Ramp.stop()
         // The Tasks widget's Refresh: read the day note again (another device or Obsidian may have changed it).
         if (intent.action == Widgets.REFRESH) {
             refresh(app, intent)
@@ -32,6 +34,7 @@ class TimeReceiver : BroadcastReceiver() {
             RateNudge.ALARM -> { hold(app) { try { app.tracker.ensureLoaded(); app.tracker.rateCheck() } finally { RateNudge.arm(app) } }; return }
             UsualNudge.OFF -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOff(app, it) }; return }
             UsualNudge.ON -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOn(app, it) }; return }
+            Notices.NOT_NOW -> { app.tracker.notNow(); return }
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)

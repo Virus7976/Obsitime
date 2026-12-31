@@ -2,6 +2,14 @@
 
 ## Next version (unreleased)
 
+- Notices follow your plan. When a planned block starts, its card offers Start, or Switch when something else runs, and it is the only notice for that moment (the block buzz no longer comes on top of it). When a block ends while its task still runs, one card says what is next ("Next: Reading at 14:00") with Stop, Start and Keep going; turn it off in Settings › Notifications › When a block ends.
+- The running notification says where you are in the plan: "Block until 14:00 · then Reading at 14:00", or the next block when another task runs.
+- Goal reached and goal reminders mention the plan ("Reading: 30m to go, planned at 19:00", "Next: Math at 15:30") and your streak. A goal reached as a block ends is one notice, not two.
+- Fresh words. Every reminder has many ways of saying it, built from your real day (the task, the time left, what is next, how much of the plan is kept), and never repeats one of its last few. Settings › Notifications › Wording: Varied, or Plain for the same words every time.
+- Suggestions follow the plan everywhere: a block planned now comes first on the time log, the running card, notification buttons, the picker, widgets and the app icon's shortcuts. Otherwise your usual task for this time leads, then the next block, goals still open and your habits. A gap the plan had a block in suggests that block.
+- When nothing is tracked: Off, Notice, Notice then buzz, or Ramp up to a sound (a soft alarm sound that grows and stops by itself), after the minutes you choose. The notice offers Start for the best pick, Switch and Not now (back in an hour). It never comes while a timer runs here or on your computer, on days off, outside your hours, in Do Not Disturb, or before you have tracked anything.
+- Clearer notification kinds in Android's settings: Plan, Usual times, While a task runs, Goals still open. Reminders stack under one summary when several are showing. Goals still open is now heard like other reminders.
+- Long task names are shortened in notices so every line reads whole.
 - Wallpaper: Size (Small, Medium, Large) and Position (Top, Middle, Bottom) in Settings › Wallpaper. It now starts smaller and in the upper third, so your home screen icons no longer sit on the time. It always stays clear of the dock, and on the lock screen it sits below the clock.
 - Plan: in the 3 day and week views, Add a block plans on today (or the day of the block you are holding), not always the first day shown.
 - Plan: when a new block's drag reaches the next block, the phone gives a firm tick and the block stops there.
