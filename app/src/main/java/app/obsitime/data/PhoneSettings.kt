@@ -139,6 +139,10 @@ data class PhoneSettings(
     val wallSize: String = WallLayout.SIZE_DEFAULT,
     /** Settings › Wallpaper › Position: [WallLayout.TOP], [WallLayout.MIDDLE] or [WallLayout.BOTTOM]. */
     val wallPos: String = WallLayout.POS_DEFAULT,
+    /** Settings › Notifications › Review the day: the evening reminder to review the day. */
+    val reviewNudge: Boolean = true,
+    /** Settings › Notifications › Review from: "HH:MM", or "" to follow Hours' shared `rate-at`. */
+    val reviewAt: String = "",
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

@@ -24,6 +24,8 @@
     <string name="shortcut_stop_long">Stop what runs</string>
     <string name="shortcut_plan">Plan today</string>
     <string name="shortcut_plan_long">Plan your day</string>
+    <string name="shortcut_review">Review the day</string>
+    <string name="shortcut_review_long">Review the day and plan tomorrow</string>
     <string name="shortcut_note">Quick note</string>
     <string name="shortcut_note_long">Add to today\'s note</string>
     <string name="widget_quick">Quick note</string>

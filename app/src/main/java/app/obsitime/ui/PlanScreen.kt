@@ -573,7 +573,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 if (dayView && isToday && (rating != null || nowMin >= s.rateAt)) GroupCard(Modifier.padding(top = Space.m)) {
                     val r = rating
                     ListRow(
-                        if (r == null) "Rate the day" else "Day rated", icon = Icons.Rounded.Star,
+                        if (r == null) "Review the day" else "Day rated", icon = Icons.Rounded.Star,
                         value = r?.let { ratingWords(it.rating, s.shared.rating) },
                         onClick = { PlanNav.rate(today) },
                     )
@@ -1389,7 +1389,7 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
         if (rateDue) {
             val r = s.rating
             ListRow(
-                if (r == null) "Rate the day" else "Day rated", icon = Icons.Rounded.Star,
+                if (r == null) "Review the day" else "Day rated", icon = Icons.Rounded.Star,
                 value = r?.let { ratingWords(it.rating, s.shared.rating) },
                 onClick = { PlanNav.rate(today) },
             )

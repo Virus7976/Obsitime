@@ -281,6 +281,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     val askTop by ReviewNav.askTop.collectAsState()
     LaunchedEffect(askTop) { if (askTop) { ReviewNav.askTop.value = false; scroll.glideToTop(still) } }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 120.dp)) {
+        if (today in r.from..r.to) ReviewDayRow(Modifier.padding(horizontal = Space.gutter, vertical = Space.xs))
         if (total == 0) {
             EmptyState(Icons.Rounded.Insights, "Nothing tracked here", "Track a few days and this fills in. Step back with the arrow or a swipe.")
             GoalsSection(r, today, list, s.rows, onLog)
