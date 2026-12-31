@@ -44,6 +44,7 @@ import app.obsi.core.ui.Onboarding
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
 import app.obsitime.system.Buzzer
+import app.obsitime.system.WakeAlarm
 import app.obsitime.system.PlanBell
 import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
@@ -506,6 +507,8 @@ class Tracker(private val app: ObsiTimeApp) {
         }
         publish()
         runCatching { PlanBell.arm(app, today, plan) }
+        // A plan synced in from another device: the wake alarm looks again (at most every 10 minutes from here).
+        runCatching { WakeAlarm.soon(app, force = false) }
         keep(days)
         runCatching { keepLastSeen(today) }
         // The days a change touched, and the whole window when it is stale, after the screens have the new today.
@@ -539,6 +542,8 @@ class Tracker(private val app: ObsiTimeApp) {
         noteEdit.edit(path, Plan::onlyPlanChanged) { t -> Plan.write(t, plan) }
         io.clear()
         refreshNow()
+        // The wake alarm follows the plan's first block.
+        WakeAlarm.soon(app)
     }
 
     /** Saves the day's rating and how the plan went into the note's properties (Hours' saveDayRating). */

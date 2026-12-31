@@ -2,6 +2,16 @@
 
 ## Next version (unreleased)
 
+- Wake alarm that follows your plan, in Settings › Alarm (off until you turn it on). It rings a set time before your first block (30 min unless you change it, up to 2 hours) and moves on its own when you change the plan, here or on the desktop. Pick the weekdays, and a time for days with no plan if you want one.
+- The alarm shows where you look: a small alarm mark by the time of the block it wakes you for on the Plan page, "Alarm at 6:30" in Review the day's Tomorrow step, Settings' Alarm row, the status bar, and the phone's own next alarm.
+- The evening before, a quiet notice says "Alarm at 6:30 for Gym" with Skip (just that day, with Undo) and Change.
+- Ringing covers the lock screen and starts gently: it buzzes first, then the sound grows to full over the time you pick. Choose any alarm sound, or buzz only. A muted alarm volume is turned up for the ring and put back after.
+- To stop it: a button, or scan a code you saved (any QR code or barcode, like a sticker in the kitchen), or tap an NFC tag you saved. The camera is asked for only when you first scan, and used only while the scanner is open. Snooze is off unless you allow it, with a limit.
+- Stopping the alarm starts the block it woke you for on the time log, with a buzz.
+- Safety: it stops on its own after 30 min (you can change it) and says it rang. "Lost the code?" on the alarm takes a 3 second hold and typing a 6 digit number it shows. Emergency call is always on the alarm screen.
+- Only ring at home: mark your home Wi-Fi. When you're on another Wi-Fi, or on none when the evening check also found you away, the alarm stays quiet, and the evening notice says "You're away, so tomorrow's alarm is off" with Turn it on. No location access is needed. When unsure, it rings.
+- The alarm stays quiet when you're already going: something you started in the last hour and a half is running. A timer left running all night still rings.
+- Settings › Alarm shows one row for each thing the phone has not allowed (notifications, exact alarms, full screen), each with the fix. Without exact alarms it still rings, maybe a few minutes late. Test the alarm rings now for a minute.
 - Review the day: one calm page in the evening. It shows how the day went against the plan (each block kept, moved or missed), your goals done or still open, and untracked gaps you fill with one tap. Then rate the day with an optional line on what to improve, and plan tomorrow: Same as today, My usual day, or open tomorrow's plan.
 - Review the day is where you already look: the time log's card and the Plan page (it was Rate the day), the Review tab, the evening notification (now "Review your day"), and the app icon's long press in the evening.
 - Settings › Notifications › Review the day turns the evening reminder off or on, and Review from sets its time on this phone (empty uses the time set in Hours). Ratings are saved in the daily note as before, so Hours reads them unchanged.

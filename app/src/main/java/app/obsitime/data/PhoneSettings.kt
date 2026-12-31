@@ -143,7 +143,56 @@ data class PhoneSettings(
     val reviewNudge: Boolean = true,
     /** Settings › Notifications › Review from: "HH:MM", or "" to follow Hours' shared `rate-at`. */
     val reviewAt: String = "",
+    /** Settings › Alarm: wake up for the plan. Off until turned on. */
+    val wakeOn: Boolean = false,
+    /** Minutes before the first block it rings, 0 to [WakePlan.LEAD_MAX]. */
+    val wakeLead: Int = 30,
+    /** The weekdays it rings on, ISO numbers (1 = Monday). */
+    val wakeDays: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7),
+    /** Ring at [wakeFallbackAt] on a day with no plan. */
+    val wakeFallback: Boolean = false,
+    val wakeFallbackAt: String = "07:00",
+    /** The date whose alarm "Skip" turned off. */
+    val wakeSkip: String = "",
+    /** The ringtone's address, "" = the phone's alarm sound, [WAKE_SILENT] = buzz only. */
+    val wakeSound: String = "",
+    val wakeVibrate: Boolean = true,
+    /** Gentle start: seconds it buzzes and then grows from quiet to full. 0 = full at once. */
+    val wakeRamp: Int = 60,
+    /** [WakeMission.BUTTON], [WakeMission.CODE] or [WakeMission.NFC]. */
+    val wakeMission: String = WakeMission.BUTTON,
+    /** The saved code's or tag's hash ([WakeMission.hash]), and what it is ("QR code", "Barcode", "NFC tag"). */
+    val wakeCode: String = "",
+    val wakeCodeKind: String = "",
+    val wakeSnooze: Boolean = false,
+    val wakeSnoozeMin: Int = 9,
+    val wakeSnoozeMax: Int = 2,
+    /** Minutes it rings before it stops on its own and says so. */
+    val wakeLimit: Int = 30,
+    /** Stopping it starts the first block. */
+    val wakeStartBlock: Boolean = true,
+    /** Stay quiet when something is already being tracked at ring time. */
+    val wakeQuietIfTracking: Boolean = true,
+    /** Only ring at home: the home Wi-Fi networks by router ([WakeHome.idOf]). */
+    val wakeHome: Boolean = false,
+    val wakeHomes: List<String> = emptyList(),
+    /** The evening notice ("Alarm at 6:30 for Gym") and when it comes. */
+    val wakeNotice: Boolean = true,
+    val wakeNoticeAt: String = "21:00",
+    /** The alarm set now, so screens show it without reading the plan. */
+    val wakeNext: WakeNext? = null,
+    /** The date the evening check found you away for ("You're away"), and the date "Turn it on" kept anyway. */
+    val wakeAway: String = "",
+    val wakeAwayOk: String = "",
+    /** Snoozes used for the ringing alarm's date, as "date|count". */
+    val wakeSnoozed: String = "",
 )
+
+/** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */
+@Serializable
+data class WakeNext(val date: String, val at: Long, val path: String = "", val blockStart: Int = -1, val exact: Boolean = true)
+
+const val WAKE_SILENT = "silent"
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */
 class PhoneStore(context: Context) {
