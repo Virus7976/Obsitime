@@ -492,7 +492,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val past = if (recents) days.dropLast(1) else emptyList()
         // The plan, rating and counts in today's note: one read of a file the day's read just touched.
         val note = if (linked) runCatching { io.read(store.dailyPathFor(today)) }.getOrNull() else null
-        val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty()
+        val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty().let { p -> runCatching { autoFillToday(today, nowP.minute, p) }.getOrDefault(p) }
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
@@ -548,6 +548,47 @@ class Tracker(private val app: ObsiTimeApp) {
         noteEdit.edit(path, Plan::onlyPlanChanged) { t -> Plan.write(t, plan) }
         io.clear()
         refreshNow()
+    }
+
+    /**
+     * The day templates in the shared settings note ([DayTemplates]). Empty with no vault or none saved; a note that
+     * cannot be read gives the last copy the phone saw.
+     */
+    suspend fun readTemplates(): List<DayTemplates.Template> = work {
+        if (!linked) return@work emptyList()
+        val text = runCatching { io.readOrNull(TimeShared.SHARED_PATH) }.getOrNull() ?: app.phone.value.cachedShared
+        runCatching { DayTemplates.parse(text) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Settings › Plan › Fill empty days by themselves: today's plan, when empty, takes its weekday's template from now
+     * on, once (a day emptied by hand afterwards stays empty). Returns the plan as it is now.
+     */
+    private fun autoFillToday(today: String, minute: Int, plan: List<Plan.Item>): List<Plan.Item> {
+        val p = app.phone.value
+        if (!linked || !p.planFillEmpty || plan.isNotEmpty() || today in p.planFilled || today in store.shared.daysOff) return plan
+        val t = DayTemplates.defaultFor(DayTemplates.parse(p.cachedShared), today) ?: return plan
+        val blocks = DayTemplates.apply(emptyList(), t.blocks, minute / 30 * 30, replace = false)
+        app.phone.update { it.copy(planFilled = DayTemplates.keepFilled(it.planFilled, listOf(today), today)) }
+        if (blocks.isEmpty()) return plan
+        val path = store.dailyPathFor(today)
+        if (io.readOrNull(path) == null) store.ensureDaily(today)
+        if (io.readOrNull(path) == null) io.create(path, Plan.write("", blocks))
+        else if (!noteEdit.edit(path, Plan::onlyPlanChanged) { tx -> if (Plan.parse(tx).isEmpty()) Plan.write(tx, blocks) else tx }) return plan
+        io.clear()
+        _notices.trySend("Planned today as ${t.name}")
+        return runCatching { Plan.parse(io.readOrNull(path).orEmpty()) }.getOrDefault(blocks)
+    }
+
+    /** Sets the day templates. Only their own section of the settings note changes; anything else would be refused. */
+    suspend fun saveTemplates(templates: List<DayTemplates.Template>) = work {
+        require(linked) { "Link your vault to keep day templates." }
+        if (io.readOrNull(TimeShared.SHARED_PATH) == null) {
+            if (templates.isEmpty()) return@work
+            io.create(TimeShared.SHARED_PATH, DayTemplates.write(TimeShared.newSharedFile(store.shared), templates))
+        } else noteEdit.edit(TimeShared.SHARED_PATH, DayTemplates::onlyTemplatesChanged) { t -> DayTemplates.write(t, templates) }
+        io.clear()
+        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
     }
 
     /** Saves the day's rating and how the plan went into the note's properties (Hours' saveDayRating). */

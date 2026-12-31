@@ -272,21 +272,25 @@ object Plan {
     }
 
     /**
-     * Puts blocks into the free time of a plan, from [from] on: a block that starts in time already planned is left
-     * out, one that runs into a planned block stops there. Nothing already planned changes.
+     * Puts blocks into the free time of a plan, from [from] on: a block that starts in time already planned starts
+     * when that is over (or is left out when nothing of it is left), one that runs into a planned block stops there. Nothing already planned changes, and nothing is joined: a
+     * copied or template block stays its own block even next to one of the same path, so each can be ticked, moved and
+     * timed on its own (as Google Calendar keeps two back to back events of one name).
      */
     fun placeFree(plan: List<Item>, blocks: List<Item>, from: Int): List<Item> {
         val out = plan.toMutableList()
         for (b in blocks.sortedBy { it.start }) {
-            val start = maxOf(b.start, from)
+            var start = maxOf(b.start, from)
+            // A block that starts in planned time starts when that time is over, so a Dentist at 08:30 still leaves
+            // the rest of School in, not none of it.
+            while (true) start = out.firstOrNull { it.start <= start && start < it.end }?.end ?: break
             if (start >= b.end || start >= DAY) continue
-            if (out.any { it.start <= start && start < it.end }) continue
             val next = out.filter { it.start > start }.fold(DAY) { m, p -> minOf(m, p.start) }
             val end = minOf(b.end, next)
             if (end - start < 15) continue
             out += b.copy(start = start, end = end, done = false)
         }
-        return join(out)
+        return out.sortedBy { it.start }
     }
 
     /** Your usual day as blocks: each usual start on its half hour, for its usual length (30 minutes to 3 hours). */

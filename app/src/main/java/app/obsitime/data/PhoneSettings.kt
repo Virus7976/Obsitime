@@ -153,6 +153,10 @@ data class PhoneSettings(
     val notTrackingAfter: Int = 20,
     /** "Not now" on the reminder holds it back until this time, ms. */
     val nudgeSnooze: Long = 0L,
+    /** Settings › Plan › Fill empty days by themselves: an empty day takes its weekday's template without a tap. */
+    val planFillEmpty: Boolean = false,
+    /** The days filled by themselves, from yesterday on (a day filled once, then emptied by hand, is never filled again). */
+    val planFilled: List<String> = emptyList(),
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

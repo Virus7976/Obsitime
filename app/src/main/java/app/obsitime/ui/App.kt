@@ -248,7 +248,7 @@ fun TimeApp() {
                         // What you track, what you aim for, when you plan it, how it reaches you, where it lives.
                         SettingsEntry("paths", "Paths", "Names, colours and keywords of what you track", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("goals", "Goals", "Time or counts to aim for, and their reminders", Icons.Rounded.Flag, value = goalCount.takeIf { it > 0 }?.toString()),
-                        SettingsEntry("plan", "Plan", "Day or week, slots, and buzz or Do Not Disturb at block times", Icons.Rounded.Today),
+                        SettingsEntry("plan", "Plan", "Day templates, views, slots, and buzz or Do Not Disturb at block times", Icons.Rounded.Today),
                         SettingsEntry("reminders", "Notifications", "Lock screen, buzz, nudges and how it went", Icons.Rounded.Notifications),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
@@ -271,8 +271,8 @@ fun TimeApp() {
                 Page.Data -> DataScreen(say, onBack = back, openImport = { stack.add(Page.Import) })
                 Page.Paths -> PathsScreen(say, onBack = back)
                 Page.Widgets -> WidgetsScreen(onBack = back)
-                Page.Plan -> PlanScreen(say, onBack = back)
-                Page.PlanSettings -> PlanSettingsScreen(onBack = back)
+                Page.Plan -> PlanScreen(say, onBack = back, onManageTemplates = { stack.add(Page.PlanSettings) })
+                Page.PlanSettings -> PlanSettingsScreen(onBack = back, say = say)
                 Page.Wallpaper -> WallpaperScreen(onBack = back)
                 Page.Goals -> GoalsScreen(say, onBack = back)
             }
