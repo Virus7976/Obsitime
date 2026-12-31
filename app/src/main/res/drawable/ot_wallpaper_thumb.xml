@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The wallpaper picker's thumbnail: the ring on ink, a morning tracked, the afternoon planned, a dot for now. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <path android:fillColor="#FF15151B" android:pathData="M0,0h192v192h-192z" />
+    <!-- the whole day, faint -->
+    <path android:strokeColor="#14FFFFFF" android:strokeWidth="8" android:pathData="M96,40a56,56 0,1 1,0 112a56,56 0,1 1,0 -112" />
+    <!-- planned afternoon: noon (top) to 17:00 -->
+    <path android:strokeColor="#4D7FC8A9" android:strokeWidth="8" android:strokeLineCap="round" android:pathData="M96,40A56,56 0,0 1,150.1,81.5" />
+    <!-- tracked: 7:00 to 9:30 and 10:00 to 12:00 -->
+    <path android:strokeColor="#EBB3A6F2" android:strokeWidth="8" android:strokeLineCap="round" android:pathData="M41.5,81.5A56,56 0,0 1,58.7,54.4" />
+    <path android:strokeColor="#EBF2B880" android:strokeWidth="8" android:strokeLineCap="round" android:pathData="M64,50.1A56,56 0,0 1,96,40" />
+    <!-- now, 13:00 -->
+    <path android:fillColor="#FF15151B" android:pathData="M110.5,41.9m-5.5,0a5.5,5.5 0,1 1,11 0a5.5,5.5 0,1 1,-11 0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M110.5,41.9m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+</vector>

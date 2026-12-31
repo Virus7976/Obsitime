@@ -12,6 +12,7 @@
 - Plan: the held block's handles sit inside its top and bottom edges, where a press grabs them.
 - Plan: while you pick the task for a new block, the block stays drawn on the grid.
 - Plan: in the 3 day and week views a critical block has a red edge. With a big font the slots grow so names and times still fit.
+- Today as your phone's wallpaper. Settings › Wallpaper sets it with one tap: a calm ring of the whole day (noon at the top) with what you tracked in its path colours, the plan faint underneath, a dot for now, and what runs with its time. Or a thin day bar, or a plain colour. Pick the background or follow the phone's light or dark look, and dim it on the lock screen if you like. The system's colours follow it. It draws only when something changes and once a minute while you can see it, so it costs almost no battery.
 
 ## 1.12.0 (31 Dec 2026)
 

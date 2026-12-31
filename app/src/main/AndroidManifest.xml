@@ -269,6 +269,27 @@
                 android:resource="@xml/obsitime_files" />
         </provider>
 
+        <!-- The live wallpaper: today as a ring or bar. Draws on view, on the minute while in view and on change. -->
+        <service
+            android:name=".wallpaper.TimeWallpaper"
+            android:exported="true"
+            android:label="@string/wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/ot_wallpaper" />
+        </service>
+
+        <!-- Settings › Wallpaper on its own, for the wallpaper picker's settings button. -->
+        <activity
+            android:name=".wallpaper.WallpaperSettingsActivity"
+            android:exported="true"
+            android:label="@string/wallpaper_label"
+            android:theme="@style/Theme.ObsiTime" />
+
         <!-- Core's reading widgets belong to the reading apps, not ObsiTime. -->
         <receiver
             android:name="app.obsi.core.widget.HighlightWidget"
