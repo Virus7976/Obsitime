@@ -4,6 +4,8 @@ import app.obsi.core.time.PathRow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -260,35 +262,56 @@ private fun rememberGuess(date: String, seg: Seg): String? {
  * when it has one (the ring fills toward the goal; a passed limit shows in the error colour).
  */
 @Composable
-fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null, change: String? = null) {
+fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null, change: String? = null, onGoal: (() -> Unit)? = null) {
     val goal = rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)
     val prog = goal?.let { Goals.progress(it, path, days) }
-    ListRow(
-        TimePaths.leafOf(path).ifEmpty { path },
-        // What share of the time it was, so a row with no goal still says something.
-        // and against the range before when it moved ("+2h vs last week").
-        subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }, change).joinToString(" · ").ifEmpty { null },
-        value = TimeDates.duration(minutes),
-        onClick = onClick,
-        trailing = {
-            // The path's colour as a button of its own: tap it to pick another.
-            if (onColour != null) androidx.compose.foundation.layout.Box(
-                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Change colour", onClick = onColour),
-                contentAlignment = Alignment.Center,
-            ) { app.obsi.core.ui.PathDot(pathColour(path, rows), size = 14) }
-            ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = if (onColour != null) Space.xs else Space.m))
-            if (goal != null && prog != null) {
-                val (done, target) = prog
-                val over = Goals.over(goal, done, target)
-                ValueRing(
-                    goalRingText(done, target, over), Goals.fill(done, target),
-                    Modifier.padding(start = Space.m, end = Space.s),
-                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",
-                )
-            }
-        },
-    )
+    // A hold opens the path's few actions (colour, goal) in a menu that grows from the row, as Android's own
+    // lists do; the row itself shows the colour in its share bar and has no extra buttons.
+    val hasMenu = onColour != null || onGoal != null
+    var menu by remember { mutableStateOf(false) }
+    Box(
+        if (!hasMenu) Modifier else Modifier.combinedClickable(
+            onClickLabel = if (onClick != null) "Open" else null,
+            onLongClickLabel = "Colour and goal",
+            onClick = { onClick?.invoke() },
+            // combinedClickable ticks on a hold by itself.
+            onLongClick = { menu = true },
+        ),
+    ) {
+        ListRow(
+            TimePaths.leafOf(path).ifEmpty { path },
+            // What share of the time it was, so a row with no goal still says something.
+            // and against the range before when it moved ("+2h vs last week").
+            subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }, change).joinToString(" · ").ifEmpty { null },
+            value = TimeDates.duration(minutes),
+            onClick = if (hasMenu) null else onClick,
+            trailing = {
+                ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = Space.m))
+                if (goal != null && prog != null) {
+                    val (done, target) = prog
+                    val over = Goals.over(goal, done, target)
+                    ValueRing(
+                        goalRingText(done, target, over), Goals.fill(done, target),
+                        Modifier.padding(start = Space.m, end = Space.s),
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        label = "${TimeDates.duration(done)} of ${TimeDates.duration(target)}" + if (over) ", over the limit" else "",
+                    )
+                }
+            },
+        )
+        androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(Space.l, 0.dp)) {
+            if (onColour != null) androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Change colour") },
+                leadingIcon = { app.obsi.core.ui.PathDot(pathColour(path, rows), size = 14) },
+                onClick = { menu = false; onColour() },
+            )
+            if (onGoal != null) androidx.compose.material3.DropdownMenuItem(
+                text = { Text(if (rows[TimePaths.keyOf(path)]?.goal?.isNotBlank() == true) "Change goal" else "Set a goal") },
+                leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Flag, null) },
+                onClick = { menu = false; onGoal() },
+            )
+        }
+    }
 }
 
 /**

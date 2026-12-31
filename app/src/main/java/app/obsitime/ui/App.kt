@@ -245,14 +245,15 @@ fun TimeApp() {
                     // Core puts "Your Obsi apps" first, then these, then its own rows. The reading apps' rows stay
                     // out by themselves: ObsiTime's brand has no clips.
                     appPages = listOf(
-                        SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),
-                        SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
-                        SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
+                        // What you track, what you aim for, when you plan it, how it reaches you, where it lives.
+                        SettingsEntry("paths", "Paths", "Names, colours and keywords of what you track", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
+                        SettingsEntry("goals", "Goals", "Time or counts to aim for, and their reminders", Icons.Rounded.Flag, value = goalCount.takeIf { it > 0 }?.toString()),
+                        SettingsEntry("plan", "Plan", "Day or week, slots, and buzz or Do Not Disturb at block times", Icons.Rounded.Today),
+                        SettingsEntry("reminders", "Notifications", "Lock screen, buzz, nudges and how it went", Icons.Rounded.Notifications),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
-                        SettingsEntry("plan", "Plan", "Day or week, slots, how far ahead", Icons.Rounded.Today),
-                        SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
-                        SettingsEntry("goals", "Goals", "Time or counts per path, and their reminders", Icons.Rounded.Flag, value = goalCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
+                        SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),
+                        SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
                     onAppPage = { id ->
                         stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; "wallpaper" -> Page.Wallpaper; "goals" -> Page.Goals; else -> Page.Paths })
@@ -260,7 +261,7 @@ fun TimeApp() {
                 )
                 }
                 Page.Storage -> StorageScreen(say, onBack = back)
-                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) })
+                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) }, openGoals = { stack.add(Page.Goals) })
                 // Core's AI service page on its own, from Notifications' "Add tags for me": Back returns there.
                 Page.Ai -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                     DataPageTop("AI service", back)

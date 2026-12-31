@@ -5,6 +5,16 @@
 - Wallpaper: Size (Small, Medium, Large) and Position (Top, Middle, Bottom) in Settings › Wallpaper. It now starts smaller and in the upper third, so your home screen icons no longer sit on the time. It always stays clear of the dock, and on the lock screen it sits below the clock.
 - Plan: in the 3 day and week views, Add a block plans on today (or the day of the block you are holding), not always the first day shown.
 - Plan: when a new block's drag reaches the next block, the phone gives a firm tick and the block stops there.
+- Review: the colour dot beside each path is gone. Hold a path in Where it went for Change colour and Set a goal.
+- Settings are in a clearer order: Paths, Goals, Plan, Notifications, Widgets, Wallpaper, Storage, Export and import, each with one line on what it holds.
+- Goal notifications have one home in Settings › Goals; Notifications links there.
+- Do Not Disturb turned on for a critical block now turns off as soon as that block is ticked done or taken out.
+- A buzz at block time still comes when the phone was asleep and the alarm ran up to half an hour late.
+- The goal editor keeps month goals as month goals, allows up to 168 hours for a week or month, keeps minutes like 1h 32m set in Hours, and writes nothing when you save without a change.
+- A month goal no longer reads as a Monday goal.
+- The lock screen's calm card has Switch next to Stop again. Settings › Notifications says it applies when your phone hides sensitive content on the lock screen.
+- Week goals show on the running notification as soon as the week is read, not only after the next change.
+- The Plan block's Start no longer buzzes twice with Buzz on task change on. The monthly report counts weeks from the week start in Settings › Plan.
 - A buzz when a task starts, switches or stops, from the app, the notification, the tile, a widget or a shortcut. Start is one tap, switch is two, stop is one long buzz, so you can tell them apart in a pocket. Settings › Notifications › Buzz on task change: Off, Light (the default) or Strong. It follows the phone's vibration settings, so silent mode quiets it.
 - A calm lock screen. While a task runs, the lock screen shows only its name, the time ticking beside it and Stop. Settings › Notifications › On the lock screen: Task and time, Only the time ("Tracking" until you unlock), or Whole card.
 - Buzz at block times: three quick buzzes when a planned block starts or ends. Off by default, in Settings › Plan.

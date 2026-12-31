@@ -49,7 +49,7 @@ import app.obsi.core.ui.RowAction
  * lock screen, and a link to each of Android's own channel pages.
  */
 @Composable
-fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
+fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -> Unit = {}) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as ObsiTimeApp
     val st by app.tracker.state.collectAsState()
@@ -95,9 +95,8 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                     val h = v.toInt()
                     RunAlarms.setOn(ctx, true, h); leftHours = h; app.tracker.refresh()
                 }
-                SwitchRow("Goal reached", "One ping when a task reaches its daily goal or limit", goalOn) { on ->
-                    RunAlarms.setGoalOn(ctx, on); goalOn = on; app.tracker.refresh()
-                }
+                // Goal notifications live with the goals, one place to change them.
+                ListRow("Goal notifications", subtitle = "In Settings › Goals", value = if (goalOn || phone.goalNudge) "On" else "Off", onClick = openGoals)
             }
 
             Section("Reminders", footer = "Nudges come after 20, 40 and 80 minutes with nothing running, then stop. Never on a day off or outside your hours.") {
@@ -151,7 +150,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                 ChoiceRow(
                     "On the lock screen", LockScreen.CHOICES,
                     LockScreen.styleOf(phone.privateLock, phone.lockFull),
-                    subtitle = "What the timer shows before you unlock",
+                    subtitle = "Used when your phone hides sensitive content on the lock screen",
                 ) { v -> app.phone.update { LockScreen.apply(v, it) }; app.tracker.refresh() }
                 SwitchRow("Tile starts the last path", "Off: the tile opens the picker", phone.tileStartsLast) { on -> app.phone.update { it.copy(tileStartsLast = on) } }
                 if (Build.VERSION.SDK_INT >= 36) {

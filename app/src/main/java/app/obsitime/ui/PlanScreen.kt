@@ -652,7 +652,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 onDone = { act(d, p, "done") },
                 onCritical = { act(d, p, "critical") },
                 onStart = {
-                    Haptics.start(view0)
+                    Haptics.taskStart(view0)
                     tracker.scope.launch {
                         runCatching { tracker.startWithUndo(p.path) }
                             .onSuccess { u -> if (u != null) say.show("Started ${leaf(p.path)}", "Undo") { tracker.undoStart(u) } }

@@ -123,6 +123,8 @@ fun ReviewScreen() {
     var dayFor by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<EntryDraft?>(null) }
     var holding by remember { mutableStateOf<DayEntry?>(null) }
+    // A path's goal, from holding its row in Where it went.
+    var goalFor by remember { mutableStateOf<String?>(null) }
     var choose by remember { mutableStateOf<String?>(null) }
     var pickedFrom by remember { mutableStateOf<String?>(null) }
     // Save and share for a range: the report, CSV, calendar and the files, from the row at the end of the range.
@@ -183,7 +185,7 @@ fun ReviewScreen() {
                 },
                 label = "range",
             ) { r ->
-                RangeReview(r, today, onLog = { logFor = it }, onDay = { dayFor = it }, onExport = { exporting = r }, exportModifier = Modifier.sheetOrigin(exportOrigin))
+                RangeReview(r, today, onLog = { logFor = it }, onDay = { dayFor = it }, onExport = { exporting = r }, exportModifier = Modifier.sheetOrigin(exportOrigin), onGoal = { goalFor = it })
             }
         }
 
@@ -233,6 +235,7 @@ fun ReviewScreen() {
         TimeExportSheet(DateSpan(r.from, minOf(r.to, today)), r.title, onDismiss = { exporting = null }, origin = exportOrigin)
     }
     editing?.let { d -> EntrySheet(d, say, onClose = { editing = null }) }
+    goalFor?.let { p -> GoalSheet(p, say, onDismiss = { goalFor = null }) }
     holding?.let { e -> EntryHoldSheet(e, say, onDismiss = { holding = null }, onEdit = { editing = draftOf(it) }, onStopped = {}) }
 }
 
@@ -256,7 +259,7 @@ object ReviewSnack {
 
 /** One range's review. */
 @Composable
-private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit, onExport: () -> Unit = {}, exportModifier: Modifier = Modifier) {
+private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onDay: (String) -> Unit, onExport: () -> Unit = {}, exportModifier: Modifier = Modifier, onGoal: ((String) -> Unit)? = null) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     // From the tracker's memory, so stepping ranges and switching tabs draw at once.
@@ -314,7 +317,7 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = TimeDates.duration(sum), onClick = { onLog(LogFilter(path = open, range = r)) })
             where.forEach { p ->
                 val change = wasBy?.takeIf { it.isNotEmpty() }?.let { w -> Compare.pathWords(Compare.under(nowBy, p.path), Compare.under(w, p.path), r, today) }
-                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) }, change = change)
+                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) }, change = change, onGoal = onGoal?.let { g -> { g(p.path) } })
             }
         }
 
