@@ -8,6 +8,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import app.obsi.core.time.TimeDates
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.PillTone
+import app.obsi.core.ui.Caption
+import app.obsitime.data.LockScreen
+import app.obsitime.data.Saver
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,41 +65,57 @@ import app.obsitime.ui.SwitchRow
 import app.obsitime.ui.TimeTheme
 import kotlinx.coroutines.delay
 
-/** The wallpaper's settings on their own: what the system's wallpaper picker opens (its settings button). */
+/** Settings › Screens on its own: what the wallpaper picker's and the screen saver's settings buttons open. */
 class WallpaperSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { TimeTheme { WallpaperScreen(onBack = { finish() }) } }
+        setContent { TimeTheme { ScreensScreen(onBack = { finish() }) } }
     }
 }
 
 /**
- * Settings › Wallpaper: today as the phone's wallpaper. A live preview of the home and lock screens drawn by the
- * same code as the wallpaper, Set as wallpaper, and the few choices it has.
+ * Settings › Screens: everything the phone shows when you are not in the app, top to bottom. The lock screen card,
+ * the wallpaper (a live preview drawn by the wallpaper's own code) and the screen saver, each with a clear way off.
  */
 @Composable
-fun WallpaperScreen(onBack: () -> Unit) {
+fun ScreensScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
     val track by app.tracker.state.collectAsState()
     fun set(f: (PhoneSettings) -> PhoneSettings) = app.phone.update(f)
-    // Whether it is on the phone now, asked again each time the page comes back (after the system picker).
+    // Asked again each time the page comes back (after the system's pickers).
     var inUse by remember { mutableStateOf(WallSource.inUse(context)) }
+    var picked by remember { mutableStateOf(SaverSystem.picked(context)) }
+    var removed by remember { mutableStateOf(false) }
     var minute by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             inUse = WallSource.inUse(context)
-            // The preview's clock moves on the minute, like the wallpaper.
+            if (inUse) removed = false
+            picked = SaverSystem.picked(context)
+            // The previews' clocks move on the minute, like the wallpaper.
             while (true) { delay(60_000L - System.currentTimeMillis() % 60_000L); minute++ }
         }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        DataPageTop("Wallpaper", onBack)
+        DataPageTop("Screens", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+            // ---------------------------------------------------------------- Lock screen
+            AreaTitle("Lock screen")
+            val lock = LockScreen.styleOf(phone)
+            LockPreview(lock, track, minute)
+            Section("While a task runs", footer = "Android uses this when your phone hides sensitive content on the lock screen.") {
+                ChoiceRow("On the lock screen", LockScreen.CHOICES, lock, subtitle = LockScreen.hint(lock)) { v ->
+                    set { LockScreen.apply(v, it) }; app.tracker.refresh()
+                }
+            }
+
+            // ---------------------------------------------------------------- Wallpaper
+            AreaTitle("Wallpaper")
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
@@ -105,8 +133,20 @@ fun WallpaperScreen(onBack: () -> Unit) {
                 }
             }
             // The state is on the button: it says In use once the wallpaper is set, and opens the picker again.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
-                PillButton(if (inUse) "In use · Change" else "Set as wallpaper", onClick = { WallSource.open(context) })
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            ) {
+                PillButton(if (inUse) "In use · Change" else "Set as wallpaper", onClick = { WallSource.open(context) }, modifier = Modifier.weight(2f))
+                if (inUse) PillButton("Remove", modifier = Modifier.weight(1f), tone = PillTone.Quiet, onClick = {
+                    if (WallSource.remove(context)) { inUse = false; removed = true } else WallSource.choose(context)
+                })
+            }
+            if (removed) {
+                Caption("Back to the phone's own wallpaper. Android does not keep the one before, so pick yours again if you like.")
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    PillButton("Choose a wallpaper", tone = PillTone.Quiet, onClick = { WallSource.choose(context) })
+                }
             }
             Section("Look") {
                 ChoiceRow(
@@ -131,6 +171,93 @@ fun WallpaperScreen(onBack: () -> Unit) {
                 SwitchRow("Running task", "Its name and how long it has run", phone.wallRunning) { on -> set { it.copy(wallRunning = on) } }
                 SwitchRow("Plan", "Today's plan, faint under what you tracked", phone.wallPlan) { on -> set { it.copy(wallPlan = on) } }
                 SwitchRow("Dim on the lock screen", "Half strength, no plan, no running task", phone.wallDimLock) { on -> set { it.copy(wallDimLock = on) } }
+            }
+
+            // ---------------------------------------------------------------- Screen saver
+            AreaTitle("Screen saver")
+            Section(
+                "While charging or docked",
+                footer = "Dark and dim, and it moves a few pixels each minute so nothing burns in. A touch ends it.",
+            ) {
+                SwitchRow("On", "Android starts it while the phone charges or sits in a dock", phone.saverOn) { on -> set { it.copy(saverOn = on) } }
+                if (phone.saverOn) {
+                    ChoiceRow("Show", Saver.CHOICES, Saver.clean(phone.saverShow)) { v -> set { it.copy(saverShow = v) } }
+                    ListRow("Preview", subtitle = "Full screen. Touch to close.", onClick = { SaverSystem.preview(context) })
+                }
+                ListRow(
+                    "Open phone's screen saver settings",
+                    subtitle = when {
+                        !phone.saverOn -> "Pick another screen saver or none there"
+                        picked == true -> "ObsiTime is picked there"
+                        picked == false -> "Pick ObsiTime there to use it"
+                        else -> "Pick ObsiTime there, and when it starts"
+                    },
+                    onClick = { SaverSystem.openSettings(context) },
+                )
+            }
+        }
+    }
+}
+
+/** A heading for one of the page's three parts. */
+@Composable
+private fun AreaTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+/**
+ * The running card as the lock screen shows it for [style]: the task (or "Tracking") with its time, Stop and
+ * Switch; the whole card adds its second line; Off shows the empty lock screen.
+ */
+@Composable
+private fun LockPreview(style: String, s: app.obsitime.data.TrackState, minute: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val name = s.running?.shown?.let { WallLayout.name(it) } ?: "Reading"
+    val mins = remember(s.runningStartMs, minute) {
+        if (s.running != null && s.runningStartMs > 0) ((System.currentTimeMillis() - s.runningStartMs).coerceAtLeast(0) / 60_000L).toInt() else 24
+    }
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(shape)
+            .background(scheme.surfaceContainerHigh).padding(16.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Lock screen preview: " + LockScreen.hint(style) },
+    ) {
+        if (style == LockScreen.OFF) {
+            Text(
+                "Nothing here while a task runs",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                textAlign = TextAlign.Center,
+            )
+            return@Box
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(scheme.primary))
+                Text(
+                    "ObsiTime · " + WallLayout.elapsed(mins),
+                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Text(
+                LockScreen.title(style == LockScreen.TIME, name),
+                style = MaterialTheme.typography.titleSmall, color = scheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+            )
+            if (style == LockScreen.FULL) Text(
+                "Since ${s.running?.start?.let { TimeDates.hhmm(it) } ?: "09:30"}",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text("Stop", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                Text("Switch", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
             }
         }
     }

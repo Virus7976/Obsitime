@@ -40,6 +40,8 @@
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <!-- "Only ring at home": which Wi-Fi the phone is on, by its router. No location access. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Settings › Screens › Remove: puts the phone's default wallpaper back. Granted with the app, never asked. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- Speech recognition services the app may bind to (Android 11+ package visibility). -->
     <queries>
@@ -327,12 +329,35 @@
                 android:resource="@xml/ot_wallpaper" />
         </service>
 
-        <!-- Settings › Wallpaper on its own, for the wallpaper picker's settings button. -->
+        <!-- Settings › Screens on its own, for the wallpaper picker's and the screen saver's settings buttons. -->
         <activity
             android:name=".wallpaper.WallpaperSettingsActivity"
             android:exported="true"
             android:label="@string/wallpaper_label"
             android:theme="@style/Theme.ObsiTime" />
+
+        <!-- The screen saver (the phone's Settings › Display › Screen saver): clock, today's ring, what runs. -->
+        <service
+            android:name=".wallpaper.TimeDream"
+            android:exported="true"
+            android:label="@string/wallpaper_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/ot_dream" />
+        </service>
+
+        <!-- Settings › Screens › Preview: the screen saver full screen in the app; a touch closes it. -->
+        <activity
+            android:name=".wallpaper.SaverPreviewActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="unspecified"
+            android:theme="@style/Theme.ObsiTime.Saver" />
 
         <!-- Core's reading widgets belong to the reading apps, not ObsiTime. -->
         <receiver

@@ -48,5 +48,22 @@ object WallSource {
         runCatching { context.startActivity(direct) }.recoverCatching { context.startActivity(chooser) }
     }
 
+    /**
+     * Takes ObsiTime's wallpaper off: the phone's own default comes back, home and lock. Android keeps no copy of
+     * the wallpaper before, so that one cannot come back. False when the phone would not do it.
+     */
+    fun remove(context: Context): Boolean = runCatching {
+        val wm = android.app.WallpaperManager.getInstance(context)
+        if (!wm.isWallpaperSupported || (android.os.Build.VERSION.SDK_INT >= 24 && !wm.isSetWallpaperAllowed)) return false
+        wm.clear()
+        true
+    }.getOrDefault(false)
+
+    /** The phone's wallpaper picker, to pick a photo or another wallpaper. */
+    fun choose(context: Context) {
+        val pick = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Choose a wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(pick) }
+    }
+
     internal fun app(context: Context) = context.applicationContext as ObsiTimeApp
 }

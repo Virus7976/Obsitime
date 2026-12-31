@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<dream xmlns:android="http://schemas.android.com/apk/res/android"
+    android:previewImage="@drawable/ot_wallpaper_thumb"
+    android:settingsActivity="app.obsitime/app.obsitime.wallpaper.WallpaperSettingsActivity" />

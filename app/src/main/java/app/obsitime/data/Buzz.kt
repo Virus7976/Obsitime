@@ -55,20 +55,35 @@ object LockScreen {
     /** The whole card, as in the shade. */
     const val FULL = "full"
 
-    val CHOICES = listOf(TASK to "Task and time", TIME to "Only the time", FULL to "Whole card")
+    /** Nothing on the lock screen: the card waits in the shade until you unlock. */
+    const val OFF = "off"
 
-    /** The choice from the two stored switches (hiding paths was a switch before this choice). */
-    fun styleOf(privateLock: Boolean, lockFull: Boolean): String = when {
+    val CHOICES = listOf(TASK to "Task and time", TIME to "Only the time", FULL to "Whole card", OFF to "Off")
+
+    /** The choice from the stored switches (hiding paths was a switch before this choice). */
+    fun styleOf(privateLock: Boolean, lockFull: Boolean, hidden: Boolean = false): String = when {
+        hidden -> OFF
         privateLock -> TIME
         lockFull -> FULL
         else -> TASK
     }
 
-    /** The two switches for a choice. */
+    fun styleOf(p: PhoneSettings): String = styleOf(p.privateLock, p.lockFull, p.lockHidden)
+
+    /** The switches for a choice. Off keeps names hidden too, so nothing else on the lock screen shows the path. */
     fun apply(style: String, p: PhoneSettings): PhoneSettings = when (style) {
-        TIME -> p.copy(privateLock = true, lockFull = false)
-        FULL -> p.copy(privateLock = false, lockFull = true)
-        else -> p.copy(privateLock = false, lockFull = false)
+        TIME -> p.copy(privateLock = true, lockFull = false, lockHidden = false)
+        FULL -> p.copy(privateLock = false, lockFull = true, lockHidden = false)
+        OFF -> p.copy(privateLock = true, lockFull = false, lockHidden = true)
+        else -> p.copy(privateLock = false, lockFull = false, lockHidden = false)
+    }
+
+    /** One line under the choice, saying what the lock screen shows. */
+    fun hint(style: String): String = when (style) {
+        TIME -> "\"Tracking\" and the time, with Stop and Switch"
+        FULL -> "The whole card, as in the shade"
+        OFF -> "Nothing on the lock screen. It waits in the shade."
+        else -> "The task and the time, with Stop and Switch"
     }
 
     /** The title on the lock screen: the path, or "Tracking" when names are hidden. The time ticks beside it. */

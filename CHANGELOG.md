@@ -1,5 +1,10 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Settings › Screens, one page for what your phone shows outside the app: the lock screen card (with a live preview, and Off to keep it off the lock screen), the wallpaper (now with Remove), and a new screen saver.
+- Screen saver: the clock, today's ring, what runs and the next block while the phone charges or sits in a dock. Dark, dim and slowly drifting so nothing burns in. Pick ObsiTime in the phone's screen saver settings; Preview shows it in the app, and Clock only keeps it simple.
+
 ## 2.0.1 (31 Dec 2026)
 
 - No reminder at night: When nothing is tracked stays quiet after the evening notice, before your alarm, while it rings and for an hour after you stop it, unless a block is planned then.

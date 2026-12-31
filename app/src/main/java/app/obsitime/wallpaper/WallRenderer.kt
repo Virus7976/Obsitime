@@ -43,7 +43,8 @@ class WallRenderer {
 
     // ------------------------------------------------------------ Ring
 
-    private fun ring(c: Canvas, m: Model, show: Show, fg: Int, bg: Int, colour: (String) -> Int, g: WallLayout.Ring) {
+    /** The ring alone at [g]; the screen saver places it itself. */
+    fun ring(c: Canvas, m: Model, show: Show, fg: Int, bg: Int, colour: (String) -> Int, g: WallLayout.Ring) {
         oval.set(g.cx - g.r, g.cy - g.r, g.cx + g.r, g.cy + g.r)
         // The whole day, faint: an empty day is this ring and the now dot, and still looks finished.
         line.strokeWidth = g.stroke

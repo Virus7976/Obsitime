@@ -31,8 +31,8 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.ImportExport
-import androidx.compose.material.icons.rounded.Wallpaper
-import app.obsitime.wallpaper.WallpaperScreen
+import androidx.compose.material.icons.rounded.Smartphone
+import app.obsitime.wallpaper.ScreensScreen
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
@@ -265,9 +265,9 @@ fun TimeApp() {
                             "alarm", "Alarm", "Wake up before the first block of your plan", Icons.Rounded.Alarm,
                             value = phone.wakeNext?.takeIf { phone.wakeOn }?.let { WakeAlarm.clock(it.at) },
                         ),
-                        SettingsEntry("reminders", "Notifications", "Lock screen, buzz, reminders and the evening notice", Icons.Rounded.Notifications),
+                        SettingsEntry("reminders", "Notifications", "Buzz, reminders and the evening notice", Icons.Rounded.Notifications),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
-                        SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
+                        SettingsEntry("wallpaper", "Screens", "Lock screen, wallpaper and screen saver", Icons.Rounded.Smartphone),
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
@@ -277,7 +277,7 @@ fun TimeApp() {
                 )
                 }
                 Page.Storage -> StorageScreen(say, onBack = back)
-                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) }, openGoals = { stack.add(Page.Goals) }, openAlarm = { stack.add(Page.Alarm) })
+                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) }, openGoals = { stack.add(Page.Goals) }, openAlarm = { stack.add(Page.Alarm) }, openScreens = { stack.add(Page.Wallpaper) })
                 // Core's AI service page on its own, from Notifications' "Add tags for me": Back returns there.
                 Page.Ai -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                     DataPageTop("AI service", back)
@@ -289,7 +289,7 @@ fun TimeApp() {
                 Page.Widgets -> WidgetsScreen(onBack = back)
                 Page.Plan -> PlanScreen(say, onBack = back, onManageTemplates = { stack.add(Page.PlanSettings) })
                 Page.PlanSettings -> PlanSettingsScreen(onBack = back, say = say)
-                Page.Wallpaper -> WallpaperScreen(onBack = back)
+                Page.Wallpaper -> ScreensScreen(onBack = back)
                 Page.Goals -> GoalsScreen(say, onBack = back)
                 Page.Alarm -> AlarmScreen(onBack = back, say = say)
             }

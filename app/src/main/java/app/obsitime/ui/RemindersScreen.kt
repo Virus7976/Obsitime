@@ -54,7 +54,7 @@ import app.obsi.core.ui.RowAction
  * lock screen, and a link to each of Android's own channel pages.
  */
 @Composable
-fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -> Unit = {}, openAlarm: () -> Unit = {}) {
+fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -> Unit = {}, openAlarm: () -> Unit = {}, openScreens: () -> Unit = {}) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as ObsiTimeApp
     val st by app.tracker.state.collectAsState()
@@ -168,11 +168,12 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
             }
 
             Section("Lock screen and shade") {
-                ChoiceRow(
-                    "On the lock screen", LockScreen.CHOICES,
-                    LockScreen.styleOf(phone.privateLock, phone.lockFull),
-                    subtitle = "Used when your phone hides sensitive content on the lock screen",
-                ) { v -> app.phone.update { LockScreen.apply(v, it) }; app.tracker.refresh() }
+                // The lock screen card lives with the wallpaper and the screen saver: one page for what shows outside the app.
+                val lockStyle = LockScreen.styleOf(phone)
+                ListRow(
+                    "Lock screen", subtitle = "In Settings › Screens",
+                    value = LockScreen.CHOICES.firstOrNull { it.first == lockStyle }?.second, onClick = openScreens,
+                )
                 SwitchRow("Tile starts the last path", "Off: the tile opens the picker", phone.tileStartsLast) { on -> app.phone.update { it.copy(tileStartsLast = on) } }
                 if (Build.VERSION.SDK_INT >= 36) {
                     SwitchRow("Keep the timer open at the top", "Off: a quiet notification you open yourself", phone.liveUpdate) { on ->
