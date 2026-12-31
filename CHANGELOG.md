@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.0 (31 Dec 2026)
+
+- Plan your day in Hours on the computer (Plan today), and ObsiTime follows it. The plan is in your daily note.
+- Beside Start, the time log offers the planned block ("Start Outreach"). One tap starts it.
+- The running card offers the next planned block ("Then Math"). The notice's Start button does too.
+- When a planned block starts, a card asks you to start it, even with Suggest the usual task off. It says "Planned now".
+
 ## 1.9.0 (24 Dec 2026)
 
 - The time log opens with your days already on screen, even after a quiet day or with a timer left running.

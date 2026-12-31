@@ -14,8 +14,8 @@ android {
         applicationId = "app.obsitime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.9.0"
+        versionCode = 20
+        versionName = "1.10.0"
     }
 
     // The release key never lives in the repo. GitHub passes it in through secrets (see
