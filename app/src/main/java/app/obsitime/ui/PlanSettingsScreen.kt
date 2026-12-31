@@ -11,7 +11,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +24,8 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.Section
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Buzz
+import app.obsitime.data.DayTemplates
+import kotlinx.coroutines.launch
 import app.obsitime.data.PhoneSettings
 import app.obsitime.system.Buzzer
 import app.obsitime.system.DndPass
@@ -29,10 +34,10 @@ import app.obsitime.data.PlanGrid
 
 /**
  * Settings › Plan: how the Plan page looks and how far ahead it goes. Kept on this phone only; the plan itself is in
- * the daily notes, as Hours keeps it.
+ * the daily notes, as Hours keeps it. Day templates are the exception: they live in the shared settings note.
  */
 @Composable
-fun PlanSettingsScreen(onBack: () -> Unit) {
+fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
     fun set(f: (PhoneSettings) -> PhoneSettings) = app.phone.update(f)
@@ -84,6 +89,7 @@ fun PlanSettingsScreen(onBack: () -> Unit) {
                 }
                 if (phone.criticalDnd && !access) ListRow("Allow Do Not Disturb access", subtitle = "Turn ObsiTime on in the list", onClick = { DndPass.open(ctx) })
             }
+            DayTemplatesSection(say)
             Section("Back to how it was") {
                 ListRow("Reset the plan settings", onClick = {
                     val d = PhoneSettings()
@@ -97,5 +103,77 @@ fun PlanSettingsScreen(onBack: () -> Unit) {
                 })
             }
         }
+    }
+}
+
+/**
+ * Settings › Plan › Day templates: the list (tap one to rename it, set its weekdays or delete it, with Undo), and
+ * Fill empty days by themselves. Kept in the shared settings note, so the desktop sees the same list.
+ */
+@Composable
+private fun DayTemplatesSection(say: Say?) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val phone by app.phone.state.collectAsState()
+    val st by app.tracker.state.collectAsState()
+    val tracker = app.tracker
+    var templates by remember { mutableStateOf(runCatching { DayTemplates.parse(phone.cachedShared) }.getOrDefault(emptyList())) }
+    LaunchedEffect(Unit) { runCatching { tracker.readTemplates() }.onSuccess { templates = it } }
+    var open by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+
+    fun keep(next: List<DayTemplates.Template>, said: String?) {
+        val before = templates
+        templates = next
+        tracker.scope.launch {
+            runCatching { tracker.saveTemplates(next) }
+                .onSuccess { if (said != null) say?.show(said, "Undo") { templates = before; tracker.scope.launch { runCatching { tracker.saveTemplates(before) } } } }
+                .onFailure { e ->
+                    say?.show(e.message?.takeIf { it.length < 120 } ?: "Template not saved")
+                    runCatching { tracker.readTemplates() }.onSuccess { templates = it }
+                }
+        }
+    }
+
+    Section(
+        "Day templates",
+        footer = if (templates.isEmpty()) null else "Pick weekdays for a template and an empty day shows it faintly, with one tap to plan it. Applying only fills free time unless you pick Replace.",
+    ) {
+        when {
+            !st.vault -> ListRow("Link your vault to keep day templates", subtitle = "They live in your settings note, next to your paths")
+            templates.isEmpty() -> ListRow(
+                "No templates yet",
+                subtitle = "Plan a day you like, then on the Plan page open Fill the day and pick Save this day as a template",
+            )
+            else -> templates.forEach { t -> ListRow(t.name, subtitle = templateWords(t), onClick = { open = t.name }) }
+        }
+        if (st.vault) SwitchRow(
+            "Fill empty days by themselves",
+            if (phone.planFillEmpty) "An empty day takes its weekday's template once, with Undo" else "Off: an empty day only shows its template until you tap",
+            phone.planFillEmpty,
+        ) { on -> app.phone.update { it.copy(planFillEmpty = on) } }
+    }
+
+    open?.let { name ->
+        val t = templates.firstOrNull { DayTemplates.same(it.name, name) }
+        if (t == null) { open = null; return@let }
+        TemplateSheet(
+            t,
+            onRename = { renaming = t.name },
+            onDays = { d -> keep(DayTemplates.setDays(templates, t.name, d), null) },
+            onDelete = { open = null; keep(DayTemplates.remove(templates, t.name), "Deleted ${t.name}") },
+            onDismiss = { open = null },
+        )
+    }
+    renaming?.let { from ->
+        TemplateNameSheet(
+            title = "Rename $from", initial = from,
+            problem = { DayTemplates.nameProblem(templates, it, except = from) },
+            onDismiss = { renaming = null },
+            onSave = { to ->
+                renaming = null
+                keep(DayTemplates.rename(templates, from, to), "Renamed to $to")
+                open = to
+            },
+        )
     }
 }

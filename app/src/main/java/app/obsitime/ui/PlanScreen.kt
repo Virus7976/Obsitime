@@ -129,6 +129,7 @@ import app.obsi.core.ui.pathColour
 import app.obsi.core.ui.selectedFill
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.DayNote
+import app.obsitime.data.DayTemplates
 import app.obsitime.data.KeyMap
 import app.obsitime.data.Plan
 import app.obsitime.data.GoalNow
@@ -224,7 +225,7 @@ private fun ymdOfUtc(ms: Long): String = TimeDates.ymd(Instant.ofEpochMilli(ms).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlanScreen(say: Say, onBack: () -> Unit) {
+fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val phone by app.phone.state.collectAsState()
@@ -306,13 +307,72 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
             Plan.usualBlocks(slots.map { it.path to it.minute }, { p -> tracker.usualFor(p)?.median ?: 60 }, slot)
         }.getOrDefault(emptyList())
     }
-    val uFree = remember(cur, usual, from) { Plan.placeFree(cur, usual, from).size - cur.size }
     val dayName = if (isToday) "yesterday" else "the day before"
 
     fun canCreate(d: String) = PlanGrid.canPlan(today, d, ahead)
+
+    // Day templates (Settings › Plan), from the shared settings note: the last copy first, so the menu opens at once.
+    var templates by remember { mutableStateOf(runCatching { DayTemplates.parse(phone.cachedShared) }.getOrDefault(emptyList())) }
+    LaunchedEffect(Unit) { runCatching { tracker.readTemplates() }.onSuccess { templates = it } }
+    var lastWeek by remember(date) { mutableStateOf<List<Plan.Item>>(emptyList()) }
+    LaunchedEffect(date) { lastWeek = runCatching { tracker.readPlan(TimeDates.addDays(date, -7)) }.getOrDefault(emptyList()) }
+    var fillOpen by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    /** Where filling starts on a day: now (on its slot) on today, the start of the day ahead. */
+    fun fromOf(d: String) = if (d == today) (nowToday / slot) * slot else 0
+    val weekday = DayTemplates.weekdayName(date)
+    // Same as yesterday, Same as last Monday, My usual day, then each template (as Structured and Tiimo list theirs).
+    val fillOptions = remember(yesterday, lastWeek, usual, templates, dayName, weekday) {
+        buildList {
+            if (yesterday.isNotEmpty()) add(FillOption("Same as $dayName", yesterday, dayName))
+            if (lastWeek.isNotEmpty()) add(FillOption("Same as last $weekday", lastWeek, "last $weekday"))
+            if (usual.isNotEmpty()) add(FillOption("My usual day", usual, "your usual day"))
+            templates.forEach { add(FillOption(it.name, it.blocks, it.name)) }
+        }
+    }
+    // Side by side: each day its weekday's template, or one template on every day (Google Calendar's week, filled).
+    val weekOptions = remember(templates) {
+        buildList {
+            if (templates.any { it.days.isNotEmpty() }) add(FillOption("Each day's template", emptyList(), "each day's template"))
+            templates.forEach { add(FillOption(it.name, it.blocks, it.name)) }
+        }
+    }
+    fun weekChanges(o: FillOption, replace: Boolean): Map<String, List<Plan.Item>> {
+        val t = templates.firstOrNull { o.blocks.isNotEmpty() && it.name == o.from }
+        return DayTemplates.applyWeek(plans, dates.filter { it >= today && canCreate(it) && it in plans }, templates, t, replace, ::fromOf)
+    }
+    // An empty day ahead with a weekday template shows it faintly, with one tap to plan it; never written untapped.
+    val preview = if (dayView && date >= today && canCreate(date) && date in plans && cur.isEmpty() && !phone.planFillEmpty)
+        DayTemplates.defaultFor(templates, date)?.takeIf { it.blocks.isNotEmpty() } else null
+    val ghost = remember(preview, date, nowToday / slot) { preview?.let { DayTemplates.apply(emptyList(), it.blocks, fromOf(date), false) }.orEmpty() }
+
+    /** Saves the template list, with Undo on the notice that says [said]. */
+    fun keepTemplates(next: List<DayTemplates.Template>, said: String?) {
+        val before = templates
+        templates = next
+        tracker.scope.launch {
+            runCatching { tracker.saveTemplates(next) }
+                .onSuccess { if (said != null) say.show(said, "Undo") { templates = before; tracker.scope.launch { runCatching { tracker.saveTemplates(before) } } } }
+                .onFailure { e ->
+                    say.show(e.message?.takeIf { it.length < 120 } ?: "Template not saved")
+                    runCatching { tracker.readTemplates() }.onSuccess { templates = it }
+                }
+        }
+    }
     fun tooFar() {
         Haptics.no(view0)
         say.show(if (ahead == 1) "Plan ahead is set to tomorrow in Settings › Plan" else "Plan ahead is set to $ahead days in Settings › Plan")
+    }
+
+    // Fill empty days by themselves (Settings › Plan): the days in view that are empty take their weekday's template, once.
+    LaunchedEffect(phone.planFillEmpty, templates, dates, dates.map { plans[it] }) {
+        if (!phone.planFillEmpty) return@LaunchedEffect
+        val todo = DayTemplates.toAutoFill(plans, dates.filter { canCreate(it) && it !in s.shared.daysOff }, today, phone.planFilled, templates)
+        if (todo.isEmpty()) return@LaunchedEffect
+        app.phone.update { it.copy(planFilled = DayTemplates.keepFilled(it.planFilled, todo, today)) }
+        val changes = todo.associateWith { d -> DayTemplates.apply(emptyList(), DayTemplates.defaultFor(templates, d)!!.blocks, fromOf(d), false) }
+            .filterValues { it.isNotEmpty() }
+        if (changes.isNotEmpty()) changeAll(changes, if (changes.size == 1) "Planned ${dayWords(changes.keys.first(), today)} from its template" else "Planned ${changes.size} days from their templates")
     }
 
     // Moving between days: a swipe, the arrows, a date from the calendar, [ and ].
@@ -537,21 +597,62 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                     .graphicsLayer { translationX = slide.value; alpha = 1f - minOf(0.5f, abs(slide.value) / pageWidth) }
                     .verticalScroll(scroll).padding(horizontal = Space.gutter).navigationBarsPadding().padding(bottom = 112.dp),
             ) {
-                if (dayView && (yFree > 0 || uFree > 0) && canCreate(date)) GroupCard(Modifier.padding(top = Space.s)) {
-                    if (yFree > 0) ListRow("Same as $dayName", icon = Icons.Rounded.ContentCopy, value = blocks(yFree), onClick = {
-                        change(date, Plan.placeFree(cur, yesterday.map { it.copy(done = false) }, from), "${blocks(yFree)} from $dayName")
-                    })
-                    if (uFree > 0) ListRow("Fill with my usual day", icon = Icons.Rounded.Repeat, value = blocks(uFree), onClick = {
-                        change(date, Plan.placeFree(cur, usual, from), "${blocks(uFree)} from your usual day")
-                    })
+                // One Fill row: the menu grows from it (Same as yesterday, last weekday, usual day, templates). With a
+                // weekday template on an empty day, the row plans it in one tap and the arrow opens the menu.
+                val canFill = dates.any { canCreate(it) && it >= today }
+                val anyFill = if (dayView) fillOptions.isNotEmpty() || cur.isNotEmpty() else weekOptions.isNotEmpty()
+                if (canFill && anyFill && (dayView || dates.all { it in plans })) GroupCard(Modifier.padding(top = Space.s)) {
+                    androidx.compose.foundation.layout.Box {
+                        val p = preview
+                        ListRow(
+                            when { p != null -> "Plan it as ${p.name}"; dayView -> "Fill the day"; else -> "Fill these days" },
+                            subtitle = when {
+                                p != null -> "${templateWords(p)} · shown faintly below"
+                                !dayView -> "From your day templates"
+                                yFree > 0 -> "Same as $dayName, your usual day or a template"
+                                else -> null
+                            },
+                            icon = if (p != null) Icons.Rounded.Repeat else Icons.Rounded.ContentCopy,
+                            onClick = {
+                                if (p != null) change(date, DayTemplates.apply(cur, p.blocks, from, false), "${blocks(ghost.size)} from ${p.name}")
+                                else fillOpen = true
+                            },
+                            trailing = {
+                                IconButton({ fillOpen = true }, Modifier.size(48.dp)) { Icon(Icons.Rounded.ArrowDropDown, "More ways to fill") }
+                            },
+                        )
+                        FillMenu(
+                            open = fillOpen, onDismiss = { fillOpen = false },
+                            options = if (dayView) fillOptions else weekOptions,
+                            count = { o, replace ->
+                                if (dayView) {
+                                    if (replace) DayTemplates.apply(cur, o.blocks, from, true).count { it.start >= from } else DayTemplates.adds(cur, o.blocks, from)
+                                } else weekChanges(o, replace).entries.sumOf { (d, next) -> if (replace) next.count { it.start >= fromOf(d) } else next.size - plans[d].orEmpty().size }
+                            },
+                            onPick = { o, replace ->
+                                fillOpen = false
+                                if (dayView) {
+                                    val next = DayTemplates.apply(cur, o.blocks, from, replace)
+                                    change(date, next, if (replace) "Replaced with ${o.from}" else "${blocks(next.size - cur.size)} from ${o.from}")
+                                } else {
+                                    val ch = weekChanges(o, replace)
+                                    if (ch.isEmpty()) say.show("No free time for these") else changeAll(ch, "Planned ${ch.size} ${if (ch.size == 1) "day" else "days"} from ${o.from}")
+                                }
+                            },
+                            onSave = if (dayView && cur.isNotEmpty()) ({ fillOpen = false; naming = true }) else null,
+                            onManage = { fillOpen = false; onManageTemplates() },
+                            replaceLabel = if (dayView) "Replace the day" else "Replace these days",
+                        )
+                    }
                 }
                 if (dates.all { it in plans }) {
-                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans, if (today in dates) nowToday else -1)
-                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans, first)
+                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans + ghost, if (today in dates) nowToday else -1)
+                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans + ghost, first)
                     PlanGridView(
                         dates = dates, plans = plans, today = today, todayDay = s.today, nowToday = nowToday, rows = s.rows,
                         slot = slot, first = first, last = last, showNow = phone.planNowLine, showTracked = phone.planTracked,
                         // While the path picker is open the new block keeps its place on the grid, so you see where it goes.
+                        ghost = if (dayView) ghost else emptyList(),
                         selected = selected, drag = drag ?: pick?.let { k -> GridDrag.Create(k.date, k.start, k.start, minOf(DAY, k.start + k.len)) },
                         scroll = scroll, viewportHeight = viewportH,
                         onDrag = { drag = it; (it as? GridDrag.Move)?.let { m -> selected = Sel(m.from, m.item.start) }; (it as? GridDrag.Resize)?.let { r -> selected = Sel(r.date, r.item.start) } },
@@ -602,6 +703,20 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 }
             },
         ) { DatePicker(st) }
+    }
+
+    if (naming) {
+        val dayLabel = dayTitle(date, today)
+        TemplateNameSheet(
+            title = "Save as a template", subtitle = "${blocks(cur.size)} from $dayLabel. Apply it to any day from Fill the day.",
+            initial = "",
+            problem = { DayTemplates.nameProblem(templates, it) },
+            onDismiss = { naming = false },
+            onSave = { name ->
+                naming = false
+                keepTemplates(DayTemplates.save(templates, name, cur), "Saved $name")
+            },
+        )
     }
 
     pick?.let { k ->
@@ -798,6 +913,7 @@ private fun PlanGridView(
     last: Int,
     showNow: Boolean,
     showTracked: Boolean,
+    ghost: List<Plan.Item>,
     selected: Sel?,
     drag: GridDrag?,
     scroll: ScrollState,
@@ -890,6 +1006,22 @@ private fun PlanGridView(
                 Modifier.width(HourGutter).offset(y = y(m) - 8.dp),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
             )
+            // A weekday template on an empty day: faint outlines under everything, for a look only (taps go to the slots).
+            for (g in ghost) {
+                if (g.end <= first || g.start >= last) continue
+                val c = pathColour(g.path, rows)
+                Box(
+                    Modifier.offset(x = HourGutter, y = y(maxOf(g.start, first)) + 1.dp).width(colW)
+                        .height(y(minOf(g.end, last)) - y(maxOf(g.start, first)) - 2.dp)
+                        .clip(RoundedCornerShape(Radius.thumb)).background(c.copy(alpha = 0.08f))
+                        .border(1.dp, c.copy(alpha = 0.35f), RoundedCornerShape(Radius.thumb)).padding(horizontal = Space.s, vertical = 2.dp),
+                ) {
+                    Text(
+                        leaf(g.path), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             dates.forEachIndexed { i, d ->
                 val plan = plans[d].orEmpty()
                 val x = HourGutter + colW * i

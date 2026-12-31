@@ -2,6 +2,12 @@
 
 ## Next version (unreleased)
 
+- Day templates: save any day's plan as a named template ("School day", "Weekend") from the Plan page's Fill the day menu. Rename, set weekdays or delete one (with Undo) in Settings › Plan › Day templates.
+- Fill the day is now one row with a menu that opens from it: Same as yesterday, Same as last Monday (or whichever weekday), My usual day, then your templates, each with how many blocks it adds. It only fills free time unless you tick Replace the day, and every fill has Undo.
+- Give a template weekdays (say Mon to Fri for School day) and an empty day shows it faintly on the grid, with one tap to plan it. Nothing is written until you tap, unless you turn on Fill empty days by themselves in Settings › Plan (each day is filled once, never again after you empty it, and never on a day off).
+- In the 3 day and week views, Fill these days plans every day shown from each day's template, or from one template.
+- Copying a day, your usual day or a template never joins blocks any more: two School blocks back to back stay two blocks. A copied block that starts during something already planned now starts when that ends, instead of being left out.
+- Templates live in the shared settings note (Obsi/ObsiTime/ObsiTime.md) under a "Day templates" heading, in the same plan lines Hours writes, so the desktop sees the same list. Hours ignores that section, so nothing changes there.
 - Review the day: one calm page in the evening. It shows how the day went against the plan (each block kept, moved or missed), your goals done or still open, and untracked gaps you fill with one tap. Then rate the day with an optional line on what to improve, and plan tomorrow: Same as today, My usual day, or open tomorrow's plan.
 - Review the day is where you already look: the time log's card and the Plan page (it was Rate the day), the Review tab, the evening notification (now "Review your day"), and the app icon's long press in the evening.
 - Settings › Notifications › Review the day turns the evening reminder off or on, and Review from sets its time on this phone (empty uses the time set in Hours). Ratings are saved in the daily note as before, so Hours reads them unchanged.

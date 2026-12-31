@@ -143,6 +143,10 @@ data class PhoneSettings(
     val reviewNudge: Boolean = true,
     /** Settings › Notifications › Review from: "HH:MM", or "" to follow Hours' shared `rate-at`. */
     val reviewAt: String = "",
+    /** Settings › Plan › Fill empty days by themselves: an empty day takes its weekday's template without a tap. */
+    val planFillEmpty: Boolean = false,
+    /** The days filled by themselves, from yesterday on (a day filled once, then emptied by hand, is never filled again). */
+    val planFilled: List<String> = emptyList(),
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

@@ -185,7 +185,18 @@ class PlanTest {
         val blocks = Plan.usualBlocks(listOf("School" to 485, "Lunch" to 722, "Gym" to 1050), { p -> if (p == "School") 200 else 40 })
         assertEquals(listOf(480 to 660, 720 to 750, 1050 to 1080), blocks.map { it.start to it.end })
         val out = Plan.placeFree(listOf(a(690, 735, "Call")), blocks, 600)
-        assertEquals(listOf(Triple(600, 660, "School"), Triple(690, 735, "Call"), Triple(1050, 1080, "Gym")), out.map { Triple(it.start, it.end, it.path) })
+        // Lunch (12:00) starts during the Call, so it starts when the Call ends: the 15 minutes left of it.
+        assertEquals(listOf(Triple(600, 660, "School"), Triple(690, 735, "Call"), Triple(735, 750, "Lunch"), Triple(1050, 1080, "Gym")), out.map { Triple(it.start, it.end, it.path) })
+    }
+
+    @Test fun fillingFreeTimeNeverJoinsBlocks() {
+        fun a(start: Int, end: Int, path: String) = Plan.Item(start, end, path, false, false)
+        // A copied School right after a planned School stays its own block, as do two touching copies.
+        val out = Plan.placeFree(listOf(a(480, 540, "School")), listOf(a(540, 600, "School"), a(600, 660, "School")), 0)
+        assertEquals(listOf(480 to 540, 540 to 600, 600 to 660), out.map { it.start to it.end })
+        // And the result is in time order, whatever order the blocks came in.
+        val mixed = Plan.placeFree(listOf(a(600, 660, "Gym")), listOf(a(480, 540, "School")), 0)
+        assertEquals(listOf(480, 600), mixed.map { it.start })
     }
 
     @Test fun onlyFrontMatterWrittenWhenTheNoteIsOnlyFrontMatter() {
