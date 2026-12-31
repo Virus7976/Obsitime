@@ -131,6 +131,7 @@ import app.obsitime.ObsiTimeApp
 import app.obsitime.data.DayNote
 import app.obsitime.data.KeyMap
 import app.obsitime.data.Plan
+import app.obsitime.data.GoalNow
 import app.obsitime.data.PlanGrid
 import app.obsitime.system.Haptics
 import kotlinx.coroutines.Job
@@ -442,6 +443,9 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
     // The score of what shows: the day, or the days side by side.
     val shownPlans = dates.flatMap { plans[it].orEmpty() }
     val score = if (dayView) Plan.score(cur, if (isToday) s.today else null) else Plan.score(shownPlans, null)
+    // How the plan covers each day's goals (today from now on; days ahead whole; past days not at all).
+    fun goalCover(d: String) = if (d < today) emptyList() else GoalNow.cover(s.rows, d, plans[d].orEmpty(), s.today, if (d == today) nowToday else null)
+    val goalWords = if (dayView) remember(date, plans[date], s.rows, s.today, nowToday) { GoalNow.coverWords(goalCover(date)) } else null
     val title = when {
         !dayView -> "Plan ${rangeTitle(dates.first(), dates.last())}"
         isToday -> "Plan today"
@@ -489,7 +493,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 dayView && isToday && score.done > 0 -> "${TimeDates.duration(score.planned)} planned · ${score.percent}% kept"
                 score.critical > 0 -> "${TimeDates.duration(score.planned)} planned · ${TimeDates.duration(score.critical)} critical"
                 else -> "${TimeDates.duration(score.planned)} planned"
-            },
+            } + (goalWords?.let { " · $it" } ?: ""),
         )
         DayBar(
             label = if (dayView) dayTitle(date, today) else rangeTitle(dates.first(), dates.last()),
@@ -602,8 +606,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
             title = "Plan ${if (k.date == today) "" else dayWords(k.date, today) + " "}${TimeDates.hhmm(k.start)} – ${TimeDates.hhmm(minOf(DAY, k.start + k.len))}",
             known = s.known,
             recents = remember(s.recents, usual, k) {
-                // What you usually do from about then first, then the recents.
-                (usual.filter { it.start >= k.start - 60 }.map { it.path } + s.next + s.recents).distinctBy { TimePaths.keyOf(it) }
+                // Goals the plan does not cover yet first, then what you usually do from about then, then the recents.
+                GoalNow.suggestFirst((usual.filter { it.start >= k.start - 60 }.map { it.path } + s.next + s.recents).distinctBy { TimePaths.keyOf(it) }, goalCover(k.date))
             },
             rows = s.rows,
             onDismiss = { pick = null },
@@ -640,6 +644,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
         CompositionLocalProvider(LocalSheetOrigin provides origin) {
             BlockSheet(
                 p, canStart = d == today,
+                goalLine = GoalNow.coverFor(p.path, goalCover(d))?.line,
                 onDismiss = { open = null },
                 onDone = { act(d, p, "done") },
                 onCritical = { act(d, p, "critical") },
@@ -1274,6 +1279,8 @@ private fun PlanBlock(
 private fun BlockSheet(
     p: Plan.Item,
     canStart: Boolean,
+    /** "Goal 1h a day · 30m more to plan": how the day's plan covers this path's goal. */
+    goalLine: String? = null,
     onDismiss: () -> Unit,
     onDone: () -> Unit,
     onCritical: () -> Unit,
@@ -1287,7 +1294,7 @@ private fun BlockSheet(
     val len = p.end - p.start
     HoldSheet(
         title = leaf(p.path),
-        subtitle = "${span(p)} · ${TimeDates.duration(len)}",
+        subtitle = "${span(p)} · ${TimeDates.duration(len)}" + (goalLine?.let { "\n$it" } ?: ""),
         tiles = listOfNotNull(
             HoldTile("Done", Icons.Rounded.Check, on = p.done, run = onDone),
             HoldTile("Critical", Icons.Rounded.Flag, on = p.critical, run = onCritical),
@@ -1333,7 +1340,10 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
     if (!s.vault) return
     val today = s.today?.date ?: todayYmd()
     val rateDue = nowMinute >= s.rateAt || s.rating != null
-    if (s.plan.isEmpty() && s.counts.isEmpty() && !rateDue) return
+    // Today's time goals, as in Hours' Today pane: one tap from being worked on.
+    val week = rememberWeekSoFar(s.today)
+    val goals = remember(s.rows, s.today, week, s.counts) { GoalNow.all(s.rows, s.today, week, s.counts).filter { !it.count } }
+    if (s.plan.isEmpty() && s.counts.isEmpty() && goals.isEmpty() && !rateDue) return
     GroupCard(Modifier.padding(vertical = Space.xs)) {
         if (s.plan.isNotEmpty()) {
             val at = Plan.at(s.plan, nowMinute)
@@ -1351,6 +1361,7 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
                 onClick = { PlanNav.plan() },
             )
         }
+        GoalRows(goals, s.running?.shown, say)
         s.counts.forEach { c ->
             ListRow(
                 leaf(c.path), value = "${c.done} of ${c.target}",

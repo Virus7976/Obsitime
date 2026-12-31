@@ -695,7 +695,9 @@ class Tracker(private val app: ObsiTimeApp) {
             val learned = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
             val planned = Plan.after(s.plan, store.nowPoint().minute, run.shown)?.path
             val next = (listOfNotNull(planned) + learned).distinctBy { TimePaths.keyOf(it) }
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull)
+            // The goal of what runs, in words that stay true while it runs ("1h goal at 10:35").
+            val goal = runCatching { GoalNow.runningLine(run, s.rows, s.today, weekSoFar(), s.runningStartMs) }.getOrNull()
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal)
         } else TimeNotifications.cancelRunning(app)
         Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
@@ -1072,6 +1074,29 @@ class Tracker(private val app: ObsiTimeApp) {
         val row = store.row(path)
         editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(path), goal = goal?.let(Goals::format).orEmpty())) }
         afterShared()
+    }
+
+    /** Sets a path's goal cell, a time goal or a count goal ([GoalCell]); null takes it away. */
+    fun setGoalCell(path: String, cell: GoalCell?) = launch {
+        val row = store.row(path)
+        editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(path), goal = cell?.cell.orEmpty())) }
+        afterShared()
+    }
+
+    /**
+     * This week so far (from the week start set in Settings › Plan) with today's fresh copy in it, from what is in
+     * memory: never a read, so the notification and widgets can ask at any time. Null until the week was read
+     * (it is read then, for the next time): a week goal says nothing rather than a wrong number.
+     */
+    fun weekSoFar(): List<Day>? {
+        val s = _state.value
+        val today = s.today ?: return null
+        val dates = GoalNow.weekSoFar(today.date, GoalNow.weekStart(app.phone.value.planWeekMonday))
+        if (dates.size == 1) return listOf(today)
+        val yesterday = TimeDates.addDays(today.date, -1)
+        val cached = cachedDays(dates.first(), yesterday)
+        if (cached == null || cached.size != dates.size - 1) { warm(dates.first(), yesterday); return null }
+        return GoalNow.withToday(cached, today)
     }
 
     /**

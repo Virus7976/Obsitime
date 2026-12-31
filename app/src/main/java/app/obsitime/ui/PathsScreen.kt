@@ -1,7 +1,9 @@
 package app.obsitime.ui
 
 import app.obsi.core.ui.GroupLabel
-import app.obsitime.data.Goals
+import app.obsitime.data.GoalCell
+import app.obsitime.data.GoalNow
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,7 +116,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
                     PathDot(pathColour(p, s.rows), size = 10)
                     Spacer(Modifier.width(Space.m))
                     // Under the name, what is set on it: its goal, or that it is archived.
-                    val sub = listOfNotNull(row?.goal?.let(Goals::parse)?.words, if (row?.archived == true) "Archived" else null).joinToString(" · ")
+                    val sub = listOfNotNull(GoalCell.parse(row?.goal)?.words, if (row?.archived == true) "Archived" else null).joinToString(" · ")
                     Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
                         Text(if (query.isBlank()) TimePaths.leafOf(p) else p, style = MaterialTheme.typography.bodyLarge,
                             color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
@@ -129,7 +131,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     open?.let { p -> PathSheet(p, s.rows[TimePaths.keyOf(p)] ?: PathRow.empty(p), say, onClose = { open = null }) }
 }
 
-private enum class PPage { Main, Rename, Keywords, Colour }
+private enum class PPage { Main, Rename, Keywords, Colour, Goal }
 
 @Composable
 private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit) {
@@ -138,6 +140,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
     val s by app.tracker.state.collectAsState()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var page by remember { mutableStateOf(PPage.Main) }
+    val week = rememberWeekSoFar(s.today)
     val fav = phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(path) }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         // Steps slide in the same sheet, like every Obsi sheet (core's SheetPages).
@@ -152,6 +155,16 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             app.tracker.refresh()
                         })
                         ListRow("Colour", icon = Icons.Rounded.Palette, onClick = { page = PPage.Colour }, trailing = { PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 14) })
+                        // Its goal, with how far along it is now; a path under a goal says whose goal counts it.
+                        val cell = GoalCell.parse(row.goal)
+                        val inherited = if (cell == null) GoalNow.goalFor(path, s.rows) else null
+                        val now = GoalNow.forPath(path, s.rows, s.today, week)?.takeIf { cell != null }
+                        ListRow(
+                            "Goal", icon = Icons.Rounded.Flag, onClick = { page = PPage.Goal },
+                            subtitle = cell?.words ?: inherited?.let { (p, g) -> "Counts toward ${TimePaths.leafOf(p)}: ${g.words}" } ?: "Time or a count, by the day or week",
+                            value = now?.value,
+                            trailing = now?.let { { GoalRing(it, Modifier.padding(start = Space.s, end = Space.s)) } },
+                        )
                         ListRow("Keywords", subtitle = row.keywords.joinToString(", ").ifBlank { "Words in a note that mean this path" }, icon = Icons.Rounded.Key, onClick = { page = PPage.Keywords })
                         ListRow("Rename or merge", icon = Icons.Rounded.DriveFileRenameOutline, onClick = { page = PPage.Rename })
                         ListRow(if (row.archived) "Bring back" else "Archive", subtitle = if (row.archived) null else "Hidden from the picker; its time stays", icon = if (row.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, onClick = {
@@ -172,6 +185,9 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                 }
                 PPage.Keywords -> TextStep("Keywords", initial = row.keywords.joinToString(", "), placeholder = "eat, food, lunch", onBack = { page = PPage.Main }) { t ->
                     app.tracker.saveRow(row.copy(path = path, keywords = t.split(',').map { it.trim() }.filter { it.isNotEmpty() })); page = PPage.Main
+                }
+                PPage.Goal -> GoalCell.parse(row.goal).let { before ->
+                    GoalEditor(path, before, onBack = { page = PPage.Main }) { c -> saveGoal(app, say, path, before, c); page = PPage.Main }
                 }
                 PPage.Colour -> ColourStep(path, row.colour, onBack = { page = PPage.Main }) { hex ->
                     app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main

@@ -13,6 +13,12 @@
 - Plan: while you pick the task for a new block, the block stays drawn on the grid.
 - Plan: in the 3 day and week views a critical block has a red edge. With a big font the slots grow so names and times still fit.
 - Today as your phone's wallpaper. Settings › Wallpaper sets it with one tap: a calm ring of the whole day (noon at the top) with what you tracked in its path colours, the plan faint underneath, a dot for now, and what runs with its time. Or a thin day bar, or a plain colour. Pick the background or follow the phone's light or dark look, and dim it on the lock screen if you like. The system's colours follow it. It draws only when something changes and once a minute while you can see it, so it costs almost no battery.
+- Goals are easy to find and set. Settings › Goals lists every goal with how far along it is, and Add a goal. A path's own page (Settings › Paths) and holding an entry on the time log both have Goal too.
+- A goal can be time or a count: at least or at most, by the day or the week, on the days you pick (Mon to Fri, weekends). Counts are per day, as in Hours. Every change has Undo, and Hours on the computer shows the same goal.
+- Goals show where you work. Today's card lists today's goals with a ring and what is left; tap one to start it. Each entry's coloured edge fills toward its path's goal. The running card's ring now shows week goals too, and stays when the card is folded.
+- The running notification and the widget say when the goal will be reached: "1h goal at 10:35".
+- The plan says which goals it does not cover yet ("Reading needs 30m more"), offers those first when you add a block, and a block says how its goal is covered.
+- Settings › Goals: Goals still open, an evening reminder when a daily goal is behind (off by default, time of your choice). Week goals and week streaks start on the day set in Settings › Plan.
 
 ## 1.12.0 (31 Dec 2026)
 

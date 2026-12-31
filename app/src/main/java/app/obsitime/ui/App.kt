@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.GoalCell
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Wallpaper
 import app.obsitime.wallpaper.WallpaperScreen
@@ -85,7 +87,7 @@ import app.obsitime.system.RateNudge
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan, PlanSettings, Wallpaper }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan, PlanSettings, Wallpaper, Goals }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(
@@ -236,6 +238,7 @@ fun TimeApp() {
                 val pathCount = remember(tst.known, tst.rows) {
                     (tst.known + tst.rows.values.map { it.path }).flatMap { TimePaths.ancestors(it) }.map { TimePaths.keyOf(it) }.distinct().size
                 }
+                val goalCount = remember(tst.rows) { tst.rows.values.count { !it.archived && GoalCell.parse(it.goal) != null } }
                 SettingsScreen(
                     onBack = back,
                     onEditTemplate = {},
@@ -248,10 +251,11 @@ fun TimeApp() {
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("plan", "Plan", "Day or week, slots, how far ahead", Icons.Rounded.Today),
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
+                        SettingsEntry("goals", "Goals", "Time or counts per path, and their reminders", Icons.Rounded.Flag, value = goalCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
                     ),
                     onAppPage = { id ->
-                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; "wallpaper" -> Page.Wallpaper; else -> Page.Paths })
+                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; "wallpaper" -> Page.Wallpaper; "goals" -> Page.Goals; else -> Page.Paths })
                     },
                 )
                 }
@@ -269,6 +273,7 @@ fun TimeApp() {
                 Page.Plan -> PlanScreen(say, onBack = back)
                 Page.PlanSettings -> PlanSettingsScreen(onBack = back)
                 Page.Wallpaper -> WallpaperScreen(onBack = back)
+                Page.Goals -> GoalsScreen(say, onBack = back)
             }
         }
         // The tab you are on tapped again: back to the top of that tab.

@@ -66,7 +66,8 @@ import app.obsi.core.ui.Space
 import app.obsi.core.ui.Wheel
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.EntryMath
-import app.obsitime.data.Goal
+import app.obsitime.data.GoalCell
+import app.obsitime.data.GoalNow
 import app.obsitime.data.Goals
 import app.obsitime.data.StopResult
 import app.obsitime.data.Streaks
@@ -93,11 +94,12 @@ fun EntryHoldSheet(
     val scope = rememberCoroutineScope()
     val name = TimePaths.leafOf(e.shown).ifEmpty { e.shown }
     val row = s.rows[TimePaths.keyOf(e.shown)]
-    val goal = row?.goal?.let(Goals::parse)
+    val cell = GoalCell.parse(row?.goal)
+    val goal = (cell as? GoalCell.Time)?.goal
     // The goal's run of days in a row, from the last four months in memory, said beside the goal.
     val today = s.today?.date ?: todayYmd()
     val history = if (goal != null) rememberDays(TimeDates.addDays(today, -120), today) else null
-    val streak = remember(history, goal, e.shown, today) { if (goal != null && history != null) Streaks.words(goal, Streaks.of(goal, e.shown, history, today)) else null }
+    val streak = remember(history, goal, e.shown, today) { if (goal != null && history != null) Streaks.words(goal, Streaks.of(goal, e.shown, history, today, GoalNow.weekStart(app.phone.value.planWeekMonday))) else null }
     // Continue ends what runs: Undo puts that back running. On the tracker's scope, since this sheet closes at once.
     val keep = remember { kotlinx.coroutines.CoroutineScope(app.tracker.scope.coroutineContext + kotlinx.coroutines.Dispatchers.Main) }
     val tiles = if (e.running) runningTiles(e, say, onStopped = onStopped) else listOf(
@@ -119,7 +121,7 @@ fun EntryHoldSheet(
     val rows = listOfNotNull(
         HoldRow("Add tag", Icons.Rounded.Sell, step = "tag"),
         onPickMore?.let { pm -> HoldRow("Pick more", Icons.Rounded.CheckCircle) { pm(e) } },
-        HoldRow(if (goal?.atLeast == false) "Limit" else "Goal", Icons.Rounded.Flag, value = goal?.let { g -> listOfNotNull(g.words, streak).joinToString(" · ") } ?: "None", step = "goal"),
+        HoldRow(if (goal?.atLeast == false) "Limit" else "Goal", Icons.Rounded.Flag, value = cell?.let { c -> listOfNotNull(c.words, streak).joinToString(" · ") } ?: "Set a goal", step = "goal"),
         HoldRow("Colour", Icons.Rounded.Palette, step = "colour"),
         HoldRow(if (row?.archived == true) "Bring back to the picker" else "Archive path", Icons.Rounded.Archive) {
             val r = row ?: PathRow.empty(e.shown)
@@ -147,7 +149,7 @@ fun EntryHoldSheet(
                 "tag" -> TagPickPanel(s.tagsFor(e.shown), onPick = { t ->
                     app.tracker.edit(e.date, e.id, Edit(note = Tags.add(e.note, t))); close(); say.show("Tagged #$t")
                 }, onBack = back)
-                "goal" -> GoalStep(e.shown, goal, onBack = back) { g -> app.tracker.setGoal(e.shown, g); close(); say.show(g?.let { "Goal set: ${it.words}" } ?: "Goal removed") }
+                "goal" -> GoalEditor(e.shown, cell, onBack = back) { c -> saveGoal(app, say, e.shown, cell, c); close() }
                 "colour" -> ColourStep(e.shown, row?.colour.orEmpty(), onBack = back) { hex ->
                     val r = row ?: PathRow.empty(e.shown)
                     app.tracker.saveRow(r.copy(colour = hex)); close()
@@ -274,37 +276,6 @@ fun MinutesStep(title: String, minutes: Int, onBack: () -> Unit, onSave: (Int) -
         Box(Modifier.fillMaxWidth().height(184.dp)) { Wheel(48, i, { i = it }, Modifier.fillMaxWidth()) { TimeDates.duration((it + 1) * 5) } }
         PillButton("Next", { onSave((i + 1) * 5) })
         Caption("One ping when the time is up. It keeps running until you stop it.")
-    }
-}
-
-/**
- * Sets a path's goal or limit (the Goal column of ObsiTime.md): at least or at most, how long, per day or week.
- * Weekdays already in the goal are kept.
- */
-@Composable
-fun GoalStep(path: String, current: Goal?, onBack: () -> Unit, onSave: (Goal?) -> Unit) {
-    var atLeast by remember { mutableStateOf(current?.atLeast ?: true) }
-    var per by remember { mutableStateOf(current?.per ?: "day") }
-    val start = current?.minutes ?: 60
-    var h by remember { mutableIntStateOf((start / 60).coerceIn(0, 40)) }
-    var m by remember { mutableIntStateOf((start % 60) / 5) }
-    Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        SheetHeader("Goal", subtitle = breadcrumb(path), onBack = onBack)
-        ChoiceCards(listOf(true, false), atLeast, { if (it) "At least" else "At most" }, { atLeast = it },
-            subtitle = { if (it) "A goal to reach" else "A limit to stay under" })
-        CapsLabel("How long")
-        Row(Modifier.fillMaxWidth().height(168.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Wheel(41, h, { h = it }, Modifier.weight(1f)) { "${it}h" }
-            Wheel(12, m, { m = it }, Modifier.weight(1f)) { "${it * 5}m" }
-        }
-        CapsLabel("Every")
-        ChoiceCards(listOf("day", "week"), per, { if (it == "day") "Day" else "Week" }, { per = it })
-        val minutes = h * 60 + m * 5
-        PillButton("Save", { onSave(Goal(atLeast, minutes, per, if (per == "day") current?.days.orEmpty() else emptySet())) }, Modifier.padding(top = Space.s), enabled = minutes > 0)
-        if (current != null) PillButton("Remove goal", { onSave(null) }, tone = PillTone.Quiet)
     }
 }
 

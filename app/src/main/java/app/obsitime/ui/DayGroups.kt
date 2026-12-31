@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
+import app.obsitime.data.GoalNowItem
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
@@ -252,6 +253,8 @@ fun DayGroup(
     onOnly: (() -> Unit)? = null,
     /** The day's times overlap: a tap on the red line under its date (where the fix is). Null: the line only says so. */
     onOverlap: (() -> Unit)? = null,
+    /** An entry's goal now: its coloured edge fills toward it. */
+    goalOf: (DayEntry) -> GoalNowItem? = { null },
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalSpring.current.spec(), label = "fold")
     val isToday = day.date == today
@@ -321,6 +324,7 @@ fun DayGroup(
                                     live = if (item.running) ({ liveDuration(nowMs() - runningStartMs) }) else null,
                                     picked = if (picked.isEmpty()) null else key(item) in picked,
                                     onClick = { onEntry(item) }, onHold = { onEntryHold(item) },
+                                    goal = goalOf(item),
                                 )
                             }
                         } else if (item is Seg) androidx.compose.runtime.key("gap", item.start) {
@@ -389,7 +393,7 @@ fun key(e: DayEntry): String = e.date + "|" + e.id
  * [picked] non-null shows the pick state (picking many).
  */
 @Composable
-fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, picked: Boolean?, onClick: () -> Unit, onHold: () -> Unit) {
+fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, picked: Boolean?, onClick: () -> Unit, onHold: () -> Unit, goal: GoalNowItem? = null) {
     val scheme = MaterialTheme.colorScheme
     val colour = pathColour(e.shown, rows)
     val face = faceName(e.rating)
@@ -400,7 +404,9 @@ fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, pic
     val spoken = listOfNotNull(
         TimePaths.segments(e.shown).joinToString(", "),
         "${TimeDates.hhmm(e.start)} to ${if (e.running) "now" else TimeDates.hhmm(e.until)}",
-        face, if (e.running) "running" else null, if (picked == true) "picked" else null,
+        face, if (e.running) "running" else null,
+        goal?.let { "goal ${it.value}" + if (it.per == "week") " this week" else " that day" },
+        if (picked == true) "picked" else null,
     ).joinToString(", ")
     Row(
         Modifier.fillMaxWidth().groupGap().height(IntrinsicSize.Min)
@@ -409,7 +415,15 @@ fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, pic
             .semantics(mergeDescendants = true) { contentDescription = spoken },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(if (e.running) 6.dp else 4.dp).fillMaxHeight().background(colour))
+        // The coloured edge, filled from the bottom toward the path's goal: full once it is reached, red past a limit.
+        val edge = Modifier.width(if (e.running) 6.dp else 4.dp).fillMaxHeight()
+        if (goal == null) Box(edge.background(colour))
+        else Box(edge.background(colour.copy(alpha = 0.28f))) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(goal.fill)
+                    .background(if (goal.over) scheme.error else colour),
+            )
+        }
         Column(Modifier.weight(1f).heightIn(min = 56.dp).padding(start = Space.l, top = 10.dp, bottom = 10.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
             PathText(e.shown, strong = e.running)
             Text(line, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

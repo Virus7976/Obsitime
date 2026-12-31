@@ -129,7 +129,7 @@ object Goals {
      * - Weekly goals count the weeks that start inside [days]; the week still running only once reached.
      * Null for a monthly goal, or when nothing counts.
      */
-    fun hits(g: Goal, path: String, days: List<Day>, today: String): GoalHits? {
+    fun hits(g: Goal, path: String, days: List<Day>, today: String, weekStart: Int = 1): GoalHits? {
         val key = TimePaths.keyOf(path)
         val list = days.filter { it.date <= today }
         if (list.isEmpty()) return null
@@ -151,7 +151,7 @@ object Goals {
                 val by = list.associateBy { it.date }
                 val first = list.minOf { it.date }
                 val last = list.maxOf { it.date }
-                val starts = list.map { TimeDates.weekStartOf(it.date) }.distinct().filter { it >= first }
+                val starts = list.map { TimeDates.weekStartOf(it.date, weekStart) }.distinct().filter { it >= first }
                 for (w in starts) {
                     val week = (0..6).map { TimeDates.addDays(w, it) }.filter { it <= today }
                     val done = week.sumOf { by[it]?.rolled?.get(key) ?: 0 }

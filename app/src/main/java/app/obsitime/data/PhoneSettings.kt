@@ -129,6 +129,12 @@ data class PhoneSettings(
     val wallDimLock: Boolean = false,
     /** The background, "#AARRGGBB", or "" to follow the phone's light or dark look. */
     val wallBg: String = "",
+    /** Settings › Goals: an evening reminder when a daily goal is still open. Off until turned on. */
+    val goalNudge: Boolean = false,
+    /** "20:00". */
+    val goalNudgeAt: String = "20:00",
+    /** The day the goal reminder went out, so it goes once. */
+    val goalNudgeSent: String = "",
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */
