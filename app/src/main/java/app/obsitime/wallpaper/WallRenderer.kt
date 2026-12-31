@@ -25,13 +25,16 @@ class WallRenderer {
      * Draws [m] on a [w]×[h] canvas. [bg] is the background, [colour] a path's colour (with a fallback already
      * applied), [style] one of [WallLayout.RING], [WallLayout.BAR], [WallLayout.PLAIN].
      */
-    fun draw(c: Canvas, w: Float, h: Float, m: Model, show: Show, style: String, bg: Int, colour: (String) -> Int) {
+    fun draw(
+        c: Canvas, w: Float, h: Float, m: Model, show: Show, style: String, bg: Int, colour: (String) -> Int,
+        size: String = WallLayout.SIZE_DEFAULT, pos: String = WallLayout.POS_DEFAULT, locked: Boolean = false,
+    ) {
         c.drawColor(bg)
         val fg = if (WallLayout.isDark(bg)) Color.WHITE else 0xFF16161C.toInt()
         when (style) {
-            WallLayout.BAR -> bar(c, w, h, m, show, fg, colour)
-            WallLayout.PLAIN -> plain(c, w, h, m, show, fg)
-            else -> ring(c, w, h, m, show, fg, bg, colour)
+            WallLayout.BAR -> bar(c, w, m, show, fg, colour, WallLayout.bar(w, h, size, pos, locked))
+            WallLayout.PLAIN -> plain(c, w, h, m, show, fg, WallLayout.plainY(h, pos, locked))
+            else -> ring(c, m, show, fg, bg, colour, WallLayout.ring(w, h, size, pos, locked))
         }
     }
 
@@ -40,8 +43,7 @@ class WallRenderer {
 
     // ------------------------------------------------------------ Ring
 
-    private fun ring(c: Canvas, w: Float, h: Float, m: Model, show: Show, fg: Int, bg: Int, colour: (String) -> Int) {
-        val g = WallLayout.ring(w, h)
+    private fun ring(c: Canvas, m: Model, show: Show, fg: Int, bg: Int, colour: (String) -> Int, g: WallLayout.Ring) {
         oval.set(g.cx - g.r, g.cy - g.r, g.cx + g.r, g.cy + g.r)
         // The whole day, faint: an empty day is this ring and the now dot, and still looks finished.
         line.strokeWidth = g.stroke
@@ -86,8 +88,7 @@ class WallRenderer {
 
     // ------------------------------------------------------------ Day bar
 
-    private fun bar(c: Canvas, w: Float, h: Float, m: Model, show: Show, fg: Int, colour: (String) -> Int) {
-        val b = WallLayout.bar(w, h)
+    private fun bar(c: Canvas, w: Float, m: Model, show: Show, fg: Int, colour: (String) -> Int, b: WallLayout.Bar) {
         line.strokeWidth = b.stroke
         line.color = a(fg, 0.08f * show.alpha)
         c.drawLine(b.left, b.y, b.left + b.width, b.y, line)
@@ -108,7 +109,7 @@ class WallRenderer {
         c.drawCircle(WallLayout.x(m.nowMin, b), b.y, b.stroke * 0.7f, fill)
         if (show.running && m.running != null) {
             small.textAlign = Paint.Align.LEFT
-            small.textSize = b.width * 0.042f
+            small.textSize = w * 0.032f
             small.color = a(fg, 0.75f * show.alpha)
             val time = WallLayout.elapsed(m.runningMin)
             val text = if (show.name) "${fit(WallLayout.name(m.running), small, b.width * 0.7f)}  ·  $time" else time
@@ -119,13 +120,13 @@ class WallRenderer {
 
     // ------------------------------------------------------------ Plain
 
-    private fun plain(c: Canvas, w: Float, h: Float, m: Model, show: Show, fg: Int) {
+    private fun plain(c: Canvas, w: Float, h: Float, m: Model, show: Show, fg: Int, y: Float) {
         if (!show.running || m.running == null) return
         small.textSize = minOf(w, h) * 0.038f
         small.color = a(fg, 0.6f * show.alpha)
         val time = WallLayout.elapsed(m.runningMin)
         val text = if (show.name) "${fit(WallLayout.name(m.running), small, w * 0.6f)}  ·  $time" else time
-        c.drawText(text, w / 2f, h * 0.62f, small)
+        c.drawText(text, w / 2f, y, small)
     }
 
     /** [s] cut with "…" to fit [max] px. */

@@ -135,6 +135,10 @@ data class PhoneSettings(
     val goalNudgeAt: String = "20:00",
     /** The day the goal reminder went out, so it goes once. */
     val goalNudgeSent: String = "",
+    /** Settings › Wallpaper › Size: [WallLayout.SMALL], [WallLayout.MEDIUM] or [WallLayout.LARGE]. */
+    val wallSize: String = WallLayout.SIZE_DEFAULT,
+    /** Settings › Wallpaper › Position: [WallLayout.TOP], [WallLayout.MIDDLE] or [WallLayout.BOTTOM]. */
+    val wallPos: String = WallLayout.POS_DEFAULT,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

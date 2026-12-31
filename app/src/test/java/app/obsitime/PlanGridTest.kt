@@ -202,4 +202,29 @@ class PlanGridTest {
         // Both stay two lines in the note.
         assertEquals(next, Plan.parse(Plan.write("", next)))
     }
+
+    @Test fun aCreateDragIntoTheNextBlockIsBlockedAndSaysSo() {
+        val plan = listOf(item(hm(10), hm(11), "Work"))
+        // From 09:00 dragged to 09:40: room enough, not blocked.
+        assertFalse(PlanGrid.createBlocked(plan, hm(9), hm(9, 40), 30))
+        // Dragged into the 10:00 block: the ghost stops at 10:00 and it is blocked.
+        assertEquals(hm(10), PlanGrid.createIn(plan, hm(9), hm(10, 20), 30)!!.last + 1)
+        assertTrue(PlanGrid.createBlocked(plan, hm(9), hm(10, 20), 30))
+        // Upward into a block that ends at 08:00.
+        val before = listOf(item(hm(7), hm(8), "Gym"))
+        assertTrue(PlanGrid.createBlocked(before, hm(9), hm(7, 30), 30))
+        // A press inside a block makes nothing, so nothing to block.
+        assertFalse(PlanGrid.createBlocked(plan, hm(10, 15), hm(12), 30))
+    }
+
+    @Test fun addABlockPlansOnTheHeldDayElseTodayElseTheFirst() {
+        val week = listOf("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03")
+        assertEquals("2026-12-31", PlanGrid.addDay(week, "2026-12-31", null))
+        assertEquals("2027-01-02", PlanGrid.addDay(week, "2026-12-31", "2027-01-02"))
+        // A held day that is not shown any more is ignored.
+        assertEquals("2026-12-31", PlanGrid.addDay(week, "2026-12-31", "2027-02-01"))
+        // Next week: today is not shown, so its first day.
+        val next = week.map { app.obsi.core.time.TimeDates.addDays(it, 7) }
+        assertEquals(next.first(), PlanGrid.addDay(next, "2026-12-31", null))
+    }
 }

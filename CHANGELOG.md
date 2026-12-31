@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+- Wallpaper: Size (Small, Medium, Large) and Position (Top, Middle, Bottom) in Settings › Wallpaper. It now starts smaller and in the upper third, so your home screen icons no longer sit on the time. It always stays clear of the dock, and on the lock screen it sits below the clock.
+- Plan: in the 3 day and week views, Add a block plans on today (or the day of the block you are holding), not always the first day shown.
+- Plan: when a new block's drag reaches the next block, the phone gives a firm tick and the block stops there.
 - A buzz when a task starts, switches or stops, from the app, the notification, the tile, a widget or a shortcut. Start is one tap, switch is two, stop is one long buzz, so you can tell them apart in a pocket. Settings › Notifications › Buzz on task change: Off, Light (the default) or Strong. It follows the phone's vibration settings, so silent mode quiets it.
 - A calm lock screen. While a task runs, the lock screen shows only its name, the time ticking beside it and Stop. Settings › Notifications › On the lock screen: Task and time, Only the time ("Tracking" until you unlock), or Whole card.
 - Buzz at block times: three quick buzzes when a planned block starts or ends. Off by default, in Settings › Plan.

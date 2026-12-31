@@ -118,6 +118,14 @@ fun WallpaperScreen(onBack: () -> Unit) {
                     },
                 ) { v -> set { it.copy(wallStyle = v) } }
                 ChoiceRow("Background", WallLayout.BACKGROUNDS, phone.wallBg) { v -> set { it.copy(wallBg = v) } }
+                ChoiceRow(
+                    "Size", listOf(WallLayout.SMALL to "Small", WallLayout.MEDIUM to "Medium", WallLayout.LARGE to "Large"), phone.wallSize,
+                    subtitle = "Smaller leaves more room for your icons",
+                ) { v -> set { it.copy(wallSize = v) } }
+                ChoiceRow(
+                    "Position", listOf(WallLayout.TOP to "Top", WallLayout.MIDDLE to "Middle", WallLayout.BOTTOM to "Bottom"), phone.wallPos,
+                    subtitle = "Always clear of the dock, and below the clock on the lock screen",
+                ) { v -> set { it.copy(wallPos = v) } }
             }
             Section("Show", footer = "It redraws when something changes and once a minute while you can see it, so it costs almost no battery.") {
                 SwitchRow("Running task", "Its name and how long it has run", phone.wallRunning) { on -> set { it.copy(wallRunning = on) } }
@@ -143,6 +151,6 @@ private fun Preview(p: PhoneSettings, s: app.obsitime.data.TrackState, locked: B
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .semantics { contentDescription = if (locked) "Lock screen preview" else "Home screen preview" },
     ) {
-        drawIntoCanvas { renderer.draw(it.nativeCanvas, size.width, size.height, model, show, p.wallStyle, bg, colour) }
+        drawIntoCanvas { renderer.draw(it.nativeCanvas, size.width, size.height, model, show, p.wallStyle, bg, colour, p.wallSize, p.wallPos, locked) }
     }
 }

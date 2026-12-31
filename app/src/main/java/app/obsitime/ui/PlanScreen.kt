@@ -354,12 +354,15 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
         pick = Pick(d, m, minOf(defLen, room))
     }
     fun addNext() {
-        val m = Plan.nextFree(cur, if (isToday) nowMin else phone.planDayStart.coerceIn(0, 23) * 60, slot)
+        // Side by side, it plans on the held block's day, else today, never just the first column.
+        val d = PlanGrid.addDay(dates, today, selected?.date)
+        val list = plans[d].orEmpty()
+        val m = Plan.nextFree(list, if (d == today) nowToday else phone.planDayStart.coerceIn(0, 23) * 60, slot)
         selected = null
-        if (!canCreate(date)) { tooFar(); return }
-        val room = PlanGrid.roomAfter(cur, m)
+        if (!canCreate(d)) { tooFar(); return }
+        val room = PlanGrid.roomAfter(list, m)
         if (room <= 0) { say.show("No free time left in this day"); return }
-        pick = Pick(date, m, minOf(defLen, room))
+        pick = Pick(d, m, minOf(defLen, room))
     }
 
     /** One action on a block: from its bar, TalkBack, or a key. */
@@ -1117,6 +1120,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
         onDrag.value(mode)
         var last = p0
         var scrollAt = scroll.value
+        var blocked = false
         fun recompute() {
             val gi = latest.value
             val yEff = last.y + (scroll.value - scrollAt)
@@ -1125,6 +1129,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
                 is GridDrag.Create -> PlanGrid.createIn(gi.plans[c.date].orEmpty(), c.anchor, m, gi.slot)?.let { r -> c.copy(start = r.first, end = r.last + 1) } ?: c
                 is GridDrag.Move -> c.copy(to = gi.dates[gi.colClamped(last.x)], start = PlanGrid.movedStart(c.item, m, c.grab, gi.slot))
                 is GridDrag.Resize -> c.copy(now = PlanGrid.resized(c.item, c.top, m, gi.slot))
+            }
+            // A new block that reaches the next one stops there with a firmer tick, once, so the stop is felt.
+            (mode as? GridDrag.Create)?.let { c ->
+                val nowBlocked = PlanGrid.createBlocked(gi.plans[c.date].orEmpty(), c.anchor, m, gi.slot)
+                if (nowBlocked && !blocked) Haptics.no(view)
+                blocked = nowBlocked
             }
             if (next != mode) { mode = next; Haptics.snap(view); onDrag.value(next) }
         }

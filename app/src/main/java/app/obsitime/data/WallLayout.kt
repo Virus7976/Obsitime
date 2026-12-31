@@ -71,7 +71,7 @@ object WallLayout {
 
     /**
      * What shows. On the lock screen with "Dim on the lock screen": shapes at half strength, no plan, no running task.
-     * With "Hide the path on the lock screen" (Notifications), the running time shows without its name there.
+     * With "Hide paths on the lock screen" (Settings › Notifications), the running time shows without its name there.
      */
     fun show(wantPlan: Boolean, wantRunning: Boolean, dimLock: Boolean, privateLock: Boolean, locked: Boolean): Show {
         val dim = locked && dimLock
@@ -97,12 +97,49 @@ object WallLayout {
         return (cx + r * cos(a)).toFloat() to (cy + r * sin(a)).toFloat()
     }
 
-    /** The ring on a [w]×[h] screen: centre and radius. Sits a little under the middle, clear of the clock. */
+    /** The ring on a [w]×[h] screen: centre and radius. */
     data class Ring(val cx: Float, val cy: Float, val r: Float, val stroke: Float)
 
-    fun ring(w: Float, h: Float): Ring {
-        val r = minOf(w, h) * 0.30f
-        return Ring(w / 2f, h * 0.56f, r, r * 0.075f)
+    /**
+     * The ring for Settings › Wallpaper › Size and Position. It never runs into the status bar and the date at the
+     * top or the dock at the bottom; on the lock screen it also stays below the clock, so Top moves down there.
+     */
+    fun ring(w: Float, h: Float, size: String = SIZE_DEFAULT, pos: String = POS_DEFAULT, locked: Boolean = false): Ring {
+        val r = minOf(w, h) * when (size) { SMALL -> 0.17f; LARGE -> 0.30f; else -> 0.23f }
+        // What it really covers: the stroke and the four hour dots just outside it.
+        val reach = r * RING_REACH
+        return Ring(w / 2f, centreY(h, pos, reach, locked), r, r * 0.075f)
+    }
+
+    /** How far past the radius the ring draws: half its stroke and the hour dots at 1.7 strokes, with a little air. */
+    const val RING_REACH = 1.14f
+
+    /** Settings › Wallpaper › Size. */
+    const val SMALL = "small"
+    const val MEDIUM = "medium"
+    const val LARGE = "large"
+    const val SIZE_DEFAULT = MEDIUM
+
+    /** Settings › Wallpaper › Position. Top by default: most home screens keep the upper third clear of icons. */
+    const val TOP = "top"
+    const val MIDDLE = "middle"
+    const val BOTTOM = "bottom"
+    const val POS_DEFAULT = TOP
+
+    /** The free band on each screen, as parts of its height: under the status bar and date, above the dock. */
+    const val HOME_TOP = 0.13f
+    const val HOME_BOTTOM = 0.76f
+    /** The lock screen's clock sits higher up; its shortcuts sit lower. */
+    const val LOCK_TOP = 0.36f
+    const val LOCK_BOTTOM = 0.84f
+
+    /** Where a shape [reach] px from its centre sits for [pos], kept inside the free band of the screen. */
+    fun centreY(h: Float, pos: String, reach: Float, locked: Boolean): Float {
+        val want = h * when (pos) { MIDDLE -> 0.48f; BOTTOM -> 0.64f; else -> 0.30f }
+        val lo = h * (if (locked) LOCK_TOP else HOME_TOP) + reach
+        val hi = h * (if (locked) LOCK_BOTTOM else HOME_BOTTOM) - reach
+        // A shape too big for the band sits in its middle.
+        return if (lo > hi) (lo + hi) / 2f else want.coerceIn(lo, hi)
     }
 
     // ------------------------------------------------------------ Bar
@@ -110,10 +147,15 @@ object WallLayout {
     /** The day bar on a [w]×[h] screen: left edge, width, the line's centre and thickness. */
     data class Bar(val left: Float, val width: Float, val y: Float, val stroke: Float)
 
-    fun bar(w: Float, h: Float): Bar {
-        val left = w * 0.12f
-        return Bar(left, w - 2 * left, h * 0.62f, minOf(w, h) * 0.022f)
+    fun bar(w: Float, h: Float, size: String = SIZE_DEFAULT, pos: String = POS_DEFAULT, locked: Boolean = false): Bar {
+        val left = w * when (size) { SMALL -> 0.24f; LARGE -> 0.12f; else -> 0.18f }
+        val stroke = minOf(w, h) * when (size) { SMALL -> 0.016f; LARGE -> 0.022f; else -> 0.019f }
+        // The running task's words sit above the line and the hour dots below it.
+        return Bar(left, w - 2 * left, centreY(h, pos, stroke * 4f, locked), stroke)
     }
+
+    /** Where Plain colour writes the running task. */
+    fun plainY(h: Float, pos: String = POS_DEFAULT, locked: Boolean = false): Float = centreY(h, pos, h * 0.03f, locked)
 
     /** Where [minute] sits on the bar, left..left+width. */
     fun x(minute: Int, bar: Bar): Float = bar.left + bar.width * minute.coerceIn(0, DAY) / DAY

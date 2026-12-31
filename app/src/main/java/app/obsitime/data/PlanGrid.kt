@@ -97,6 +97,26 @@ object PlanGrid {
         return if (e > s) s until e else null
     }
 
+    /**
+     * True when the finger has gone past a neighbour's edge, so [createIn] cut the block short: the ghost stops there
+     * and the phone says so with a tick, rather than the block silently not growing.
+     */
+    fun createBlocked(plan: List<Plan.Item>, anchor: Int, finger: Int, slot: Int): Boolean {
+        val cut = createIn(plan, anchor, finger, slot) ?: return false
+        val want = createRange(anchor, finger, slot)
+        return cut.first > want.first || cut.last < want.last
+    }
+
+    /**
+     * The day Add a block plans on when several show side by side: the held block's day, else today when it shows,
+     * else the first day shown.
+     */
+    fun addDay(dates: List<String>, today: String, held: String?): String = when {
+        held != null && held in dates -> held
+        today in dates -> today
+        else -> dates.firstOrNull() ?: today
+    }
+
     /** What a press on a day's column lands on: a held block's edge, a block's body, or free time. */
     sealed interface Press {
         data class Edge(val item: Plan.Item, val top: Boolean) : Press

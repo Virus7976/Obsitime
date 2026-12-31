@@ -135,10 +135,11 @@ class TimeWallpaper : WallpaperService() {
             val s = app.tracker.state.value
             val p = app.phone.value
             val bg = WallSource.background(this@TimeWallpaper, p)
-            val show = WallLayout.show(p.wallPlan, p.wallRunning, p.wallDimLock, p.privateLock, locked())
+            val lockedNow = locked()
+            val show = WallLayout.show(p.wallPlan, p.wallRunning, p.wallDimLock, p.privateLock, lockedNow)
             val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: runCatching { holder.lockCanvas() }.getOrNull() ?: return
             try {
-                renderer.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), WallSource.model(s), show, p.wallStyle, bg, WallSource.colourer(this@TimeWallpaper, s, bg))
+                renderer.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), WallSource.model(s), show, p.wallStyle, bg, WallSource.colourer(this@TimeWallpaper, s, bg), p.wallSize, p.wallPos, lockedNow)
             } finally {
                 runCatching { holder.unlockCanvasAndPost(canvas) }
             }

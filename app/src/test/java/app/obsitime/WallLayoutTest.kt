@@ -52,11 +52,65 @@ class WallLayoutTest {
         assertEquals(b.left, WallLayout.x(-5, b), eps)
     }
 
-    @Test fun theRingFitsTheNarrowSideBelowTheMiddle() {
+    private val sizes = listOf(WallLayout.SMALL, WallLayout.MEDIUM, WallLayout.LARGE)
+    private val places = listOf(WallLayout.TOP, WallLayout.MIDDLE, WallLayout.BOTTOM)
+    private val phones = listOf(1080f to 2400f, 1080f to 1920f, 720f to 1600f, 1440f to 3200f)
+
+    @Test fun theDefaultRingIsMediumInTheUpperThird() {
         val r = WallLayout.ring(1080f, 2400f)
         assertEquals(540f, r.cx, eps)
-        assertTrue(r.cy > 1200f)
-        assertTrue(r.cx - r.r - r.stroke > 0f && r.cx + r.r + r.stroke < 1080f)
+        // Smaller than the old ring (30% of the width) and its centre in the upper third, clear of a typical icon grid.
+        assertTrue(r.r < 1080f * 0.30f)
+        assertTrue(r.cy < 2400f / 3f)
+    }
+
+    @Test fun everyRingStaysInsideTheFreeBandAndTheScreen() {
+        for ((w, h) in phones) for (z in sizes) for (p in places) for (locked in listOf(false, true)) {
+            val r = WallLayout.ring(w, h, z, p, locked)
+            val reach = r.r * WallLayout.RING_REACH
+            val top = h * (if (locked) WallLayout.LOCK_TOP else WallLayout.HOME_TOP)
+            val bottom = h * (if (locked) WallLayout.LOCK_BOTTOM else WallLayout.HOME_BOTTOM)
+            val what = "$w×$h $z $p locked=$locked"
+            assertTrue("under the date: $what", r.cy - reach >= top - eps)
+            assertTrue("above the dock: $what", r.cy + reach <= bottom + eps)
+            assertTrue("inside the width: $what", r.cx - reach > 0f && r.cx + reach < w)
+        }
+    }
+
+    @Test fun sizesGrowAndPositionsGoDown() {
+        val (w, h) = 1080f to 2400f
+        val rs = sizes.map { WallLayout.ring(w, h, it, WallLayout.MIDDLE).r }
+        assertTrue(rs[0] < rs[1] && rs[1] < rs[2])
+        val ys = places.map { WallLayout.ring(w, h, WallLayout.SMALL, it).cy }
+        assertTrue(ys[0] < ys[1] && ys[1] < ys[2])
+        val bs = places.map { WallLayout.bar(w, h, WallLayout.MEDIUM, it).y }
+        assertTrue(bs[0] < bs[1] && bs[1] < bs[2])
+        val widths = sizes.map { WallLayout.bar(w, h, it).width }
+        assertTrue(widths[0] < widths[1] && widths[1] < widths[2])
+    }
+
+    @Test fun onTheLockScreenTopMovesBelowTheClock() {
+        val home = WallLayout.ring(1080f, 2400f, WallLayout.MEDIUM, WallLayout.TOP, locked = false)
+        val lock = WallLayout.ring(1080f, 2400f, WallLayout.MEDIUM, WallLayout.TOP, locked = true)
+        assertEquals(home.r, lock.r, eps)
+        assertTrue(lock.cy > home.cy)
+        assertTrue(lock.cy - lock.r * WallLayout.RING_REACH >= 2400f * WallLayout.LOCK_TOP - eps)
+        // Middle and Bottom already sit below the clock, so they do not move.
+        assertEquals(
+            WallLayout.ring(1080f, 2400f, WallLayout.SMALL, WallLayout.BOTTOM).cy,
+            WallLayout.ring(1080f, 2400f, WallLayout.SMALL, WallLayout.BOTTOM, locked = true).cy, eps,
+        )
+    }
+
+    @Test fun anUnknownSettingFallsBackToTheDefault() {
+        assertEquals(WallLayout.ring(1080f, 2400f), WallLayout.ring(1080f, 2400f, "huge", "left"))
+        assertEquals(WallLayout.bar(1080f, 2400f), WallLayout.bar(1080f, 2400f, "", ""))
+    }
+
+    @Test fun aShapeTooBigForTheBandSitsInItsMiddle() {
+        // A landscape-ish screen: the band is shorter than the shape.
+        val y = WallLayout.centreY(500f, WallLayout.TOP, 400f, locked = false)
+        assertEquals(500f * (WallLayout.HOME_TOP + WallLayout.HOME_BOTTOM) / 2f, y, eps)
     }
 
     @Test fun anEmptyDayHasNoShapesButStillHasNow() {
