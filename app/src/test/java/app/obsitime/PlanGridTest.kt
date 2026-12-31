@@ -144,4 +144,62 @@ class PlanGridTest {
         assertEquals(hm(20), PlanGrid.lastMinute(18, listOf(item(hm(19), hm(19, 30), "A")), hm(7)))
         assertEquals(24 * 60, PlanGrid.lastMinute(24, emptyList(), hm(7)))
     }
+
+    // Jake, on the phone: "when I drag a new block after an old one it just extends the other one".
+
+    @Test fun pressingFreeTimeRightAfterTheHeldBlockIsFreeNotItsHandle() {
+        val a = item(hm(9), hm(10), "A")
+        // A new block is held after it is made. A press 2 minutes below its end (under the old 22dp handle zone) was its handle.
+        assertEquals(PlanGrid.Press.Free, PlanGrid.pressAt(listOf(a), a, hm(10) + 2f, 15f))
+        // Exactly on its end is the free time after it too.
+        assertEquals(PlanGrid.Press.Free, PlanGrid.pressAt(listOf(a), a, hm(10).toFloat(), 15f))
+        // And just above its start is free time, never its top handle.
+        assertEquals(PlanGrid.Press.Free, PlanGrid.pressAt(listOf(a), a, hm(9) - 1f, 15f))
+    }
+
+    @Test fun theHandlesAreInsideTheHeldBlockOnly() {
+        val a = item(hm(9), hm(10), "A")
+        val b = item(hm(10), hm(11), "B")
+        assertEquals(PlanGrid.Press.Edge(a, top = true), PlanGrid.pressAt(listOf(a, b), a, hm(9) + 5f, 15f))
+        assertEquals(PlanGrid.Press.Edge(a, top = false), PlanGrid.pressAt(listOf(a, b), a, hm(10) - 5f, 15f))
+        assertEquals(PlanGrid.Press.Body(a), PlanGrid.pressAt(listOf(a, b), a, hm(9, 30).toFloat(), 15f))
+        // The block right after the held one is that block, not the held one's bottom handle.
+        assertEquals(PlanGrid.Press.Body(b), PlanGrid.pressAt(listOf(a, b), a, hm(10) + 2f, 15f))
+        // A block that is not held has no handles.
+        assertEquals(PlanGrid.Press.Body(b), PlanGrid.pressAt(listOf(a, b), a, hm(10, 59).toFloat(), 15f))
+        // A short held block keeps a body to grab: each handle is at most a third of it.
+        val short = item(hm(12), hm(12, 15), "S")
+        assertEquals(PlanGrid.Press.Body(short), PlanGrid.pressAt(listOf(short), short, hm(12) + 7f, 15f))
+    }
+
+    @Test fun aNewBlockStopsAtItsNeighbours() {
+        val a = item(hm(9), hm(10), "A")
+        val c = item(hm(11), hm(12), "C")
+        // Held at 10:00 and dragged down to 12:30: it stops at C's start.
+        val r = PlanGrid.createIn(listOf(a, c), hm(10), hm(12, 30), 30)!!
+        assertEquals(hm(10), r.first); assertEquals(hm(11), r.last + 1)
+        // Dragged up past A: it stops at A's end.
+        val up = PlanGrid.createIn(listOf(a, c), hm(10, 40), hm(8), 30)!!
+        assertEquals(hm(10), up.first); assertEquals(hm(11), up.last + 1)
+        // A block that ends off the grid (09:45, 30 minute slots): a hold at 09:50 starts at 09:45, not 09:30.
+        val off = item(hm(9), hm(9, 45), "Off")
+        val h = PlanGrid.createIn(listOf(off), hm(9, 50), hm(9, 50), 30)!!
+        assertEquals(hm(9, 45), h.first); assertEquals(hm(10), h.last + 1)
+        // Inside a block is not free time.
+        assertNull(PlanGrid.createIn(listOf(a), hm(9, 30), hm(9, 30), 30))
+        // The default length stops at the next block too.
+        assertEquals(60, PlanGrid.roomAfter(listOf(a, c), hm(10)))
+        assertEquals(0, PlanGrid.roomAfter(listOf(a), hm(9, 30)))
+    }
+
+    @Test fun aNewBlockOfTheSamePathNeverJoinsTheOneBefore() {
+        val a = item(hm(9), hm(10), "School/Math")
+        val next = PlanGrid.created(listOf(a), "School/Math", hm(10), 60)
+        assertEquals(listOf(a, item(hm(10), hm(11), "School/Math")), next)
+        // Moving or resizing a block against one of the same path does not join them either.
+        val b = item(hm(11), hm(12), "School/Math")
+        assertEquals(listOf(a, item(hm(10), hm(11), "School/Math")), PlanGrid.replaced(listOf(a, b), b, b.copy(start = hm(10), end = hm(11))))
+        // Both stay two lines in the note.
+        assertEquals(next, Plan.parse(Plan.write("", next)))
+    }
 }
