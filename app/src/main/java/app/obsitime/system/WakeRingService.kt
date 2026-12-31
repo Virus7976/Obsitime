@@ -162,7 +162,7 @@ class WakeRingService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setAutoCancel(false)
             .setFullScreenIntent(full, true).setContentIntent(full).setDeleteIntent(repost)
-            .setSilent(true)
+            // No setSilent: a silenced notice never opens full screen. The channel itself has no sound or buzz.
         // Only the plain button mission may stop from the notice; a code or tag needs the ring screen.
         if (mission == WakeMission.BUTTON) b.addAction(0, "Stop", full)
         return b.build()
