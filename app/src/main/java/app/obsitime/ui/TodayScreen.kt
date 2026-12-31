@@ -126,6 +126,17 @@ import app.obsitime.system.RunAlarms
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.zIndex
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -351,101 +362,6 @@ fun TodayScreen(
     // page never says nothing runs while it is still reading.
     val ready = s.loaded || s.seen
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize(), state = list,
-            contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = endRoom),
-        ) {
-            if (!ready && days.isEmpty()) items(3, key = { "waiting-day-$it" }) {
-                GroupCard(Modifier.padding(vertical = Space.xs)) { Box(Modifier.fillMaxWidth().height(76.dp)) }
-            }
-            // No vault: tracking works the same, kept on the phone. One calm line, never a blocking screen.
-            if (s.loaded && (!s.vault || s.onPhone > 0)) item("phone") {
-                NotInVault(
-                    text = if (!s.vault) "Not saved to Obsidian yet" else "${s.onPhone} not in Obsidian yet",
-                    action = if (!s.vault) "Link vault" else "Try again",
-                    onAction = { if (!s.vault) link.launch(link.other != null) else scope.launch { runCatching { app.tracker.load() } } },
-                )
-            } else if (s.loaded && syncLine != null) item("gitsync") {
-                // "Not synced · Sync now" opens GitSync (that wakes it) and asks again; "Synced 2 min ago" just says.
-                NotInVault(
-                    text = syncLine,
-                    action = if (syncBad) "Sync now" else null,
-                    onAction = { GitSync.openAndSync(ctx) },
-                )
-            }
-            // What the background changed, with Undo: only while there is something to undo.
-            if (s.changes.isNotEmpty()) item("changes") {
-                Column {
-                    GroupLabel("Changed for you")
-                    GroupCard(Modifier.padding(bottom = Space.s)) {
-                        s.changes.forEach { c ->
-                            ListRow(c.text, trailing = {
-                                RowAction("Undo", { app.tracker.undo(c) })
-                                RowAction("OK", { app.tracker.dismissChange(c) })
-                            })
-                        }
-                    }
-                }
-            }
-            if (s.loaded && days.isEmpty()) item("empty") {
-                // Until the first entry: one quiet line on where it will go, so the first tap holds no surprise.
-                val goes = when {
-                    !s.vault -> "Your first entry stays on this phone until you link a vault."
-                    s.shared.storage == StorageMode.DailyNote -> "Your first entry goes into today's daily note."
-                    else -> "Your first entry goes into ${s.shared.folder.trimEnd('/')}."
-                }
-                EmptyState(
-                    Icons.Rounded.Timer, "Nothing tracked yet", "Tap Start and pick what you are doing. $goes",
-                    action = "Add past entry", onAction = { addPast() },
-                )
-            }
-            items(days, key = { it.date }) { d ->
-                DayGroup(
-                    day = d, entries = d.entries, today = today, open = isOpen(d.date), rows = s.rows,
-                    nowMs = nowMs, runningStartMs = s.runningStartMs, picked = picked,
-                    onToggle = { open[d.date] = !isOpen(d.date) },
-                    onStrip = { dayView = d.date },
-                    onEntry = ::entryTap, onEntryHold = ::entryHold,
-                    modifier = Modifier.padding(vertical = Space.xs).animateItem(),
-                    gaps = if (d.date == today && picked.isEmpty()) todayGaps.filter { it.start !in filling } else emptyList(),
-                    gapGuess = { g -> s.guesses[g.start]?.path ?: runCatching { GapGuess.guess(today, Gap(g.start, g.end), pastDays)?.path }.getOrNull() },
-                    onGap = { g -> fill = g },
-                    onGuess = { g, p ->
-                        if (g.start !in filling) {
-                        filling = filling + g.start
-                        Haptics.start(view)
-                        scope.launch {
-                            val id = try { app.tracker.addNow(today, p, g.start, g.end) } catch (e: Exception) { filling = filling - g.start; throw e }
-                            say.show("Filled with ${TimePaths.leafOf(p).ifEmpty { p }}", "Undo") { scope.launch { app.tracker.removeNow(today, id) } }
-                        }
-                        }
-                    },
-                    onTotalHold = { openDayNote(ctx, app, d.date, say) },
-                    onEntryContinue = { e -> startWithUndo(e.shown, "Started ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}") },
-                    onEntryDelete = { e ->
-                        scope.launch {
-                            val gone = app.tracker.removeNow(e.date, e.id) ?: return@launch
-                            say.show("Deleted ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}", "Undo") { app.tracker.restore(e.date, gone) }
-                        }
-                    },
-                    onEntryStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
-                    onOnly = { days.forEach { other -> open[other.date] = other.date == d.date } },
-                    // Times that overlap say so on the day's own row; a tap there opens the day, where the fix is.
-                    onOverlap = { dayView = d.date },
-                )
-            }
-            if (days.isNotEmpty() && !exhausted && span < 3650) item("more") {
-                // At the bottom: read the next window once the last one is in (keyed on the result, so it never runs away).
-                LaunchedEffect(older) { span += 90 }
-            }
-            if (s.waiting > 0) item("waiting") {
-                Text(
-                    "${s.waiting} waiting for their daily note. They move in by themselves when it exists.",
-                    Modifier.padding(top = Space.l), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
         // What runs now, in one block in thumb reach: the task, how long, since when, then Stop and Switch task.
         // With nothing running the same spot holds Start, so the main action never moves.
         val run = s.running
@@ -453,6 +369,17 @@ fun TodayScreen(
         // grows up out of the panel, so the panel and Stop never move.
         val phone by app.phone.state.collectAsState()
         val last = phone.lastStop
+        // The running card folds to one slim line (its handle, a swipe down, or Ctrl + H) so the whole day shows,
+        // and opens again the same ways. Remembered. Keyboard focus follows the card from one shape to the other.
+        var cardFocused by remember { mutableStateOf(false) }
+        var refocus by remember { mutableStateOf(false) }
+        val fullFocus = remember { FocusRequester() }
+        val slimFocus = remember { FocusRequester() }
+        fun setFolded(f: Boolean) {
+            if (app.phone.value.cardFolded == f) return
+            refocus = cardFocused
+            app.phone.update { it.copy(cardFolded = f) }
+        }
         // The 5-second clock is read only inside this derived value, so the time log itself does not redraw with it.
         val askTick = rememberTickState(5_000L)
         val todayNow by androidx.compose.runtime.rememberUpdatedState(s.today)
@@ -484,6 +411,11 @@ fun TodayScreen(
                 "stop" -> { scope.launch { onStopped(app.tracker.stopInApp()) } }
                 "resume" -> { val e = resume; if (e != null) scope.launch { app.tracker.resumeNow(e); Haptics.start(view) } else say.show("Nothing to resume") }
                 "day" -> { dayView = today }
+                "fold" -> {
+                    val f = !app.phone.value.cardFolded
+                    setFolded(f)
+                    if (s.running == null) say.show(if (f) "The timer card will start folded" else "The timer card will start open")
+                }
             }
         }
         // A run gone on much longer than that path usually does (or through a night): the card asks, with Keep
@@ -497,7 +429,7 @@ fun TodayScreen(
             }
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift)
+            Modifier.align(Alignment.BottomCenter).zIndex(1f).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift)
                 .onSizeChanged { controlsPx = it.height },
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
@@ -515,7 +447,23 @@ fun TodayScreen(
                     },
                 )
             }
-            if (run != null) RunningPanel(
+            // A long run's question always shows the whole card, folded or not: it needs an answer.
+            if (run != null) AnimatedContent(
+                phone.cardFolded && longAsk == null,
+                Modifier.fillMaxWidth().onFocusChanged { cardFocused = it.hasFocus },
+                transitionSpec = {
+                    if (still) EnterTransition.None togetherWith ExitTransition.None
+                    else (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = false))
+                },
+                contentAlignment = Alignment.BottomCenter, label = "runFold",
+            ) { slim ->
+            LaunchedEffect(Unit) { if (refocus) { refocus = false; runCatching { (if (slim) slimFocus else fullFocus).requestFocus() } } }
+            if (slim) SlimRunBar(
+                run = run, rows = s.rows, nowMs = nowMs, startMs = s.runningStartMs,
+                onOpen = { setFolded(false) },
+                onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
+                focus = slimFocus,
+            ) else RunningPanel(
                 run = run, startMs = s.runningStartMs, rows = s.rows, nowMs = nowMs,
                 backTo = remember(run.shown, todayDay, s.recents) {
                     GestureMath.previousPath(todayDay?.entries.orEmpty().filter { !it.running }.map { it.shown to it.until }, s.recents, run.shown)
@@ -545,7 +493,10 @@ fun TodayScreen(
                     val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
                     scope.launch { onStopped(app.tracker.stopInApp(at)) }
                 },
-            ) else if (ready) {
+                onFold = if (longAsk == null) ({ setFolded(true) }) else null,
+                foldFocus = fullFocus,
+            )
+            } else if (ready) {
                 val r = resume
                 // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
                 val dayOffToday = today in s.shared.daysOff || phone.quietDate == today
@@ -590,10 +541,117 @@ fun TodayScreen(
             }
         }
 
-        EntryPickBar(picked, { picked = it }, { days.flatMap { d -> d.entries.map(::key) }.toSet() }, say, Modifier.align(Alignment.TopCenter))
+        // Drawn under the controls but after them in this code, so Tab reaches Start or the running card first
+        // (right after the top bar) instead of only after the whole endless list. A row that takes keyboard focus
+        // scrolls clear of what floats over the list's end, not just into the window behind it.
+        val endPx = with(density) { endRoom.toPx() }
+        val clearOfControls = remember(endPx) { ClearOfEnd(endPx) }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides clearOfControls) {
+            LazyColumn(
+                Modifier.fillMaxSize(), state = list,
+                contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = endRoom),
+            ) {
+                if (!ready && days.isEmpty()) items(3, key = { "waiting-day-$it" }) {
+                    GroupCard(Modifier.padding(vertical = Space.xs)) { Box(Modifier.fillMaxWidth().height(76.dp)) }
+                }
+                // No vault: tracking works the same, kept on the phone. One calm line, never a blocking screen.
+                if (s.loaded && (!s.vault || s.onPhone > 0)) item("phone") {
+                    NotInVault(
+                        text = if (!s.vault) "Not saved to Obsidian yet" else "${s.onPhone} not in Obsidian yet",
+                        action = if (!s.vault) "Link vault" else "Try again",
+                        onAction = { if (!s.vault) link.launch(link.other != null) else scope.launch { runCatching { app.tracker.load() } } },
+                    )
+                } else if (s.loaded && syncLine != null) item("gitsync") {
+                    // "Not synced · Sync now" opens GitSync (that wakes it) and asks again; "Synced 2 min ago" just says.
+                    NotInVault(
+                        text = syncLine,
+                        action = if (syncBad) "Sync now" else null,
+                        onAction = { GitSync.openAndSync(ctx) },
+                    )
+                }
+                // What the background changed, with Undo: only while there is something to undo.
+                if (s.changes.isNotEmpty()) item("changes") {
+                    Column {
+                        GroupLabel("Changed for you")
+                        GroupCard(Modifier.padding(bottom = Space.s)) {
+                            s.changes.forEach { c ->
+                                ListRow(c.text, trailing = {
+                                    RowAction("Undo", { app.tracker.undo(c) })
+                                    RowAction("OK", { app.tracker.dismissChange(c) })
+                                })
+                            }
+                        }
+                    }
+                }
+                // Today's plan, counts and Rate the day (as in Hours): one card, only when there is something in it.
+                if (s.loaded && s.vault && (s.plan.isNotEmpty() || s.counts.isNotEmpty() || s.rating != null || minuteNow(usualTick.value) >= s.rateAt)) item("plan") {
+                    TodayPlanCard(say, minuteNow(usualTick.value))
+                }
+                if (s.loaded && days.isEmpty()) item("empty") {
+                    // Until the first entry: one quiet line on where it will go, so the first tap holds no surprise.
+                    val goes = when {
+                        !s.vault -> "Your first entry stays on this phone until you link a vault."
+                        s.shared.storage == StorageMode.DailyNote -> "Your first entry goes into today's daily note."
+                        else -> "Your first entry goes into ${s.shared.folder.trimEnd('/')}."
+                    }
+                    EmptyState(
+                        Icons.Rounded.Timer, "Nothing tracked yet", "Tap Start and pick what you are doing. $goes",
+                        action = "Add past entry", onAction = { addPast() },
+                    )
+                }
+                items(days, key = { it.date }) { d ->
+                    DayGroup(
+                        day = d, entries = d.entries, today = today, open = isOpen(d.date), rows = s.rows,
+                        nowMs = nowMs, runningStartMs = s.runningStartMs, picked = picked,
+                        onToggle = { open[d.date] = !isOpen(d.date) },
+                        onStrip = { dayView = d.date },
+                        onEntry = ::entryTap, onEntryHold = ::entryHold,
+                        modifier = Modifier.padding(vertical = Space.xs).animateItem(),
+                        gaps = if (d.date == today && picked.isEmpty()) todayGaps.filter { it.start !in filling } else emptyList(),
+                        gapGuess = { g -> s.guesses[g.start]?.path ?: runCatching { GapGuess.guess(today, Gap(g.start, g.end), pastDays)?.path }.getOrNull() },
+                        onGap = { g -> fill = g },
+                        onGuess = { g, p ->
+                            if (g.start !in filling) {
+                            filling = filling + g.start
+                            Haptics.start(view)
+                            scope.launch {
+                                val id = try { app.tracker.addNow(today, p, g.start, g.end) } catch (e: Exception) { filling = filling - g.start; throw e }
+                                say.show("Filled with ${TimePaths.leafOf(p).ifEmpty { p }}", "Undo") { scope.launch { app.tracker.removeNow(today, id) } }
+                            }
+                            }
+                        },
+                        onTotalHold = { openDayNote(ctx, app, d.date, say) },
+                        onEntryContinue = { e -> startWithUndo(e.shown, "Started ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}") },
+                        onEntryDelete = { e ->
+                            scope.launch {
+                                val gone = app.tracker.removeNow(e.date, e.id) ?: return@launch
+                                say.show("Deleted ${TimePaths.leafOf(e.shown).ifEmpty { e.shown }}", "Undo") { app.tracker.restore(e.date, gone) }
+                            }
+                        },
+                        onEntryStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
+                        onOnly = { days.forEach { other -> open[other.date] = other.date == d.date } },
+                        // Times that overlap say so on the day's own row; a tap there opens the day, where the fix is.
+                        onOverlap = { dayView = d.date },
+                    )
+                }
+                if (days.isNotEmpty() && !exhausted && span < 3650) item("more") {
+                    // At the bottom: read the next window once the last one is in (keyed on the result, so it never runs away).
+                    LaunchedEffect(older) { span += 90 }
+                }
+                if (s.waiting > 0) item("waiting") {
+                    Text(
+                        "${s.waiting} waiting for their daily note. They move in by themselves when it exists.",
+                        Modifier.padding(top = Space.l), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        EntryPickBar(picked, { picked = it }, { days.flatMap { d -> d.entries.map(::key) }.toSet() }, say, Modifier.align(Alignment.TopCenter).zIndex(2f))
 
         AnimatedVisibility(
             dayView != null,
+            Modifier.zIndex(2f),
             enter = scaleIn(initialScale = 0.94f) + fadeIn(),
             exit = scaleOut(targetScale = 0.94f) + fadeOut(),
         ) {
@@ -700,6 +758,9 @@ internal val ControlsLift = 88.dp
 /** About how tall the running block is, for the list's end room and the notices above it. */
 internal val RunningPanelHeight = 204.dp
 
+/** The folded running card: one line with the path, the time and Stop. */
+internal val SlimBarHeight = 56.dp
+
 /** The Start pill's height. */
 internal val StartPillHeight = 52.dp
 
@@ -746,6 +807,9 @@ private fun RunningPanel(
     ask: LongAsk? = null,
     onKeep: () -> Unit = {},
     onStopAt: (Long) -> Unit = {},
+    /** Folds the card to its slim line (the handle on top, or a swipe down); null: no handle (a question is up). */
+    onFold: (() -> Unit)? = null,
+    foldFocus: FocusRequester? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -763,9 +827,10 @@ private fun RunningPanel(
     androidx.compose.material3.Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group),
         color = scheme.surfaceContainerHigh, shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (onFold != null) Modifier.foldSwipe(down = true, onFold) else Modifier),
     ) {
-        Column(Modifier.padding(Space.l)) {
+        Column(Modifier.padding(start = Space.l, end = Space.l, bottom = Space.l, top = if (onFold != null) 0.dp else Space.l)) {
+            if (onFold != null) FoldHandle("Fold the timer card", onFold, foldFocus)
             // The task and its big time are one tap target: it opens the entry (path, start, tags, note) and the
             // timer keeps running. "Since" under it has its own tap, for the start time alone.
             // Swipe the task either way to switch back to what ran before it, like flicking between apps.
@@ -863,6 +928,104 @@ private fun RunningPanel(
                     PillButton("Switch task", onSwitch, Modifier.weight(1f), tone = PillTone.Quiet)
                 }
             }
+        }
+    }
+}
+
+/**
+ * The grab line on top of the running card, as on a sheet: tap it (or Enter on it) to fold the card. It is the
+ * card's own edge, so no new button appears; a swipe down anywhere on the card does the same.
+ */
+@Composable
+private fun FoldHandle(label: String, onClick: () -> Unit, focus: FocusRequester?) {
+    Box(
+        Modifier.fillMaxWidth().height(24.dp)
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .clip(RoundedCornerShape(Radius.tile))
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(width = 32.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+    }
+}
+
+/** A swipe down (to fold) or up (to open) on the running card, past a short pull or with a flick. */
+@Composable
+private fun Modifier.foldSwipe(down: Boolean, onDone: () -> Unit): Modifier {
+    val far = with(LocalDensity.current) { 32.dp.toPx() }
+    val pulled = remember { floatArrayOf(0f) }
+    val done by androidx.compose.runtime.rememberUpdatedState(onDone)
+    return this.draggable(
+        rememberDraggableState { d -> pulled[0] += d },
+        Orientation.Vertical,
+        onDragStarted = { pulled[0] = 0f },
+        onDragStopped = { v ->
+            val way = if (down) 1f else -1f
+            if (pulled[0] * way > far || v * way > 1200f) done()
+            pulled[0] = 0f
+        },
+    )
+}
+
+/**
+ * The running card folded: the path, how long, and Stop, in one line where Start sits when nothing runs, so the
+ * day above shows in full. Tap the line, or swipe it up, to open the whole card again.
+ */
+@Composable
+private fun SlimRunBar(
+    run: DayEntry,
+    rows: Map<String, app.obsi.core.time.PathRow>,
+    nowMs: () -> Long,
+    startMs: Long,
+    onOpen: () -> Unit,
+    onStop: () -> Unit,
+    focus: FocusRequester,
+) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(Radius.group), color = scheme.surfaceContainerHigh, shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth().foldSwipe(down = false, onOpen),
+    ) {
+        Box {
+            // The same grab line as the open card, so it reads as the card's edge, folded down.
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(width = 32.dp, height = 4.dp).clip(CircleShape).background(scheme.outlineVariant))
+            Row(Modifier.fillMaxWidth().heightIn(min = SlimBarHeight), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).heightIn(min = SlimBarHeight).focusRequester(focus)
+                        .clip(RoundedCornerShape(Radius.group))
+                        .clickable(onClickLabel = "Open the timer card", onClick = onOpen)
+                        .padding(start = Space.l, end = Space.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PathDot(pathColour(run.shown, rows), size = 12)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
+                    PathText(run.shown, Modifier.weight(1f))
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
+                    Text(
+                        clockText(nowMs() - startMs),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = Tabular),
+                        color = scheme.onSurface,
+                    )
+                }
+                IconButton(onClick = onStop, Modifier.padding(end = Space.xs)) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
+            }
+        }
+    }
+}
+
+/**
+ * Brings a row that takes keyboard focus into the part of the list not covered by what floats over its end
+ * (Start or the running card, and the tabs): [endPx] at the bottom counts as out of sight.
+ */
+private class ClearOfEnd(private val endPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val usable = (containerSize - endPx).coerceAtLeast(1f)
+        val trailing = offset + size
+        return when {
+            offset >= 0f && trailing <= usable -> 0f
+            size > usable || offset < 0f -> offset
+            else -> trailing - usable
         }
     }
 }

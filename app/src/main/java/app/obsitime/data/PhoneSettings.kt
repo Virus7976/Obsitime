@@ -90,6 +90,8 @@ data class PhoneSettings(
     val calendarsOff: List<Long> = emptyList(),
     /** Offer "Use your calendar" when filling a gap. Off once calendar access was refused. */
     val calendarOffer: Boolean = true,
+    /** The running card is folded to one slim line (swipe it down, its handle, or Ctrl + H), so the whole day shows. */
+    val cardFolded: Boolean = false,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

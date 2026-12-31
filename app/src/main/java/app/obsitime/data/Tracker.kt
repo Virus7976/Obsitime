@@ -49,6 +49,7 @@ import app.obsitime.system.RunningNotice
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
 import app.obsitime.system.UsualNudge
+import app.obsitime.system.RateNudge
 import app.obsitime.widget.Widgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -115,8 +116,14 @@ data class TrackState(
     /** The last write that failed, in plain words. */
     val error: String? = null,
     val changes: List<AiChange> = emptyList(),
-    /** Today's plan from the daily note (made in Hours on the desktop). */
+    /** Today's plan from the daily note (made here or in Hours on the desktop). */
     val plan: List<Plan.Item> = emptyList(),
+    /** Today's rating from the daily note's properties (Rate the day), or null when not rated. */
+    val rating: DayNote.Rating? = null,
+    /** Today's count goals and counts ("Outreach 3 of 5"). */
+    val counts: List<DayNote.Count> = emptyList(),
+    /** The minute "Rate the day" shows from (the shared `rate-at`, 20:00 by default). */
+    val rateAt: Int = 20 * 60,
     /** Faint one-tap path chips by "date|id". */
     val ideas: Map<String, String> = emptyMap(),
     /** Best guesses for today's gaps, by gap start minute. */
@@ -152,6 +159,8 @@ data class TrackState(
 class Tracker(private val app: ObsiTimeApp) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val io = SafTimeIo(app) { treeUri() }
+    /** Writes the plan and Hours' day properties, which core's [io] (time lines only) would refuse. */
+    private val noteEdit = NoteEdit(app) { treeUri() }
     @Volatile private var daily = DailyConfig("", "YYYY-MM-DD", "", "default")
     @Volatile private var templateFormats = "" to ""
     /** The last two weeks as last read, for ranking what comes after a stop. */
@@ -437,6 +446,8 @@ class Tracker(private val app: ObsiTimeApp) {
         store.noteZone()
         runCatching { store.flushWaiting() }
         refreshNow(recents = true)
+        // Rate the day follows the shared time, which the desktop may have changed.
+        runCatching { RateNudge.arm(app) }
     }
 
     /**
@@ -471,8 +482,12 @@ class Tracker(private val app: ObsiTimeApp) {
         val pathTags = if (recents) days.flatMap { d -> d.entries.map { it.shown } }.distinctBy { TimePaths.keyOf(it) }
             .associate { TimePaths.keyOf(it) to Tags.forPath(days, it) }.filterValues { it.isNotEmpty() } else _state.value.pathTags
         val past = if (recents) days.dropLast(1) else emptyList()
-        // The plan Hours wrote into today's note: one read of a file the day's read just touched.
-        val plan = if (linked) runCatching { Plan.parse(io.read(store.dailyPathFor(today)).orEmpty()) }.getOrDefault(emptyList()) else emptyList()
+        // The plan, rating and counts in today's note: one read of a file the day's read just touched.
+        val note = if (linked) runCatching { io.read(store.dailyPathFor(today)) }.getOrNull() else null
+        val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty()
+        val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
+        val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
+        val rateAt = DayNote.rateMinute(if (linked) app.phone.value.cachedShared else null)
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(
@@ -480,6 +495,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next, plan = plan,
+                rating = rating, counts = counts, rateAt = rateAt,
             )
         }
         publish()
@@ -487,6 +503,85 @@ class Tracker(private val app: ObsiTimeApp) {
         runCatching { keepLastSeen(today) }
         // The days a change touched, and the whole window when it is stale, after the screens have the new today.
         if (stale || dirty.isNotEmpty()) scope.launch { runCatching { work { syncHistory() } } }
+    }
+
+    // ------------------------------------------------------------ The plan, Rate the day and counts (as Hours)
+
+    /** A date's plan from its daily note. Empty with no vault, no note or no plan. */
+    suspend fun readPlan(date: String): List<Plan.Item> = work {
+        if (!linked) emptyList() else Plan.parse(io.readOrNull(store.dailyPathFor(date)).orEmpty())
+    }
+
+    /** A date's rating from its daily note, or null when it is not rated. */
+    suspend fun readRating(date: String): DayNote.Rating? = work {
+        if (!linked) null else io.readOrNull(store.dailyPathFor(date))?.let(DayNote::rating)
+    }
+
+    /**
+     * Writes a date's plan into its daily note (made from the template when missing), as Hours' savePlan does. Only
+     * the plan's own lines change; anything else would be refused.
+     */
+    suspend fun savePlan(date: String, plan: List<Plan.Item>) = work {
+        require(linked) { "Link your vault to keep a plan." }
+        val path = store.dailyPathFor(date)
+        if (io.readOrNull(path) == null) {
+            if (plan.isEmpty()) return@work
+            store.ensureDaily(date)
+            if (io.readOrNull(path) == null) io.create(path, Plan.write("", plan))
+        }
+        noteEdit.edit(path, Plan::onlyPlanChanged) { t -> Plan.write(t, plan) }
+        io.clear()
+        refreshNow()
+    }
+
+    /** Saves the day's rating and how the plan went into the note's properties (Hours' saveDayRating). */
+    suspend fun saveRating(date: String, rating: Int, improve: List<String>, planKept: Int?, critical: Int?) = work {
+        require(linked) { "Link your vault to rate the day." }
+        val path = store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make the day's note first.")
+        val keys = setOf(DayNote.RATING, DayNote.PLAN_KEPT, DayNote.CRITICAL, DayNote.IMPROVE)
+        noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, keys) }) { t -> DayNote.writeRating(t, rating, improve, planKept, critical) }
+        io.clear()
+        RateNudge.cancel(app)
+        refreshNow()
+    }
+
+    /** Puts a day's rating keys back as they were before a save (Undo). */
+    suspend fun restoreRating(date: String, before: String) = work {
+        val path = store.dailyPathFor(date)
+        val keys = setOf(DayNote.RATING, DayNote.PLAN_KEPT, DayNote.CRITICAL, DayNote.IMPROVE)
+        noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, keys) }) { t -> DayNote.copyKeys(before, t, keys) }
+        io.clear()
+        refreshNow()
+    }
+
+    /** The day's note as it is now, for Undo of a rating. */
+    suspend fun noteText(date: String): String? = work { if (!linked) null else io.readOrNull(store.dailyPathFor(date)) }
+
+    /** Adds [by] (1 or -1) to a count in today's daily note (Hours' addCount). */
+    suspend fun addCount(key: String, by: Int) = work {
+        require(linked) { "Link your vault to count." }
+        val date = store.nowPoint().date
+        val path = store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make today's note first.")
+        noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(key)) }) { t -> DayNote.addCount(t, key, by) }
+        io.clear()
+        refreshNow()
+    }
+
+    /**
+     * At the shared "Rate the day" time: one card asking to rate today, unless it is rated, a day off, Quiet today,
+     * or there is nothing to rate (no plan and nothing tracked).
+     */
+    suspend fun rateCheck() = work {
+        if (!linked) return@work
+        clearCache()
+        refreshNow()
+        val s = _state.value
+        val today = store.nowPoint().date
+        if (today in s.shared.daysOff || app.phone.value.quietDate == today) return@work
+        if (s.rating != null) return@work
+        val day = s.today
+        if (s.plan.isEmpty() && (day == null || day.total == 0)) return@work
+        RateNudge.post(app, Plan.score(s.plan, day))
     }
 
     /** What usually comes after [path] at this hour: the actions on the cards after a stop. */

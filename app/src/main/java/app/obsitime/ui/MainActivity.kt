@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
             "enter" to KeyEvent.KEYCODE_ENTER, "s" to KeyEvent.KEYCODE_S, "r" to KeyEvent.KEYCODE_R, "n" to KeyEvent.KEYCODE_N,
             "d" to KeyEvent.KEYCODE_D, "f" to KeyEvent.KEYCODE_F, "1" to KeyEvent.KEYCODE_1, "2" to KeyEvent.KEYCODE_2,
             "comma" to KeyEvent.KEYCODE_COMMA, "slash" to KeyEvent.KEYCODE_SLASH,
+            "p" to KeyEvent.KEYCODE_P, "t" to KeyEvent.KEYCODE_T, "h" to KeyEvent.KEYCODE_H,
         )
         val list = KeyMap.all.mapNotNull { s -> codes[s.key]?.let { KeyboardShortcutInfo(s.what, it, KeyEvent.META_CTRL_ON) } }
         data.add(KeyboardShortcutGroup("ObsiTime", list))

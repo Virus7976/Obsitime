@@ -13,7 +13,7 @@ import java.time.ZoneId
 
 /**
  * The few alarms ObsiTime sets (design §5.4), all inexact `setAndAllowWhileIdle`, each re-set by the receiver
- * that fires it: the gap nudge, the evening check and midnight. No exact alarms, no wake locks.
+ * that fires it: the gap nudge, the evening check, Rate the day and midnight. No exact alarms, no wake locks.
  */
 object Alarms {
     private fun pi(context: Context, action: String, create: Boolean): PendingIntent? {
@@ -48,5 +48,6 @@ object Alarms {
         val midnight = LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(1)
         set(context, TimeActions.ALARM_MIDNIGHT, midnight.atZone(zone).toInstant().toEpochMilli(), wake = false)
         MorningNote.arm(context)
+        RateNudge.arm(context)
     }
 }

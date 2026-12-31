@@ -1,5 +1,13 @@
 package app.obsitime.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -365,13 +373,35 @@ fun ClockStep(
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         SheetHeader(title, subtitle = caption, onBack = onBack)
         Row(Modifier.fillMaxWidth().height(184.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Wheel(24, h, { h = it }, Modifier.weight(1f))
+            Wheel(24, h, { h = it }, Modifier.weight(1f).wheelKeys(24, h, "Hour") { h = it })
             Text(":", style = MaterialTheme.typography.headlineMedium)
-            Wheel(60, m, { m = it }, Modifier.weight(1f))
+            Wheel(60, m, { m = it }, Modifier.weight(1f).wheelKeys(60, m, "Minute") { m = it })
         }
         if (nextDay != null) GroupCard { SwitchRow("Next day", subtitle = "Ends after midnight", on = plus) { plus = it } }
         PillButton(saveLabel, { onSave(h * 60 + m, plus) })
     }
+}
+
+/**
+ * A wheel the keyboard can turn: Tab reaches it (a ring shows it has the keys), Up and Down turn it by one,
+ * Page Up and Page Down by ten. Core's wheel is only for fingers.
+ */
+@Composable
+private fun Modifier.wheelKeys(count: Int, value: Int, name: String, onValue: (Int) -> Unit): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ring = MaterialTheme.colorScheme.primary
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val by = when (e.key) { Key.DirectionUp -> -1; Key.DirectionDown -> 1; Key.PageUp -> -10; Key.PageDown -> 10; else -> 0 }
+            if (by == 0) return@onKeyEvent false
+            onValue(Math.floorMod(value + by, count))
+            true
+        }
+        .focusable()
+        .semantics { contentDescription = "$name ${value.toString().padStart(2, '0')}" }
+        .then(if (focused) Modifier.border(2.dp, ring, RoundedCornerShape(Radius.tile)) else Modifier)
 }
 
 // ------------------------------------------------------------ Menus and bars

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,10 +79,11 @@ import app.obsi.core.ui.SettingsScreen
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.TabItem
 import app.obsitime.ObsiTimeApp
+import app.obsitime.system.RateNudge
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(
@@ -163,6 +165,7 @@ fun TimeApp() {
         when (l.open) {
             TimeLinks.OPEN_ENTRY -> focusEntry = l.date to l.entry
             TimeLinks.OPEN_GAPS -> showGaps = true
+            RateNudge.OPEN -> PlanNav.rate(todayYmd())
         }
         MainActivity.link.value = null
     }
@@ -177,10 +180,21 @@ fun TimeApp() {
                 "settings" -> { if (stack.lastOrNull() != Page.Settings) stack.add(Page.Settings) }
                 "keys" -> { keysHelp = true }
                 "add" -> { stack.clear(); tab = "today"; TimeLogNav.addPast() }
+                "plan" -> PlanNav.plan()
+                "rate" -> PlanNav.rate(todayYmd())
                 else -> { stack.clear(); tab = "today"; TimeLogNav.key(k) }
             }
         }
     }
+    // The Plan page and Rate the day, asked for from Today's card, a notification, a key or a rated day.
+    val askPlan by PlanNav.askPlan.collectAsState()
+    LaunchedEffect(askPlan) {
+        val d = askPlan ?: return@LaunchedEffect
+        PlanNav.askPlan.value = null
+        PlanNav.day.value = d
+        if (stack.lastOrNull() != Page.Plan) stack.add(Page.Plan)
+    }
+    val rateFor by PlanNav.askRate.collectAsState()
     LaunchedEffect(importAfterOnboarding) { if (importAfterOnboarding) { importAfterOnboarding = false; stack.add(Page.Import) } }
     LaunchedEffect(state.error) { state.error?.let { say.show(it); app.tracker.clearError() } }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
@@ -196,6 +210,7 @@ fun TimeApp() {
                         title = if (tab == "review") "Review" else "Time log",
                         home = tab == "today",
                         onAddPast = { TimeLogNav.addPast() },
+                        onPlan = { PlanNav.plan() },
                         onSettings = { stack.add(Page.Settings) },
                     )
                     Box(Modifier.weight(1f)) {
@@ -246,6 +261,7 @@ fun TimeApp() {
                 Page.Data -> DataScreen(say, onBack = back, openImport = { stack.add(Page.Import) })
                 Page.Paths -> PathsScreen(say, onBack = back)
                 Page.Widgets -> WidgetsScreen(onBack = back)
+                Page.Plan -> PlanScreen(say, onBack = back)
             }
         }
         // The tab you are on tapped again: back to the top of that tab.
@@ -258,22 +274,24 @@ fun TimeApp() {
         // Notices sit above whatever is at the bottom: on the time log that is Start or Stop, so they never cover it.
         val above = when {
             stack.isNotEmpty() -> Space.s
-            tab == "today" -> ControlsLift + (if (state.running != null) RunningPanelHeight else StartPillHeight) + Space.s
+            tab == "today" -> ControlsLift + (if (state.running == null) StartPillHeight else if (phone.cardFolded) SlimBarHeight else RunningPanelHeight) + Space.s
             else -> DockHeight + Space.s
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above)) { ObsiSnackbar(it) }
         if (keysHelp) KeysSheet(onDismiss = { keysHelp = false })
+        rateFor?.let { d -> RateSheet(d, say, onDismiss = { PlanNav.askRate.value = null }) }
         val colourFor by PathColour.ask.collectAsState()
         colourFor?.let { p -> PathColourSheet(p, onDismiss = { PathColour.ask.value = null }) }
     }
 }
 
-/** The page's name at the left, round buttons at the right: Add past entry on the time log, then Settings, like ObsiRead. */
+/** The page's name at the left, round buttons at the right: Plan today and Add past entry on the time log, then Settings, like ObsiRead. */
 @Composable
 private fun TopBar(
     title: String,
     home: Boolean,
     onAddPast: () -> Unit,
+    onPlan: () -> Unit,
     onSettings: () -> Unit,
 ) {
     Row(
@@ -290,6 +308,7 @@ private fun TopBar(
                 ),
             ),
         ) { ScreenTitle(title) }
+        if (home) RoundIconButton(Icons.Rounded.Today, "Plan today", onPlan)
         if (home) RoundIconButton(Icons.Rounded.Add, "Add past entry", onAddPast)
         RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
     }

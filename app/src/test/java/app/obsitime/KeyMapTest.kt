@@ -12,6 +12,7 @@ class KeyMapTest {
         assertEquals("stop", KeyMap.of(ctrl = true, shift = false, alt = false, key = "KEYCODE_S"))
         assertEquals("review", KeyMap.of(ctrl = true, shift = false, alt = false, key = "KEYCODE_2"))
         assertEquals("settings", KeyMap.of(ctrl = true, shift = false, alt = false, key = "KEYCODE_COMMA"))
+        assertEquals("fold", KeyMap.of(ctrl = true, shift = false, alt = false, key = "KEYCODE_H"))
     }
 
     @Test fun shiftOnlyForTheSlash() {
