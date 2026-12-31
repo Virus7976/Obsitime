@@ -58,13 +58,15 @@ object WakePlan {
      * A wall-clock time as an instant. A time skipped by a clock change (2:30 on the spring-forward night) rings at
      * the change itself (3:00), not an hour late; a time that comes twice (the fall-back night) rings the first time.
      */
-    fun epochMs(at: LocalDateTime, zone: ZoneId): Long {
-        val rules = zone.rules
+    fun epochMs(at: LocalDateTime, zone: ZoneId): Long = epochMs(at, zone.rules)
+
+    /** As [epochMs] for a zone, from its rules (tests pass fixed rules: real zones change with each tzdata). */
+    fun epochMs(at: LocalDateTime, rules: java.time.zone.ZoneRules): Long {
         if (rules.getValidOffsets(at).isEmpty()) {
             val t = rules.getTransition(at)
             if (t != null) return t.instant.toEpochMilli()
         }
-        return ZonedDateTime.ofLocal(at, zone, null).toInstant().toEpochMilli()
+        return at.toInstant(rules.getValidOffsets(at).firstOrNull() ?: rules.getOffset(at)).toEpochMilli()
     }
 
     /** "Mon to Fri", "Every day", "Weekends", or the short names in week order. */

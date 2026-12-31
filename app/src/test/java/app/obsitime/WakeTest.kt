@@ -137,7 +137,16 @@ class WakeTest {
 
     // ------------------------------------------------------------ Clock changes
 
-    private val edmonton = ZoneId.of("America/Edmonton")
+    // Fixed rules shaped like Edmonton in 2027 (-07:00, -06:00 from 14 Mar 2:00 to 7 Nov 2:00). Not ZoneId.of: Alberta's
+    // rules differ between tzdata versions, so the CI JDK and this computer disagreed.
+    private val edmonton: java.time.zone.ZoneRules = run {
+        val std = java.time.ZoneOffset.ofHours(-7); val dst = java.time.ZoneOffset.ofHours(-6)
+        val t = listOf(
+            java.time.zone.ZoneOffsetTransition.of(LocalDateTime.of(2027, 3, 14, 2, 0), std, dst),
+            java.time.zone.ZoneOffsetTransition.of(LocalDateTime.of(2027, 11, 7, 2, 0), dst, std),
+        )
+        java.time.zone.ZoneRules.of(std, std, emptyList(), t, emptyList())
+    }
 
     @Test fun springForwardGapRingsAtTheChange() {
         // 2027-03-14: 2:00 becomes 3:00 in Edmonton. A 2:30 alarm rings at 3:00 (09:00 UTC), not 3:30.

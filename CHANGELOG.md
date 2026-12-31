@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (31 Dec 2026)
+## 2.0.1 (31 Dec 2026)
 
 - No reminder at night: When nothing is tracked stays quiet after the evening notice, before your alarm, while it rings and for an hour after you stop it, unless a block is planned then.
 - Notifications skipped on the first run are asked for once more, in one line with Allow, the first time you start something, and when you turn a reminder on.
