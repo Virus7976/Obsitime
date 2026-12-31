@@ -114,9 +114,9 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
             Section("Alarm", footer = if (phone.wakeOn) null else "It rings before the first block on your plan, and stopping it can start that block.") {
                 // Without exact alarms nothing can ring on time, so this comes first and the alarm waits for it.
-                if (!exact) ListRow(
+                if (!exact && phone.wakeOn) ListRow(
                     "Allow alarms so it can ring on time", subtitle = "Opens Android's Alarms and reminders for ObsiTime",
-                    titleColor = if (phone.wakeOn) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                    titleColor = MaterialTheme.colorScheme.error,
                     onClick = { WakeAlarm.openExactSettings(ctx) },
                 )
                 SwitchRow("Wake up for the plan", if (phone.wakeOn && !exact) "Off until you allow alarms" else "Rings before your first block each day", phone.wakeOn) { on ->

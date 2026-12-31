@@ -7,6 +7,8 @@
 - The block your alarm woke you for no longer shows its Start card on top of the ringing alarm, and stopping the alarm buzzes once, not twice.
 - Fill empty days by themselves never fills a day whose plan could not be read; it reads the note again just before and fills only a day that is still empty. Review the day hides Same as today when tomorrow could not be read.
 - Fixed: the alarm, Left running and focus notices used the same slots and could take each other down.
+- In landscape or with a big font, the running card scrolls inside itself, so Stop is always in reach.
+- Settings › Alarm asks to allow alarms only once you turn the alarm on. Settings › Notifications says Goal reached where it meant it.
 - Day templates: save any day's plan as a named template ("School day", "Weekend") from the Plan page's Fill the day menu. Rename, set weekdays or delete one (with Undo) in Settings › Plan › Day templates.
 - Fill the day is now one row with a menu that opens from it: Same as yesterday, Same as last Monday (or whichever weekday), My usual day, then your templates, each with how many blocks it adds. It only fills free time unless you tick Replace the day, and every fill has Undo.
 - Give a template weekdays (say Mon to Fri for School day) and an empty day shows it faintly on the grid, with one tap to plan it. Nothing is written until you tap, unless you turn on Fill empty days by themselves in Settings › Plan (each day is filled once, never again after you empty it, and never on a day off).

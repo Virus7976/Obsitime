@@ -265,7 +265,7 @@ fun TimeApp() {
                             "alarm", "Alarm", "Wake up before the first block of your plan", Icons.Rounded.Alarm,
                             value = phone.wakeNext?.takeIf { phone.wakeOn }?.let { WakeAlarm.clock(it.at) },
                         ),
-                        SettingsEntry("reminders", "Notifications", "Lock screen, buzz, nudges and how it went", Icons.Rounded.Notifications),
+                        SettingsEntry("reminders", "Notifications", "Lock screen, buzz, reminders and the evening notice", Icons.Rounded.Notifications),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),

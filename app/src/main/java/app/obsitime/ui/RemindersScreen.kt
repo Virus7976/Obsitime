@@ -100,7 +100,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                     RunAlarms.setOn(ctx, true, h); leftHours = h; app.tracker.refresh()
                 }
                 // Goal notifications live with the goals, one place to change them.
-                ListRow("Goal notifications", subtitle = "In Settings › Goals", value = if (goalOn || phone.goalNudge) "On" else "Off", onClick = openGoals)
+                ListRow("Goal reached", subtitle = "In Settings › Goals", value = if (goalOn) "On" else "Off", onClick = openGoals)
                 SwitchRow("When a block ends", "Says what is next on the plan while its task still runs", phone.planEnds) { on ->
                     app.phone.update { it.copy(planEnds = on) }; PlanBell.changed(app)
                 }
@@ -200,7 +200,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
             Section("Android's settings for each", footer = "Sound, vibration and importance per kind of notification. Holding any notice also lets you turn its kind off.") {
                 ListRow("Running timer", onClick = { TimeChannels.openChannel(ctx, TimeChannels.RUNNING) })
                 ListRow("How was it", onClick = { TimeChannels.openChannel(ctx, TimeChannels.REFLECT) })
-                ListRow("Not tracking", subtitle = "The nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
+                ListRow("Not tracking", subtitle = "When nothing runs for a while", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
                 ListRow("Evening check", subtitle = "The one evening notice", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
                 ListRow("While a task runs", subtitle = "Still going, focus, goal reached", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, RunAlarms.CHANNEL) })
                 ListRow("Plan", subtitle = "Block starts and ends", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.PLAN) })

@@ -1,5 +1,8 @@
 package app.obsitime.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -468,7 +471,12 @@ fun TodayScreen(
                 onOpen = { setFolded(false) },
                 onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                 focus = slimFocus,
-            ) else RunningPanel(
+            ) else Box(
+                // A short screen (landscape, a big font): the card scrolls inside itself so Stop is always reachable.
+                LocalConfiguration.current.screenHeightDp.let { h ->
+                    if (h < 560) Modifier.heightIn(max = (h * 0.62f).dp).verticalScroll(rememberScrollState()) else Modifier
+                },
+            ) { RunningPanel(
                 run = run, startMs = s.runningStartMs, rows = s.rows, nowMs = nowMs,
                 backTo = remember(run.shown, todayDay, s.recents) {
                     GestureMath.previousPath(todayDay?.entries.orEmpty().filter { !it.running }.map { it.shown to it.until }, s.recents, run.shown)
@@ -500,7 +508,7 @@ fun TodayScreen(
                 },
                 onFold = if (longAsk == null) ({ setFolded(true) }) else null,
                 foldFocus = fullFocus,
-            )
+            ) }
             } else if (ready) {
                 val r = resume
                 // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
