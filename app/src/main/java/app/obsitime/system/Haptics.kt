@@ -19,6 +19,16 @@ object Haptics {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    /** A task started or switched on this screen. With Buzz on task change on, the tracker buzzes instead, so never both. */
+    fun taskStart(view: View) {
+        if (!Buzzer.on(view.context)) start(view)
+    }
+
+    /** A task stopped on this screen. As [taskStart]. */
+    fun taskStop(view: View) {
+        if (!Buzzer.on(view.context)) stop(view)
+    }
+
     /** A dragged block snapped to the next slot: the lightest tick. */
     fun snap(view: View) {
         view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK)

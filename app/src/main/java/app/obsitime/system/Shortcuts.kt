@@ -22,6 +22,8 @@ import app.obsitime.ui.StartActivity
 object Shortcuts {
     /** The dynamic Stop shortcut's id (not "stop": that was the old static one, now gone from shortcuts.xml). */
     const val STOP_ID = "stop-now"
+    /** The "Plan today" entry in [plan]'s list. */
+    const val PLAN = "plan:"
     /** Launchers show about four shortcuts with the static "Start…" one. */
     private const val MAX = 4
 
@@ -51,15 +53,28 @@ object Shortcuts {
             .setRank(0)
             .build()
 
+    /** Plan today: opens the Plan page on today. */
+    private fun planInfo(context: Context, rank: Int): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, "plan-today")
+            .setShortLabel(context.getString(R.string.shortcut_plan))
+            .setLongLabel(context.getString(R.string.shortcut_plan_long))
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_plan))
+            .setIntent(Intent(context, app.obsitime.ui.MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("open", "plan").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            .setRank(rank)
+            .build()
+
     /**
      * What the icon's long press lists, in order: "stop:<path>" while [running], then paths. Pure, so the rule is
      * tested: archived paths and the running one never show, never one path twice, at most [max] in all.
      */
-    fun plan(ranked: List<String>, rows: Map<String, PathRow>, running: String?, max: Int = MAX): List<String> {
+    fun plan(ranked: List<String>, rows: Map<String, PathRow>, running: String?, max: Int = MAX, withPlan: Boolean = false): List<String> {
         val runKey = running?.let { TimePaths.keyOf(it) }
         val paths = ranked.filter { rows[TimePaths.keyOf(it)]?.archived != true && TimePaths.keyOf(it) != runKey }
             .distinctBy { TimePaths.keyOf(it) }
-        return if (running != null) listOf("stop:$running") + paths.take(max - 1) else paths.take(max)
+        // Plan today takes the last place, so Stop and the likeliest paths stay first.
+        val room = if (withPlan) max - 1 else max
+        val head = if (running != null) listOf("stop:$running") + paths.take(room - 1) else paths.take(room)
+        return if (withPlan) head + PLAN else head
     }
 
     /**
@@ -68,13 +83,17 @@ object Shortcuts {
      */
     fun update(context: Context, ranked: List<String>, rows: Map<String, PathRow>) {
         val running = (context.applicationContext as? ObsiTimeApp)?.tracker?.state?.value?.running?.shown
-        val want = plan(ranked, rows, running)
+        val want = plan(ranked, rows, running, withPlan = (context.applicationContext as? ObsiTimeApp)?.tracker?.treeUri() != null)
         markPins(context)
         if (want == last) return
         last = want
         runCatching {
             val list = want.mapIndexed { i, w ->
-                if (w.startsWith("stop:")) stopInfo(context, w.removePrefix("stop:")) else info(context, w, i)
+                when {
+                    w == PLAN -> planInfo(context, i)
+                    w.startsWith("stop:") -> stopInfo(context, w.removePrefix("stop:"))
+                    else -> info(context, w, i)
+                }
             }
             ShortcutManagerCompat.setDynamicShortcuts(context, list)
         }

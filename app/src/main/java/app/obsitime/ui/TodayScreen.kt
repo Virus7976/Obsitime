@@ -271,7 +271,7 @@ fun TodayScreen(
 
     fun onStopped(r: StopResult) {
         // A light tick on stop, from wherever it was stopped on this screen; a refusal when nothing ran.
-        if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.stop(view)
+        if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.taskStop(view)
         when (r) {
             // "How was it?" grows up out of Start as the same small card as after a switch: Stop is one tap.
             is StopResult.Ended -> if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
@@ -307,7 +307,7 @@ fun TodayScreen(
     // The three swipes that start a timer (an entry, Start, the running task) end what runs: Undo takes the new
     // entry out and the old one runs on, as if the swipe never happened.
     fun startWithUndo(p: String, said: String) {
-        Haptics.start(view)
+        Haptics.taskStart(view)
         Shortcuts.used(app, p)
         scope.launch {
             runCatching { app.tracker.startWithUndo(p) }
@@ -409,7 +409,7 @@ fun TodayScreen(
             when (k) {
                 "start", "switch" -> { pick = PickFor(if (s.running == null) "Start" else "Switch task") }
                 "stop" -> { scope.launch { onStopped(app.tracker.stopInApp()) } }
-                "resume" -> { val e = resume; if (e != null) scope.launch { app.tracker.resumeNow(e); Haptics.start(view) } else say.show("Nothing to resume") }
+                "resume" -> { val e = resume; if (e != null) scope.launch { app.tracker.resumeNow(e); Haptics.taskStart(view) } else say.show("Nothing to resume") }
                 "day" -> { dayView = today }
                 "fold" -> {
                     val f = !app.phone.value.cardFolded
@@ -526,7 +526,7 @@ fun TodayScreen(
                         when (val k = keep.value) {
                             is DayEntry -> PillButton(
                                 "Resume ${TimePaths.leafOf(k.shown).ifEmpty { k.shown }}",
-                                { scope.launch { app.tracker.resumeNow(k); Haptics.start(view) } },
+                                { scope.launch { app.tracker.resumeNow(k); Haptics.taskStart(view) } },
                                 Modifier.fillMaxWidth(), tone = PillTone.Quiet,
                             )
                             is String -> PillButton(
@@ -684,7 +684,7 @@ fun TodayScreen(
                 val isNew = s.known.none { TimePaths.keyOf(it) == TimePaths.keyOf(clean) }
                 if (isNew) say.show("Started ${TimePaths.leafOf(clean).ifEmpty { clean }}", "Colour") { PathColour.open(clean) }
                 if (p.focus > 0) app.tracker.startFor(clean, p.focus) else app.tracker.start(clean, if (ago > 0) ago else p.ago)
-                Haptics.start(view)
+                Haptics.taskStart(view)
                 Shortcuts.used(app, clean)
                 pick = null
             },

@@ -43,6 +43,8 @@ import app.obsi.core.time.notify.TimeNotifications
 import app.obsi.core.ui.Onboarding
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
+import app.obsitime.system.Buzzer
+import app.obsitime.system.PlanBell
 import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
 import app.obsitime.system.RunningNotice
@@ -499,6 +501,7 @@ class Tracker(private val app: ObsiTimeApp) {
             )
         }
         publish()
+        runCatching { PlanBell.arm(app, today, plan) }
         keep(days)
         runCatching { keepLastSeen(today) }
         // The days a change touched, and the whole window when it is stale, after the screens have the new today.
@@ -692,7 +695,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val learned = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
             val planned = Plan.after(s.plan, store.nowPoint().minute, run.shown)?.path
             val next = (listOfNotNull(planned) + learned).distinctBy { TimePaths.keyOf(it) }
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next)
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull)
         } else TimeNotifications.cancelRunning(app)
         Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
@@ -831,6 +834,7 @@ class Tracker(private val app: ObsiTimeApp) {
         app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0) }
         val fresh = autoColour(p)
         val started = store.start(p, tap)
+        Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
         started.ended?.let { ended(it, inApp) }
         if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
         refreshNow(recents = true)
@@ -856,7 +860,9 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun stopNow() = work {
         // The notification goes at once; the write follows.
         TimeNotifications.cancelRunning(app)
+        val was = store.running()
         val ended = store.stop(LocalDateTime.now())
+        if (was != null) Buzzer.play(app, Buzz.Event.STOP)
         if (ended != null) ended(ended)
         // Watch the gap: the first nudge in 20 minutes, if nothing starts.
         val now = System.currentTimeMillis()
@@ -907,6 +913,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val run = store.running()
         TimeNotifications.cancelRunning(app)
         val done = store.stop(at)
+        if (run != null) Buzzer.play(app, Buzz.Event.STOP)
         if (done != null) ended(done, inApp)
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
@@ -1273,6 +1280,7 @@ class Tracker(private val app: ObsiTimeApp) {
             Alarms.cancel(app, TimeActions.ALARM_NUDGE)
             app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, lastStop = null) }
             sEdit(e.date, e.id, Edit(clearEnd = true))
+            Buzzer.play(app, Buzz.Event.START)
             refreshNow()
         } else {
             startNow(e.shown, inApp = true)

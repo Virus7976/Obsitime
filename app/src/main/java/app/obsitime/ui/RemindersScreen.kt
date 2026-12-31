@@ -31,7 +31,10 @@ import app.obsitime.system.DndPass
 import app.obsi.core.ui.Section
 import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.Buzz
+import app.obsitime.data.LockScreen
 import app.obsitime.data.SettingChoices
+import app.obsitime.system.Buzzer
 import app.obsitime.system.Alarms
 import app.obsi.core.ai.Ai
 import app.obsitime.system.RunAlarms
@@ -145,7 +148,11 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
             }
 
             Section("Lock screen and shade") {
-                SwitchRow("Hide paths on the lock screen", "Shows \"Tracking\" until you unlock", phone.privateLock) { on -> app.phone.update { it.copy(privateLock = on) }; app.tracker.refresh() }
+                ChoiceRow(
+                    "On the lock screen", LockScreen.CHOICES,
+                    LockScreen.styleOf(phone.privateLock, phone.lockFull),
+                    subtitle = "What the timer shows before you unlock",
+                ) { v -> app.phone.update { LockScreen.apply(v, it) }; app.tracker.refresh() }
                 SwitchRow("Tile starts the last path", "Off: the tile opens the picker", phone.tileStartsLast) { on -> app.phone.update { it.copy(tileStartsLast = on) } }
                 if (Build.VERSION.SDK_INT >= 36) {
                     SwitchRow("Keep the timer open at the top", "Off: a quiet notification you open yourself", phone.liveUpdate) { on ->
@@ -153,6 +160,16 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                     }
                     val promoted = remember(tick) { TimeChannels.canPromote(ctx) }
                     if (phone.liveUpdate && !promoted) ListRow("Allow Live Updates", subtitle = "Android has them off for ObsiTime", onClick = { TimeChannels.openPromotion(ctx) })
+                }
+            }
+
+            Section("Buzz", footer = "Start is one tap, switch is two, stop is one long buzz. It follows the phone's vibration settings, so silent mode quiets it.") {
+                ChoiceRow(
+                    "Buzz on task change", Buzz.CHOICES, Buzz.clean(phone.buzz),
+                    subtitle = "From the app, the notification, the tile and widgets",
+                ) { v ->
+                    app.phone.update { it.copy(buzz = v) }
+                    if (v != Buzz.OFF) Buzzer.play(ctx, Buzz.Event.START, v)
                 }
             }
 

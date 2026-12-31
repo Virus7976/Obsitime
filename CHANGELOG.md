@@ -1,5 +1,13 @@
 # Changelog
 
+## Next version (unreleased)
+
+- A buzz when a task starts, switches or stops, from the app, the notification, the tile, a widget or a shortcut. Start is one tap, switch is two, stop is one long buzz, so you can tell them apart in a pocket. Settings › Notifications › Buzz on task change: Off, Light (the default) or Strong. It follows the phone's vibration settings, so silent mode quiets it.
+- A calm lock screen. While a task runs, the lock screen shows only its name, the time ticking beside it and Stop. Settings › Notifications › On the lock screen: Task and time, Only the time ("Tracking" until you unlock), or Whole card.
+- Buzz at block times: three quick buzzes when a planned block starts or ends. Off by default, in Settings › Plan.
+- Do Not Disturb in critical blocks: turns Do Not Disturb on when a critical block starts and off when it ends. Off by default, in Settings › Plan. It needs the phone's Do Not Disturb access once, and never turns off a Do Not Disturb you turned on yourself.
+- Plan today is on the app icon's long press, after Stop and your likeliest tasks.
+
 ## 1.12.0 (31 Dec 2026)
 
 - Stays up to date. With the app open, a change synced in from the computer shows within a few seconds, no reopening. Settings › Sync: sync when you unlock the phone, each time you open the app (unless a sync ran in the last minute), and every 5, 15, 30 or 60 minutes while the screen is on. Unlock also updates the widgets and the running card with the app closed, through a quiet notification Android needs for it. A Priority list says which Obsi app does this (ObsiTime by default); the others sync when you open them, so the apps never all sync at once. The choice is the same in every Obsi app.

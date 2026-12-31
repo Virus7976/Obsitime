@@ -51,10 +51,21 @@ object RunningNotice {
     }
 
     /**
+     * The calm lock-screen card (Settings › Notifications › On the lock screen, unless Whole card): the task name,
+     * or "Tracking" when names are hidden, the time ticking beside it, and one Stop button that works without
+     * unlocking. No second line, nothing else to read.
+     */
+    private fun lockVersion(base: Notification.Builder, context: Context, path: String, private: Boolean, live: Boolean, stop: android.app.PendingIntent): Notification =
+        base.setContentTitle(app.obsitime.data.LockScreen.title(private, path))
+            .addAction(stopAction(context, stop).build())
+            .apply { if (live) addExtras(NoticeKit.promoteExtras()) }
+            .build()
+
+    /**
      * Posts or updates the timer. False when notifications are off. [next]: the likeliest next paths; the two best
      * become Start buttons (on the phone, the lock screen and a watch), so switching needs no search.
      */
-    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList()): Boolean {
+    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList(), full: Boolean = false): Boolean {
         TimeChannels.ensure(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
@@ -95,7 +106,7 @@ object RunningNotice {
         val b = timer()
             .setContentTitle(run.shown)
             .setContentText(text(run, earlier))
-            .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
+            .setVisibility(if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())
             .apply {
@@ -111,14 +122,7 @@ object RunningNotice {
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),
             )
-        // Hidden paths: the lock screen says "Tracking" and the time; Stop and Switch work without unlocking.
-        if (private) b.setPublicVersion(
-            timer().setContentTitle("Tracking")
-                .addAction(stopAction(context, stop).build())
-                .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
-                .apply { if (live) addExtras(NoticeKit.promoteExtras()) }
-                .build(),
-        )
+        if (!full) b.setPublicVersion(lockVersion(timer(), context, run.shown, private, live, stop))
         val key = "path:" + TimePaths.keyOf(run.shown)
         if (Build.VERSION.SDK_INT >= 29) b.setLocusId(LocusId(key))
         b.setShortcutId(key)

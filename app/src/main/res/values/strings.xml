@@ -22,6 +22,8 @@
     <string name="shortcut_pick_long">Start a path</string>
     <string name="shortcut_stop">Stop</string>
     <string name="shortcut_stop_long">Stop what runs</string>
+    <string name="shortcut_plan">Plan today</string>
+    <string name="shortcut_plan_long">Plan your day</string>
     <string name="shortcut_note">Quick note</string>
     <string name="shortcut_note_long">Add to today\'s note</string>
     <string name="widget_quick">Quick note</string>

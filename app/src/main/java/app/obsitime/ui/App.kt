@@ -166,6 +166,7 @@ fun TimeApp() {
             TimeLinks.OPEN_ENTRY -> focusEntry = l.date to l.entry
             TimeLinks.OPEN_GAPS -> showGaps = true
             RateNudge.OPEN -> PlanNav.rate(todayYmd())
+            "plan" -> PlanNav.plan()
         }
         MainActivity.link.value = null
     }

@@ -28,6 +28,7 @@ class TimeReceiver : BroadcastReceiver() {
         // Usual times: the alarm, and Stop asking / Undo on its card. Not core actions, so they are handled here.
         when (intent.action) {
             UsualNudge.ALARM -> { hold(app) { app.tracker.usualCheck() }; return }
+            PlanBell.ALARM -> { hold(app) { app.tracker.ensureLoaded(); app.tracker.refreshSync(); PlanBell.ring(app) }; return }
             RateNudge.ALARM -> { hold(app) { try { app.tracker.ensureLoaded(); app.tracker.rateCheck() } finally { RateNudge.arm(app) } }; return }
             UsualNudge.OFF -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOff(app, it) }; return }
             UsualNudge.ON -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOn(app, it) }; return }

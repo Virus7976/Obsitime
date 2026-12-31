@@ -109,6 +109,16 @@ data class PhoneSettings(
     val planTracked: Boolean = true,
     /** The line at the time it is now. */
     val planNowLine: Boolean = true,
+    /** A buzz when a task starts, switches or stops, from anywhere: [Buzz.OFF], [Buzz.LIGHT] or [Buzz.STRONG]. */
+    val buzz: String = Buzz.LIGHT,
+    /** A buzz when a block on today's plan starts or ends. */
+    val planBuzz: Boolean = false,
+    /** The lock screen shows the whole card, not just the task and the time ([LockScreen]). */
+    val lockFull: Boolean = false,
+    /** Turn Do Not Disturb on while a critical block runs (needs Do Not Disturb access). */
+    val criticalDnd: Boolean = false,
+    /** ObsiTime turned Do Not Disturb on for a critical block, so it may turn it off at the end. */
+    val dndByUs: Boolean = false,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */
