@@ -167,7 +167,9 @@ private val HourGutter = 52.dp
 private const val DAY = TimeDates.DAY
 
 /** One slot's height: a tap target of its own at 30 and 60 minutes, still a finger wide at 15. */
-private fun slotHeight(slot: Int): Dp = when (slot) { 15 -> 30.dp; 60 -> 60.dp; else -> 44.dp }
+/** A slot's height, taller with a bigger font (up to half again) so a block's name and time still fit. */
+private fun slotHeight(slot: Int, fontScale: Float = 1f): Dp =
+    (when (slot) { 15 -> 30.dp; 60 -> 60.dp; else -> 44.dp }) * fontScale.coerceIn(1f, 1.5f)
 
 /** "09:00 – 10:30". */
 private fun span(p: Plan.Item) = "${TimeDates.hhmm(p.start)} – ${TimeDates.hhmm(p.end)}"
@@ -346,13 +348,17 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
         // With a block held, a tap on free time lets it go first.
         if (selected != null) { selected = null; return }
         if (!canCreate(d)) { tooFar(); return }
-        pick = Pick(d, m, minOf(defLen, DAY - m))
+        val room = PlanGrid.roomAfter(plans[d].orEmpty(), m)
+        if (room <= 0) return
+        pick = Pick(d, m, minOf(defLen, room))
     }
     fun addNext() {
         val m = Plan.nextFree(cur, if (isToday) nowMin else phone.planDayStart.coerceIn(0, 23) * 60, slot)
         selected = null
         if (!canCreate(date)) { tooFar(); return }
-        pick = Pick(date, m, minOf(defLen, DAY - m))
+        val room = PlanGrid.roomAfter(cur, m)
+        if (room <= 0) { say.show("No free time left in this day"); return }
+        pick = Pick(date, m, minOf(defLen, room))
     }
 
     /** One action on a block: from its bar, TalkBack, or a key. */
@@ -399,8 +405,9 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
     fun drop(g: GridDrag) {
         when (g) {
             is GridDrag.Create -> {
-                // A hold with no drag plans the default length; a drag plans what it covered.
-                val len = if (g.end - g.start <= slot) minOf(defLen, DAY - g.start) else g.end - g.start
+                // A hold with no drag plans the default length, up to the next block; a drag plans what it covered.
+                val room = PlanGrid.roomAfter(plans[g.date].orEmpty(), g.start)
+                val len = if (g.end - g.start <= slot) minOf(defLen, room).coerceAtLeast(g.end - g.start) else g.end - g.start
                 pick = Pick(g.date, g.start, len)
             }
             is GridDrag.Move -> {
@@ -477,6 +484,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
             title, ::goBack,
             subtitle = when {
                 !dates.all { it in plans } -> "Reading the daily note"
+                score.planned == 0 && dates.any(::canCreate) -> "Nothing planned yet. Hold and drag on the grid to plan"
                 score.planned == 0 -> "Nothing planned yet"
                 dayView && isToday && score.done > 0 -> "${TimeDates.duration(score.planned)} planned · ${score.percent}% kept"
                 score.critical > 0 -> "${TimeDates.duration(score.planned)} planned · ${TimeDates.duration(score.critical)} critical"
@@ -536,7 +544,9 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                     PlanGridView(
                         dates = dates, plans = plans, today = today, todayDay = s.today, nowToday = nowToday, rows = s.rows,
                         slot = slot, first = first, last = last, showNow = phone.planNowLine, showTracked = phone.planTracked,
-                        selected = selected, drag = drag, scroll = scroll, viewportHeight = viewportH,
+                        // While the path picker is open the new block keeps its place on the grid, so you see where it goes.
+                        selected = selected, drag = drag ?: pick?.let { k -> GridDrag.Create(k.date, k.start, k.start, minOf(DAY, k.start + k.len)) },
+                        scroll = scroll, viewportHeight = viewportH,
                         onDrag = { drag = it; (it as? GridDrag.Move)?.let { m -> selected = Sel(m.from, m.item.start) }; (it as? GridDrag.Resize)?.let { r -> selected = Sel(r.date, r.item.start) } },
                         onDrop = { drag = null; drop(it) },
                         onSlot = ::addAt, onBlock = ::openBlock, onAction = ::act, canCreate = ::canCreate, onTooFar = ::tooFar,
@@ -602,11 +612,12 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 val clean = TimePaths.cleanPath(path)
                 if (clean.isEmpty()) return@PathPickerSheet
                 val list = plans[k.date].orEmpty()
-                val next = Plan.add(list, clean, k.start, k.len, false)
+                // Never joins the block before it, even one of the same path: a new block stays its own block.
+                val next = PlanGrid.created(list, clean, k.start, k.len)
                 change(k.date, next, "Planned ${leaf(clean)} at ${TimeDates.hhmm(k.start)}")
                 Haptics.start(view0)
                 // The new block is held: drag its handles to change its length, or use its bar.
-                next.firstOrNull { it.start <= k.start && k.start < it.end && TimePaths.keyOf(it.path) == TimePaths.keyOf(clean) }?.let { selected = Sel(k.date, it.start) }
+                selected = Sel(k.date, k.start)
             },
         )
     }
@@ -754,6 +765,7 @@ private class GridInputs(
 ) {
     fun y(m: Int) = (m - first) / slot.toFloat() * slotPx
     fun minute(y: Float) = (first + y / slotPx * slot).roundToInt().coerceIn(0, DAY)
+    fun exactMinute(y: Float) = (first + y / slotPx * slot).coerceIn(0f, DAY.toFloat())
     fun col(x: Float): Int? = if (x < gutterPx) null else ((x - gutterPx) / colPx).toInt().coerceIn(0, dates.size - 1)
     fun colClamped(x: Float): Int = ((x - gutterPx) / colPx).toInt().coerceIn(0, dates.size - 1)
 }
@@ -800,7 +812,7 @@ private fun PlanGridView(
     val ui = rememberCoroutineScope()
     val n = dates.size
     val dayView = n == 1
-    val slotH = slotHeight(slot)
+    val slotH = slotHeight(slot, density.fontScale)
     val slots = (PlanGrid.floorTo(first, slot) until last step slot).toList()
     fun y(m: Int): Dp = slotH * ((m - first) / slot.toFloat())
     val total = slotH * ((last - first) / slot.toFloat())
@@ -1055,16 +1067,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
         val d = g.dates[col]
         val m0 = g.minute(p0.y)
         val plan = g.plans[d].orEmpty()
-        val hit = plan.firstOrNull { p0.y >= g.y(it.start) && p0.y < g.y(it.end) }
         val held = g.selected?.takeIf { it.date == d }?.let { k -> plan.firstOrNull { it.start == k.start } }
-        // On the held block: its handles (top and bottom edges) and its body drag at once, no hold needed.
-        val handleTop: Boolean? = held?.let { h ->
-            when {
-                abs(p0.y - g.y(h.start)) < handleZone -> true
-                abs(p0.y - g.y(h.end)) < handleZone -> false
-                else -> null
-            }
-        }
+        // Only the held block has handles, and only inside it: free time touching its end is always a new block.
+        val press = PlanGrid.pressAt(plan, held, g.exactMinute(p0.y), handleZone / g.slotPx * g.slot)
+        val hit = when (press) { is PlanGrid.Press.Body -> press.item; is PlanGrid.Press.Edge -> press.item; else -> null }
+        val handleTop: Boolean? = (press as? PlanGrid.Press.Edge)?.top
         val immediate = handleTop != null || (hit != null && hit == held)
         if (immediate) {
             while (true) {
@@ -1095,8 +1102,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
             hit != null -> GridDrag.Move(d, d, hit, grab = m0 - hit.start, start = hit.start)
             else -> {
                 if (!canCreate.value(d)) { onTooFar.value(); consumeUntilUp(down.id); return@awaitEachGesture }
-                val r = PlanGrid.createRange(m0, m0, g.slot)
-                GridDrag.Create(d, m0, r.first, r.last + 1)
+                val a = g.exactMinute(p0.y).toInt()
+                val r = PlanGrid.createIn(plan, a, a, g.slot)
+                if (r == null) { consumeUntilUp(down.id); return@awaitEachGesture }
+                GridDrag.Create(d, a, r.first, r.last + 1)
             }
         }
         if (immediate) Haptics.snap(view) else Haptics.hold(view)
@@ -1108,7 +1117,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
             val yEff = last.y + (scroll.value - scrollAt)
             val m = gi.minute(yEff)
             val next: GridDrag = when (val c = mode) {
-                is GridDrag.Create -> { val r = PlanGrid.createRange(c.anchor, m, gi.slot); c.copy(start = r.first, end = r.last + 1) }
+                is GridDrag.Create -> PlanGrid.createIn(gi.plans[c.date].orEmpty(), c.anchor, m, gi.slot)?.let { r -> c.copy(start = r.first, end = r.last + 1) } ?: c
                 is GridDrag.Move -> c.copy(to = gi.dates[gi.colClamped(last.x)], start = PlanGrid.movedStart(c.item, m, c.grab, gi.slot))
                 is GridDrag.Resize -> c.copy(now = PlanGrid.resized(c.item, c.top, m, gi.slot))
             }
@@ -1197,7 +1206,14 @@ private fun PlanBlock(
             Modifier.fillMaxSize().onFocusChanged { focused = it.isFocused }
                 .then(if (lifted) Modifier.shadow(8.dp, shape) else Modifier)
                 .clip(shape)
-                .then(if (focused || selected) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+                .then(
+                    when {
+                        focused || selected -> Modifier.border(2.dp, scheme.primary, shape)
+                        // Side by side there is no room for the flag: a critical block wears a red edge instead.
+                        compact && p.critical -> Modifier.border(1.5.dp, scheme.error, shape)
+                        else -> Modifier
+                    },
+                )
                 .background(colour.copy(alpha = if (lifted) 0.4f else if (past || p.done) 0.12f else 0.22f).compositeOver(scheme.surfaceContainer))
                 .clickable(onClickLabel = "Change ${leaf(p.path)}", onClick = onClick)
                 .semantics(mergeDescendants = true) { contentDescription = said; if (actions.isNotEmpty()) customActions = actions },
@@ -1217,7 +1233,8 @@ private fun PlanBlock(
                 }
             } else {
                 Column(Modifier.weight(1f).padding(horizontal = Space.m, vertical = 2.dp)) {
-                    if (len <= 30) {
+                    // One line when two would not fit: a short block, or an hour at a big font.
+                    if (len <= 30 || (len < 60 && LocalDensity.current.fontScale > 1.3f)) {
                         Text(
                             "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
@@ -1238,14 +1255,14 @@ private fun PlanBlock(
                     .fillMaxWidth(kept / len.toFloat()).height(3.dp).clip(CircleShape).background(colour),
             )
         }
-        // The held block's handles: drag the top one to change its start, the bottom one its end.
+        // The held block's handles, inside its edges (where a press grabs them): the top one moves its start, the bottom its end.
         if (selected && !lifted) {
             Box(
-                Modifier.align(Alignment.TopCenter).offset(y = (-6).dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
+                Modifier.align(Alignment.TopCenter).offset(y = 2.dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
                     .background(scheme.surface).border(2.dp, scheme.primary, CircleShape),
             )
             Box(
-                Modifier.align(Alignment.BottomCenter).offset(y = 6.dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
+                Modifier.align(Alignment.BottomCenter).offset(y = (-2).dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
                     .background(scheme.surface).border(2.dp, scheme.primary, CircleShape),
             )
         }

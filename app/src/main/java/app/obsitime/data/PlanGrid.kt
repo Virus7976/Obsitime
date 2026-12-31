@@ -48,12 +48,75 @@ object PlanGrid {
         else p.copy(end = m.coerceIn(minOf(DAY, p.start + slot), DAY))
     }
 
-    /** [old] taken out and [new] put in its place (what it covers is cut back), keeping its tick. */
-    fun replaced(plan: List<Plan.Item>, old: Plan.Item?, new: Plan.Item): List<Plan.Item> {
-        val base = if (old == null) plan else plan - old
-        val added = Plan.add(base, new.path, new.start, new.end - new.start, new.critical)
-        return if (!new.done) added
-        else Plan.join(added.map { if (it.start == new.start && TimePaths.keyOf(it.path) == TimePaths.keyOf(new.path)) it.copy(done = true) else it })
+    /**
+     * [new] put into [plan]: what it covers is cut back, as in [Plan.add], but it never joins a neighbour, even one of
+     * the same path. A block you made or moved stays the block you see (Hours joins them only when it edits).
+     */
+    fun placed(plan: List<Plan.Item>, new: Plan.Item): List<Plan.Item> {
+        val out = ArrayList<Plan.Item>()
+        for (p in plan) {
+            when {
+                p.end <= new.start || p.start >= new.end -> out += p
+                p.start < new.start && p.end > new.end -> { out += p.copy(end = new.start); out += p.copy(start = new.end) }
+                p.start < new.start -> out += p.copy(end = new.start)
+                p.end > new.end -> out += p.copy(start = new.end)
+            }
+        }
+        out += new.copy(path = TimePaths.cleanPath(new.path))
+        return out.sortedBy { it.start }
+    }
+
+    /** [old] taken out and [new] put in its place (what it covers is cut back), keeping its tick. Never joins. */
+    fun replaced(plan: List<Plan.Item>, old: Plan.Item?, new: Plan.Item): List<Plan.Item> =
+        placed(if (old == null) plan else plan - old, new)
+
+    /** A new block of [path] from [start], [len] long: never joins the block before or after it. */
+    fun created(plan: List<Plan.Item>, path: String, start: Int, len: Int): List<Plan.Item> =
+        placed(plan, Plan.Item(start, start + len, path, critical = false, done = false))
+
+    /** The free time around minute [m] (from the end of the block before to the start of the next), or null inside a block. */
+    fun gapAt(plan: List<Plan.Item>, m: Int): IntRange? {
+        if (plan.any { m >= it.start && m < it.end }) return null
+        val from = plan.filter { it.end <= m }.maxOfOrNull { it.end } ?: 0
+        val to = plan.filter { it.start > m }.minOfOrNull { it.start } ?: DAY
+        return from until minOf(to, DAY)
+    }
+
+    /** Minutes free from [start] to the next block (or the day's end). */
+    fun roomAfter(plan: List<Plan.Item>, start: Int): Int = (gapAt(plan, start)?.let { it.last + 1 } ?: start) - start
+
+    /**
+     * The new block a press-and-drag on free time makes: [createRange], but it stops at the neighbours' edges, so it
+     * never covers or joins them. Null when [anchor] is inside a block.
+     */
+    fun createIn(plan: List<Plan.Item>, anchor: Int, finger: Int, slot: Int): IntRange? {
+        val gap = gapAt(plan, anchor.coerceIn(0, DAY - 1)) ?: return null
+        val r = createRange(anchor, finger, slot)
+        val s = maxOf(r.first, gap.first)
+        val e = minOf(r.last + 1, gap.last + 1)
+        return if (e > s) s until e else null
+    }
+
+    /** What a press on a day's column lands on: a held block's edge, a block's body, or free time. */
+    sealed interface Press {
+        data class Edge(val item: Plan.Item, val top: Boolean) : Press
+        data class Body(val item: Plan.Item) : Press
+        data object Free : Press
+    }
+
+    /**
+     * Hit-testing a press at minute [m] (exact, not snapped). Only the [held] block has handles, and only inside its
+     * own bounds: [handle] minutes at each end, at most a third of it each, so free time touching it, or the block
+     * next to it, is never taken as its handle. A press exactly on a block's end is the free time after it.
+     */
+    fun pressAt(plan: List<Plan.Item>, held: Plan.Item?, m: Float, handle: Float): Press {
+        val hit = plan.firstOrNull { m >= it.start && m < it.end } ?: return Press.Free
+        if (held != null && hit == held) {
+            val zone = minOf(handle, (held.end - held.start) / 3f)
+            if (m < held.start + zone) return Press.Edge(held, top = true)
+            if (m >= held.end - zone) return Press.Edge(held, top = false)
+        }
+        return Press.Body(hit)
     }
 
     /**

@@ -1,5 +1,12 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Plan: holding free time right after a block now always makes a new block. Before, a press just below the block you had just made grabbed its bottom handle and stretched it.
+- Plan: a new block never joins the block before it, even one of the same task, and a drag stops at the next block instead of covering it. A plain hold plans your usual length, or up to the next block when that is sooner.
+- Plan: the held block's handles sit inside its top and bottom edges, where a press grabs them.
+- Plan: while you pick the task for a new block, the block stays drawn on the grid.
+- Plan: in the 3 day and week views a critical block has a red edge. With a big font the slots grow so names and times still fit.
 ## 1.12.0 (31 Dec 2026)
 
 - Stays up to date. With the app open, a change synced in from the computer shows within a few seconds, no reopening. Settings › Sync: sync when you unlock the phone, each time you open the app (unless a sync ran in the last minute), and every 5, 15, 30 or 60 minutes while the screen is on. Unlock also updates the widgets and the running card with the app closed, through a quiet notification Android needs for it. A Priority list says which Obsi app does this (ObsiTime by default); the others sync when you open them, so the apps never all sync at once. The choice is the same in every Obsi app.
