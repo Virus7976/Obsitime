@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -52,6 +53,7 @@ import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.GroupLabel
 import app.obsi.core.ui.ListRow
+import app.obsitime.system.WakeAlarm
 import app.obsi.core.ui.ObsiField
 import app.obsi.core.ui.Radius
 import app.obsi.core.ui.RowAction
@@ -309,6 +311,19 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                         value = tp?.takeIf { it.isNotEmpty() }?.let { blockCount(it.size) },
                         onClick = { onDismiss(); PlanNav.plan(tomorrow = true) },
                     )
+                    // The wake alarm for tomorrow, from the plan just made: its time, or that it is skipped.
+                    if (phone.wakeOn) {
+                        val n = phone.wakeNext?.takeIf { it.date == tomorrow }
+                        ListRow(
+                            if (n != null) "Alarm at ${WakeAlarm.clock(n.at)}" else "Alarm", icon = Icons.Rounded.Alarm,
+                            value = when {
+                                phone.wakeSkip == tomorrow -> "Skipped"
+                                n != null -> WakeAlarm.leaf(n.path) ?: "No plan yet"
+                                else -> "None"
+                            },
+                            onClick = { onDismiss(); MainActivity.link.value = Link(WakeAlarm.OPEN, "", "") },
+                        )
+                    }
                 }
             }
         }

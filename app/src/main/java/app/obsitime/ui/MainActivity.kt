@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.obsi.core.time.notify.TimeLinks
 import app.obsitime.ObsiTimeApp
+import app.obsitime.system.WakeRingService
 import app.obsitime.data.KeyMap
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -37,6 +38,10 @@ class MainActivity : ComponentActivity() {
         app.obsitime.system.Ramp.stop()
         // What the desktop or another device wrote meanwhile.
         (application as ObsiTimeApp).tracker.refresh(recents = true)
+        // The wake alarm is ringing but its notice was swiped away or not allowed: opening the app shows it.
+        if (WakeRingService.ringing.value != null) {
+            runCatching { startActivity(Intent(this, WakeRingActivity::class.java)) }
+        }
     }
 
     /**

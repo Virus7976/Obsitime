@@ -1167,9 +1167,11 @@ private fun BlockAt(
         add(CustomAccessibilityAction("Copy after it") { onAction(d, p, "duplicate"); true })
         add(CustomAccessibilityAction("Take out") { onAction(d, p, "remove"); true })
     }
+    // The wake alarm's block (Settings › Alarm) wears a small alarm mark by its time.
+    val wake = WakeUi.alarmFor(d, p.start)
     PlanBlock(
         p, day, nowMin, rows, compact = !full, showTracked = showTracked, selected = selected == k, lifted = false, faded = dragging,
-        actions = actions,
+        actions = actions, alarm = wake,
         modifier = Modifier.offset(x = x, y = y(p.start) + 1.dp).width(colW)
             .height(maxOf(slotH * ((minOf(p.end, last) - p.start) / slot.toFloat()) - 2.dp, 12.dp))
             .onGloballyPositioned { onBounds(k, it.boundsInWindow()) }
@@ -1335,6 +1337,7 @@ private fun PlanBlock(
     modifier: Modifier,
     faded: Boolean = false,
     actions: List<CustomAccessibilityAction> = emptyList(),
+    alarm: String? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1345,7 +1348,7 @@ private fun PlanBlock(
     val kept = minOf(len, Plan.doneMinutes(p, day))
     val past = nowMin >= 0 && p.end <= nowMin
     val time = if (day != null && (past || kept > 0)) "${span(p)} · ${TimeDates.duration(kept)} of ${TimeDates.duration(len)}" else "${span(p)} · ${TimeDates.duration(len)}"
-    val said = "${leaf(p.path)}, $time" + (if (p.critical) ", critical" else "") + (if (p.done) ", done" else "") +
+    val said = "${leaf(p.path)}, $time" + (if (p.critical) ", critical" else "") + (if (p.done) ", done" else "") + (alarm?.let { ", alarm at $it" } ?: "") +
         (if (selected) ". Drag to move, drag the top or bottom edge to change the time" else ". Hold and drag to move")
     val shape = RoundedCornerShape(Radius.thumb)
     Box(modifier.graphicsLayer { alpha = if (faded) 0.35f else 1f }) {
@@ -1373,22 +1376,31 @@ private fun PlanBlock(
                         leaf(p.path), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
                     )
-                    if (len > 30) Text(
-                        TimeDates.hhmm(p.start), maxLines = 1,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
-                    )
+                    if (len > 30) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (alarm != null) AlarmMark(10.dp)
+                        Text(
+                            TimeDates.hhmm(p.start), maxLines = 1,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
+                        )
+                    } else if (alarm != null) AlarmMark(10.dp)
                 }
             } else {
                 Column(Modifier.weight(1f).padding(horizontal = Space.m, vertical = 2.dp)) {
                     // One line when two would not fit: a short block, or an hour at a big font.
                     if (len <= 30 || (len < 60 && LocalDensity.current.fontScale > 1.3f)) {
-                        Text(
-                            "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (alarm != null) AlarmMark(14.dp)
+                            Text(
+                                "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
+                            )
+                        }
                     } else {
                         Text(leaf(p.path), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface)
-                        Text(time, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (alarm != null) AlarmMark(14.dp)
+                            Text((alarm?.let { "Alarm $it · " } ?: "") + time, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant)
+                        }
                     }
                 }
                 if (p.critical) Icon(Icons.Rounded.Flag, null, Modifier.padding(end = Space.s).size(18.dp), tint = scheme.error)

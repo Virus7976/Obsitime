@@ -50,5 +50,7 @@ object Alarms {
         MorningNote.arm(context)
         RateNudge.arm(context)
         GoalNudge.arm(context)
+        // The wake alarm reads the plan again: a new day, a restart, a clock change or an update.
+        WakeAlarm.soon(context)
     }
 }

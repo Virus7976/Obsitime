@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Widgets
@@ -83,11 +84,12 @@ import app.obsi.core.ui.SettingsScreen
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.TabItem
 import app.obsitime.ObsiTimeApp
+import app.obsitime.system.WakeAlarm
 import app.obsitime.system.RateNudge
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan, PlanSettings, Wallpaper, Goals }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan, PlanSettings, Wallpaper, Goals, Alarm }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(
@@ -171,6 +173,7 @@ fun TimeApp() {
             TimeLinks.OPEN_GAPS -> showGaps = true
             RateNudge.OPEN -> PlanNav.rate(todayYmd())
             "plan" -> PlanNav.plan()
+            WakeAlarm.OPEN -> { stack.add(Page.Settings); stack.add(Page.Alarm) }
         }
         MainActivity.link.value = null
     }
@@ -249,6 +252,10 @@ fun TimeApp() {
                         SettingsEntry("paths", "Paths", "Names, colours and keywords of what you track", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("goals", "Goals", "Time or counts to aim for, and their reminders", Icons.Rounded.Flag, value = goalCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("plan", "Plan", "Day templates, views, slots, and buzz or Do Not Disturb at block times", Icons.Rounded.Today),
+                        SettingsEntry(
+                            "alarm", "Alarm", "Wake up before the first block of your plan", Icons.Rounded.Alarm,
+                            value = phone.wakeNext?.takeIf { phone.wakeOn }?.let { WakeAlarm.clock(it.at) },
+                        ),
                         SettingsEntry("reminders", "Notifications", "Lock screen, buzz, nudges and how it went", Icons.Rounded.Notifications),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
                         SettingsEntry("wallpaper", "Wallpaper", "Today as your phone's wallpaper", Icons.Rounded.Wallpaper),
@@ -256,7 +263,7 @@ fun TimeApp() {
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
                     onAppPage = { id ->
-                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; "wallpaper" -> Page.Wallpaper; "goals" -> Page.Goals; else -> Page.Paths })
+                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; "wallpaper" -> Page.Wallpaper; "goals" -> Page.Goals; "alarm" -> Page.Alarm; else -> Page.Paths })
                     },
                 )
                 }
@@ -275,6 +282,7 @@ fun TimeApp() {
                 Page.PlanSettings -> PlanSettingsScreen(onBack = back, say = say)
                 Page.Wallpaper -> WallpaperScreen(onBack = back)
                 Page.Goals -> GoalsScreen(say, onBack = back)
+                Page.Alarm -> AlarmScreen(onBack = back, say = say)
             }
         }
         // The tab you are on tapped again: back to the top of that tab.

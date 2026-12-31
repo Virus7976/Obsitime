@@ -23,6 +23,24 @@
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:node="remove" />
 
+    <!-- Settings › Alarm (off until turned on). Exact time for the wake alarm: the phone's "Alarms and reminders"
+         switch, which Settings › Alarm links to in one row when it is off. SCHEDULE_EXACT_ALARM, not USE_EXACT_ALARM:
+         Play keeps USE_EXACT_ALARM for apps whose core job is an alarm clock or calendar, and ObsiTime's is tracking. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- The ringing alarm over the lock screen (Play allows it for alarms). Android 14+ may turn it off; Settings › Alarm says so. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- The ring keeps playing with the screen off: a mediaPlayback foreground service, only while it rings. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- "Scan a code" to stop the alarm: asked the first time the scanner opens, used only while it is open. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <!-- "Only ring at home": which Wi-Fi the phone is on, by its router. No location access. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Speech recognition services the app may bind to (Android 11+ package visibility). -->
     <queries>
         <intent>
@@ -179,8 +197,29 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <!-- "Alarms and reminders" turned on: the wake alarm is set again, exact this time. -->
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- The wake alarm (Settings › Alarm): its alarms and notice buttons, the ring, and the ring screen. -->
+        <receiver
+            android:name=".system.WakeReceiver"
+            android:exported="false" />
+        <service
+            android:name=".system.WakeRingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <activity
+            android:name=".ui.WakeRingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"
+            android:theme="@style/Theme.ObsiTime" />
 
         <receiver
             android:name=".widget.TasksWidget"
