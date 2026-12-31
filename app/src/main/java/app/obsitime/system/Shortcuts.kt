@@ -24,6 +24,8 @@ object Shortcuts {
     const val STOP_ID = "stop-now"
     /** The "Plan today" entry in [plan]'s list. */
     const val PLAN = "plan:"
+    /** The evening's "Review the day" entry in [plan]'s list, after Plan today. */
+    const val REVIEW = "review:"
     /** Launchers show about four shortcuts with the static "Start…" one. */
     private const val MAX = 4
 
@@ -63,18 +65,29 @@ object Shortcuts {
             .setRank(rank)
             .build()
 
+    /** Review the day: opens the evening review (from the review time on, until the day is rated). */
+    private fun reviewInfo(context: Context, rank: Int): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(context, "review-day")
+            .setShortLabel(context.getString(R.string.shortcut_review))
+            .setLongLabel(context.getString(R.string.shortcut_review_long))
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_plan))
+            .setIntent(Intent(context, app.obsitime.ui.MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("open", RateNudge.OPEN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            .setRank(rank)
+            .build()
+
     /**
      * What the icon's long press lists, in order: "stop:<path>" while [running], then paths. Pure, so the rule is
      * tested: archived paths and the running one never show, never one path twice, at most [max] in all.
      */
-    fun plan(ranked: List<String>, rows: Map<String, PathRow>, running: String?, max: Int = MAX, withPlan: Boolean = false): List<String> {
+    fun plan(ranked: List<String>, rows: Map<String, PathRow>, running: String?, max: Int = MAX, withPlan: Boolean = false, withReview: Boolean = false): List<String> {
         val runKey = running?.let { TimePaths.keyOf(it) }
         val paths = ranked.filter { rows[TimePaths.keyOf(it)]?.archived != true && TimePaths.keyOf(it) != runKey }
             .distinctBy { TimePaths.keyOf(it) }
         // Plan today takes the last place, so Stop and the likeliest paths stay first.
-        val room = if (withPlan) max - 1 else max
+        // Review the day, only in the evening, goes after it.
+        val room = max - (if (withPlan) 1 else 0) - (if (withReview) 1 else 0)
         val head = if (running != null) listOf("stop:$running") + paths.take(room - 1) else paths.take(room)
-        return if (withPlan) head + PLAN else head
+        return head + listOfNotNull(PLAN.takeIf { withPlan }, REVIEW.takeIf { withReview })
     }
 
     /**
@@ -83,7 +96,9 @@ object Shortcuts {
      */
     fun update(context: Context, ranked: List<String>, rows: Map<String, PathRow>) {
         val running = (context.applicationContext as? ObsiTimeApp)?.tracker?.state?.value?.running?.shown
-        val want = plan(ranked, rows, running, withPlan = (context.applicationContext as? ObsiTimeApp)?.tracker?.treeUri() != null)
+        val app = context.applicationContext as? ObsiTimeApp
+        val linked = app?.tracker?.treeUri() != null
+        val want = plan(ranked, rows, running, withPlan = linked, withReview = linked && app?.tracker?.state?.value?.let { reviewDue(it.rating != null, it.rateAt) } == true)
         markPins(context)
         if (want == last) return
         last = want
@@ -91,6 +106,7 @@ object Shortcuts {
             val list = want.mapIndexed { i, w ->
                 when {
                     w == PLAN -> planInfo(context, i)
+                    w == REVIEW -> reviewInfo(context, i)
                     w.startsWith("stop:") -> stopInfo(context, w.removePrefix("stop:"))
                     else -> info(context, w, i)
                 }
@@ -113,6 +129,9 @@ object Shortcuts {
             if (pins.isNotEmpty()) ShortcutManagerCompat.updateShortcuts(context, pins)
         }
     }
+
+    /** The evening: from the review time on, until the day is rated. */
+    fun reviewDue(rated: Boolean, rateAt: Int, minute: Int = java.time.LocalTime.now().let { it.hour * 60 + it.minute }): Boolean = !rated && minute >= rateAt
 
     /** True when the launcher can pin a shortcut to the home screen. */
     fun canPin(context: Context) = ShortcutManagerCompat.isRequestPinShortcutSupported(context)

@@ -18,7 +18,7 @@ object KeyMap {
         Shortcut("day", "d", "Today, full screen", "Ctrl + D"),
         Shortcut("fold", "h", "Fold or open the timer card", "Ctrl + H"),
         Shortcut("plan", "p", "Plan today", "Ctrl + P"),
-        Shortcut("rate", "t", "Rate the day", "Ctrl + T"),
+        Shortcut("rate", "t", "Review the day", "Ctrl + T"),
         Shortcut("search", "f", "Search entries", "Ctrl + F"),
         Shortcut("log", "1", "Time log", "Ctrl + 1"),
         Shortcut("review", "2", "Review", "Ctrl + 2"),

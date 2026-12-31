@@ -489,7 +489,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty()
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
-        val rateAt = DayNote.rateMinute(if (linked) app.phone.value.cachedShared else null)
+        val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(

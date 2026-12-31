@@ -118,6 +118,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}) {
                     "Show during Do Not Disturb", subtitle = "Lets reminders and the evening check through Do Not Disturb.",
                     value = if (dndOn) "On" else "Off", onClick = { DndPass.open(ctx) },
                 )
+                ReviewDaySettingRows()
             }
 
             // Usual times: what you start at about this time on this weekday, learned on the phone from your days.

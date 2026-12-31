@@ -291,7 +291,7 @@ fun TimeApp() {
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above)) { ObsiSnackbar(it) }
         if (keysHelp) KeysSheet(onDismiss = { keysHelp = false })
-        rateFor?.let { d -> RateSheet(d, say, onDismiss = { PlanNav.askRate.value = null }) }
+        rateFor?.let { d -> ReviewDaySheet(d, say, onDismiss = { PlanNav.askRate.value = null }) }
         val colourFor by PathColour.ask.collectAsState()
         colourFor?.let { p -> PathColourSheet(p, onDismiss = { PathColour.ask.value = null }) }
     }

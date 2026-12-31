@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+- Review the day: one calm page in the evening. It shows how the day went against the plan (each block kept, moved or missed), your goals done or still open, and untracked gaps you fill with one tap. Then rate the day with an optional line on what to improve, and plan tomorrow: Same as today, My usual day, or open tomorrow's plan.
+- Review the day is where you already look: the time log's card and the Plan page (it was Rate the day), the Review tab, the evening notification (now "Review your day"), and the app icon's long press in the evening.
+- Settings › Notifications › Review the day turns the evening reminder off or on, and Review from sets its time on this phone (empty uses the time set in Hours). Ratings are saved in the daily note as before, so Hours reads them unchanged.
 - Wallpaper: Size (Small, Medium, Large) and Position (Top, Middle, Bottom) in Settings › Wallpaper. It now starts smaller and in the upper third, so your home screen icons no longer sit on the time. It always stays clear of the dock, and on the lock screen it sits below the clock.
 - Plan: in the 3 day and week views, Add a block plans on today (or the day of the block you are holding), not always the first day shown.
 - Plan: when a new block's drag reaches the next block, the phone gives a firm tick and the block stops there.
