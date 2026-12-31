@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.system.EveningCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -222,6 +223,7 @@ fun GoalRows(items: List<GoalNowItem>, running: String?, say: Say) {
 @Composable
 fun GoalsScreen(say: Say, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val notifyAsk = rememberNotifyAsk()
     val ctx = LocalContext.current
     val s by app.tracker.state.collectAsState()
     val phone by app.phone.state.collectAsState()
@@ -251,16 +253,14 @@ fun GoalsScreen(say: Say, onBack: () -> Unit) {
                 }
                 AddRow("Add a goal") { picking = true }
             }
-            Section("Notifications", footer = "Quiet notifications, no sound. The evening one comes once, only on a day a goal is still open.") {
+            Section("Notifications", footer = "Goal reached is one quiet ping. Goals still open comes with the evening notice, set in Settings › Notifications.") {
                 SwitchRow("Goal reached", "One ping when a path reaches its daily goal or limit", reachedOn) { on ->
                     RunAlarms.setGoalOn(ctx, on); reachedOn = on; app.tracker.refresh()
                 }
-                SwitchRow("Goals still open", "An evening reminder when a daily goal is behind", phone.goalNudge) { on ->
+                SwitchRow("Goals still open", "A line in the evening notice at ${EveningCard.clock(app)} when a daily goal is behind", phone.goalNudge) { on ->
                     app.phone.update { it.copy(goalNudge = on) }
                     GoalNudge.arm(app)
-                }
-                if (phone.goalNudge) TextRow("Remind at", phone.goalNudgeAt, "20:00") { v ->
-                    SettingChoices.clockOrNull(v)?.let { t -> app.phone.update { it.copy(goalNudgeAt = t) }; GoalNudge.arm(app) }
+                    if (on) notifyAsk.forReminder()
                 }
             }
         }

@@ -39,7 +39,7 @@ class NoticeSamples : BroadcastReceiver() {
             RunAlarms.CHANNEL to NoticeWords.GOAL to listOf("Stop", "Keep going"),
             RunAlarms.CHANNEL to NoticeWords.LEFT to listOf("Stop at 15:40", "Stop now", "Keep"),
             TimeChannels.NUDGE to NoticeWords.NUDGE_PLAN to listOf("Start Reading", "Switch", "Not now"),
-            Notices.GOALS to NoticeWords.BEHIND to listOf("Start Reading"),
+            "goal-reminders" to NoticeWords.BEHIND to listOf("Start Reading"),
             TimeChannels.EVENING to NoticeWords.EVENING to listOf("Fill in", "Quiet today"),
         )
         samples.forEachIndexed { i, (ck, actions) ->

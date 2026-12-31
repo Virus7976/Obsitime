@@ -43,6 +43,7 @@ import app.obsitime.system.PlanBell
 import app.obsitime.data.NotTracking
 import app.obsitime.notify.shared.Wording
 import app.obsitime.system.UsualNudge
+import app.obsitime.system.WakeAlarm
 import app.obsitime.data.UsualTimes
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
@@ -53,7 +54,7 @@ import app.obsi.core.ui.RowAction
  * lock screen, and a link to each of Android's own channel pages.
  */
 @Composable
-fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -> Unit = {}) {
+fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -> Unit = {}, openAlarm: () -> Unit = {}) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as ObsiTimeApp
     val st by app.tracker.state.collectAsState()
@@ -72,11 +73,9 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
     var goalOn by remember { mutableStateOf(RunAlarms.goalOn(ctx)) }
     // Coming back from the phone's Do Not Disturb access page: make the channels again so a new grant counts now.
     val dndOn = remember(tick) { DndPass.apply(ctx); DndPass.passes(ctx) }
-    val leftChannel = remember(tick) {
-        ctx.getSystemService(android.app.NotificationManager::class.java)?.getNotificationChannel("left-running") != null
-    }
 
     fun set(field: String, f: (app.obsi.core.time.TimeSettings) -> app.obsi.core.time.TimeSettings) = app.tracker.setShared(field, f)
+    val notifyAsk = rememberNotifyAsk()
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         DataPageTop("Notifications", onBack)
@@ -94,6 +93,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
             Section("While it runs", footer = "One quiet notification with Stop at the time you put the phone down, or when it usually ends. A path you track often asks once it runs longer than it ever does; others after the hours set here.") {
                 SwitchRow("Left running", "Asks when a task runs longer than usual", leftOn) { on ->
                     RunAlarms.setOn(ctx, on, leftHours); leftOn = on; app.tracker.refresh()
+                    if (on) notifyAsk.forReminder()
                 }
                 if (leftOn) ChoiceRow("New paths ask after", listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it h" }, leftHours.toString()) { v ->
                     val h = v.toInt()
@@ -106,13 +106,14 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 }
             }
 
-            Section("Reminders", footer = "When nothing runs: after the time set, then twice and four times that, then it stops. Never on a day off, outside your hours, in Do Not Disturb or while a timer runs on any device. Not now on the notice waits an hour.") {
+            Section("Reminders", footer = "When nothing runs: after the time set, then twice and four times that, then it stops. Never on a day off, outside your hours, at night after the evening notice or before your alarm, in Do Not Disturb or while a timer runs on any device. Not now on the notice waits an hour.") {
                 ChoiceRow("Tracking", SettingChoices.MODE, s.mode,
                     subtitle = if (s.mode == "normal") "No nudges, no gaps" else null) { v -> set("mode") { it.copy(mode = v) } }
                 if (s.mode == "every-minute") {
                     val mode = if (phone.nudges) NotTracking.clean(phone.notTracking) else NotTracking.OFF
                     ChoiceRow("When nothing is tracked", NotTracking.CHOICES, mode, subtitle = "Ramp ends with a soft alarm sound that grows") { v ->
                         app.phone.update { it.copy(nudges = v != NotTracking.OFF, notTracking = if (v == NotTracking.OFF) it.notTracking else v) }
+                        if (v != NotTracking.OFF) notifyAsk.forReminder()
                     }
                     if (mode != NotTracking.OFF) ChoiceRow("First reminder after", NotTracking.AFTER.map { "$it" to "$it min" }, phone.notTrackingAfter.toString()) { v ->
                         app.phone.update { it.copy(notTrackingAfter = v.toInt()) }
@@ -121,18 +122,22 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 TextRow("Awake hours", s.awake, "06:30-22:30", subtitle = "Reminders only in these hours") { v ->
                     SettingChoices.awakeOrNull(v)?.let { a -> set("awake") { it.copy(awake = a) } }
                 }
-                SwitchRow("Evening check", "Once a day, only if over 15 min is not tracked", phone.evening) { on ->
-                    app.phone.update { it.copy(evening = on) }
-                    Alarms.armDaily(app)
-                }
-                if (phone.evening) TextRow("Evening check at", phone.eveningAt, "21:00") { v ->
-                    SettingChoices.clockOrNull(v)?.let { t -> app.phone.update { it.copy(eveningAt = t) }; Alarms.armDaily(app) }
-                }
                 ListRow(
-                    "Show during Do Not Disturb", subtitle = "Lets reminders and the evening check through Do Not Disturb.",
+                    "Show during Do Not Disturb", subtitle = "Lets reminders and the evening notice through Do Not Disturb.",
                     value = if (dndOn) "On" else "Off", onClick = { DndPass.open(ctx) },
                 )
+            }
+
+            // One notice in the evening carries all of it, so nothing piles up at night.
+            Section("In the evening", footer = "One notice, once a day, with what matters: how the day went, time not tracked, goals still open and tomorrow's alarm with Skip. Nothing to say, no notice.") {
                 ReviewDaySettingRows()
+                SwitchRow("Time not tracked", "When over 15 min of the day is not tracked, with Fill in", phone.evening) { on ->
+                    app.phone.update { it.copy(evening = on) }
+                    Alarms.armDaily(app)
+                    if (on) notifyAsk.forReminder()
+                }
+                ListRow("Goals still open", subtitle = "In Settings › Goals", value = if (phone.goalNudge) "On" else "Off", onClick = openGoals)
+                ListRow("Tomorrow's alarm", subtitle = "In Settings › Alarm", value = if (phone.wakeOn && phone.wakeNotice) "On" else "Off", onClick = openAlarm)
             }
 
             // Usual times: what you start at about this time on this weekday, learned on the phone from your days.
@@ -196,12 +201,14 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 ListRow("Running timer", onClick = { TimeChannels.openChannel(ctx, TimeChannels.RUNNING) })
                 ListRow("How was it", onClick = { TimeChannels.openChannel(ctx, TimeChannels.REFLECT) })
                 ListRow("Not tracking", subtitle = "The nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
-                ListRow("Evening check", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
-                // Android makes this one when it first rings, so the row comes once there is a page to open.
-                if (leftChannel) ListRow("While a task runs", subtitle = "Still going, focus, goal reached", onClick = { TimeChannels.openChannel(ctx, "left-running") })
+                ListRow("Evening check", subtitle = "The one evening notice", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
+                ListRow("While a task runs", subtitle = "Still going, focus, goal reached", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, RunAlarms.CHANNEL) })
                 ListRow("Plan", subtitle = "Block starts and ends", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.PLAN) })
                 ListRow("Usual times", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.USUAL) })
-                ListRow("Goals still open", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.GOALS) })
+                if (phone.wakeOn) {
+                    ListRow("Alarm ringing", onClick = { WakeAlarm.channels(ctx); TimeChannels.openChannel(ctx, WakeAlarm.CH_RING) })
+                    ListRow("Alarm off or quiet", subtitle = "Alarms not allowed, away, already going, or it stopped by itself", onClick = { WakeAlarm.channels(ctx); TimeChannels.openChannel(ctx, WakeAlarm.CH_AWAY) })
+                }
             }
         }
     }

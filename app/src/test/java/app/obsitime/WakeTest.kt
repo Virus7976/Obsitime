@@ -119,6 +119,14 @@ class WakeTest {
         assertEquals("2027-01-07", r.date)
     }
 
+    @Test fun aDayThatRangNeverRingsAgain() {
+        // Rang at 6:30 for Gym, then the block moved to 10:00: no second ring that day, tomorrow's comes next.
+        val now = LocalDate.of(2027, 1, 6).atTime(7, 0)
+        val plans = mapOf("2027-01-06" to listOf(block("10:00", "11:00", "Gym")), "2027-01-07" to listOf(block("08:00", "09:00", "Work")))
+        assertEquals("2027-01-06", WakePlan.next(now, plans, all)!!.date)
+        assertEquals("2027-01-07", WakePlan.next(now, plans, all.copy(rang = "2027-01-06"))!!.date)
+    }
+
     @Test fun daysWords() {
         assertEquals("Every day", WakePlan.daysWords(WakePlan.ALL_DAYS))
         assertEquals("Mon to Fri", WakePlan.daysWords(setOf(1, 2, 3, 4, 5)))
@@ -259,16 +267,17 @@ class WakeTest {
         assertFalse(WakeHome.shouldRing(true, Net.Wifi("10.0.0.1|10.0.0.0/24|"), listOf(home), eveningAway = false))
     }
 
-    @Test fun noWifiFollowsTheEvening() {
+    @Test fun noWifiIsUnsureSoItRings() {
         assertTrue(WakeHome.shouldRing(true, Net.None, listOf(home), eveningAway = false))
-        assertFalse(WakeHome.shouldRing(true, Net.None, listOf(home), eveningAway = true))
+        assertTrue(WakeHome.shouldRing(true, Net.None, listOf(home), eveningAway = true))
         // Wi-Fi with no router details cannot be judged: like no Wi-Fi.
-        assertTrue(WakeHome.shouldRing(true, Net.Wifi(null), listOf(home), eveningAway = false))
+        assertTrue(WakeHome.shouldRing(true, Net.Wifi(null), listOf(home), eveningAway = true))
     }
 
-    @Test fun theEveningCheckCallsAnythingButHomeAway() {
+    @Test fun theEveningCheckCallsOnlyAnotherWifiAway() {
         assertFalse(WakeHome.eveningAway(Net.Wifi(home), listOf(home)))
-        assertTrue(WakeHome.eveningAway(Net.None, listOf(home)))
+        assertFalse(WakeHome.eveningAway(Net.None, listOf(home)))
+        assertFalse(WakeHome.eveningAway(Net.Wifi(null), listOf(home)))
         assertTrue(WakeHome.eveningAway(Net.Wifi("10.0.0.1||"), listOf(home)))
         assertFalse(WakeHome.eveningAway(Net.None, emptyList()))
     }

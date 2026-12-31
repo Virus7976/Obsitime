@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
  */
 object WakePlan {
     /** The settings the maths needs. [days]: ISO day numbers, 1 = Monday. [fallback]: minutes after midnight, or null = off. */
-    data class Rules(val lead: Int, val days: Set<Int>, val fallback: Int?, val skip: String = "")
+    data class Rules(val lead: Int, val days: Set<Int>, val fallback: Int?, val skip: String = "", val rang: String = "")
 
     /** One alarm: the day it is for, when it rings, and the block it wakes you for (null on a fallback day). */
     data class Ring(val date: String, val at: LocalDateTime, val path: String?, val blockStart: Int?)
@@ -26,7 +26,8 @@ object WakePlan {
     /** The alarm for one [date], or null when that day has none (off, skipped, no plan and no fallback). */
     fun ringFor(date: LocalDate, plan: List<Plan.Item>?, r: Rules): Ring? {
         val ymd = date.toString()
-        if (ymd == r.skip) return null
+        // Skipped, or it already rang that day (moving the block later must not ring a second time).
+        if (ymd == r.skip || ymd == r.rang) return null
         if (date.dayOfWeek.value !in r.days) return null
         val first = plan?.let(::firstBlock)
         val midnight = date.atStartOfDay()

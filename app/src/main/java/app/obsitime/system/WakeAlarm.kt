@@ -36,7 +36,8 @@ import java.time.ZoneId
  * The wake alarm (Settings › Alarm): rings a lead before the first block of the plan, set with
  * [AlarmManager.setAlarmClock] so it shows in the status bar and as the phone's next alarm, like a clock app's.
  * Set again whenever the plan or a setting changes, at midnight, after a restart, a clock or zone change and an
- * update (all through [Alarms.armDaily]). The evening before, a quiet notice says when it rings, with Skip.
+ * update (all through [Alarms.armDaily]). The evening before, the one evening notice ([EveningCard]) says when it
+ * rings, with Skip.
  *
  * Copied from open-source clocks: Fossify Clock (setAlarmClock with a show intent, re-arm on boot, time, zone and
  * update, a missed-alarm notice after the auto-stop) and yuriykulikov/AlarmClock (USE_EXACT_ALARM with
@@ -57,9 +58,10 @@ object WakeAlarm {
     const val CH_RING = "obsitime_wake_ring"
     const val CH_NOTICE = "obsitime_wake_notice"
     const val CH_AWAY = "obsitime_wake_away"
-    const val ID_RING = 7301
+    const val ID_RING = TimeIds.WAKE_RING
+    /** Older versions' evening notice; only cleared now. */
     const val ID_NOTICE = 7302
-    const val ID_MISSED = 7303
+    const val ID_MISSED = TimeIds.WAKE_MISSED
 
     private const val RC_RING = 7311
     private const val RC_SNOOZE = 7312
@@ -75,6 +77,7 @@ object WakeAlarm {
         days = p.wakeDays.filter { it in 1..7 }.toSet(),
         fallback = if (p.wakeFallback) TimeDates.parseHhmm(p.wakeFallbackAt) else null,
         skip = p.wakeSkip,
+        rang = p.wakeRang,
     )
 
     /** Exact alarms allowed: always below Android 12, else the phone's "Alarms and reminders" switch. */
@@ -108,19 +111,22 @@ object WakeAlarm {
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         runCatching {
+            // Beside the Time channels, so Android's list shows every ObsiTime kind together.
+            runCatching { nm.createNotificationChannelGroup(android.app.NotificationChannelGroup("time", "Time")) }
             // The ring's own notice is silent: the ring service plays the sound and the buzz itself.
             nm.createNotificationChannel(NotificationChannel(CH_RING, "Alarm ringing", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "The wake alarm while it rings"
+                description = "The wake alarm while it rings, over the lock screen."
+                group = "time"
                 setSound(null, null)
                 enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             })
-            nm.createNotificationChannel(NotificationChannel(CH_NOTICE, "Alarm the evening before", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "When tomorrow's alarm rings, with Skip"
+            nm.createNotificationChannel(NotificationChannel(CH_AWAY, "Alarm off or quiet", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "When the alarm is off or did not ring: alarms not allowed, away, already going, or it stopped on its own."
+                group = "time"
             })
-            nm.createNotificationChannel(NotificationChannel(CH_AWAY, "Alarm off or missed", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "The alarm is off because you're away, or it stopped on its own"
-            })
+            // Tomorrow's alarm is a line in the evening notice now.
+            if (nm.getNotificationChannel(CH_NOTICE) != null) nm.deleteNotificationChannel(CH_NOTICE)
         }
     }
 
@@ -140,6 +146,9 @@ object WakeAlarm {
     suspend fun armNow(app: ObsiTimeApp) {
         lastArm = System.currentTimeMillis()
         channels(app)
+        // The evening notice carries tomorrow's alarm: its time is set (or taken away) with the alarm's.
+        cancel(app, RC_NOTICE)
+        Alarms.armEvening(app)
         val p = app.phone.value
         if (!p.wakeOn) {
             cancel(app, RC_RING); cancel(app, RC_NOTICE)
@@ -163,6 +172,19 @@ object WakeAlarm {
         if (failed && prev != null && prev.at > System.currentTimeMillis() && prev.date != p.wakeSkip && (next == null || prev.at < next.at)) {
             next = prev.copy(exact = canExact(app)); ring = null
         }
+        // Alarms and reminders not allowed: nothing could ring on time, so the alarm is off and says so once.
+        if (next != null && !canExact(app)) {
+            cancel(app, RC_RING)
+            if (p.wakeNext != null) app.phone.update { it.copy(wakeNext = null) }
+            if (!app.phone.value.wakeExactSaid) {
+                postNoExact(app)
+                app.phone.update { it.copy(wakeExactSaid = true) }
+            }
+            Log.i(TAG, "exact alarms not allowed: off")
+            return
+        }
+        if (p.wakeExactSaid) app.phone.update { it.copy(wakeExactSaid = false) }
+        runCatching { NotificationManagerCompat.from(app).cancel(ID_NO_EXACT_TAG, ID_MISSED) }
         if (next == null) {
             cancel(app, RC_RING); cancel(app, RC_NOTICE)
             if (p.wakeNext != null) app.phone.update { it.copy(wakeNext = null) }
@@ -171,7 +193,7 @@ object WakeAlarm {
         }
         schedule(app, next)
         app.phone.update { it.copy(wakeNext = next) }
-        armNotice(app, next)
+
         Log.i(TAG, "alarm ${next.date} at ${java.time.Instant.ofEpochMilli(next.at)} for '${next.path}' exact=${next.exact}")
     }
 
@@ -188,14 +210,14 @@ object WakeAlarm {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** setAlarmClock when exact alarms are allowed; else the closest Android allows, and Settings says it may be late. */
-    private fun at(context: Context, ms: Long, op: PendingIntent) {
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
-        if (canExact(context)) {
-            val ok = runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, showIntent(context)), op) }.isSuccess
-            if (ok) return
-        }
-        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, op) }
+    /**
+     * setAlarmClock, only: an inexact alarm may not start the ring from the background, so it would never ring.
+     * Without "Alarms and reminders" the wake alarm is off, and Settings › Alarm and one notice say so. False = not set.
+     */
+    private fun at(context: Context, ms: Long, op: PendingIntent): Boolean {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
+        if (!canExact(context)) return false
+        return runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, showIntent(context)), op) }.isSuccess
     }
 
     private fun schedule(context: Context, n: WakeNext) = at(context, n.at, ringIntent(context, n.date, snooze = false))
@@ -209,24 +231,6 @@ object WakeAlarm {
         val action = if (rc == RC_NOTICE) NOTICE else RING
         val pi = PendingIntent.getBroadcast(context, rc, Intent(context, WakeReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)
         pi?.let { runCatching { am.cancel(it) }; it.cancel() }
-    }
-
-    /** The evening notice at its time the evening before the alarm's day, when that is still ahead and before the ring. */
-    private fun armNotice(context: Context, n: WakeNext) {
-        val app = context.applicationContext as? ObsiTimeApp ?: return
-        val p = app.phone.value
-        if (!p.wakeNotice && !p.wakeHome) { cancel(context, RC_NOTICE); return }
-        val minute = TimeDates.parseHhmm(p.wakeNoticeAt) ?: (21 * 60)
-        val day = runCatching { LocalDate.parse(n.date) }.getOrNull() ?: return
-        val at = WakePlan.epochMs(day.minusDays(1).atStartOfDay().plusMinutes(minute.toLong()), ZoneId.systemDefault())
-        if (at <= System.currentTimeMillis() || at >= n.at) { cancel(context, RC_NOTICE); return }
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(
-            context, RC_NOTICE, Intent(context, WakeReceiver::class.java).setAction(NOTICE).putExtra(EXTRA_DATE, n.date),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        // A notice can come a few minutes late, so it is inexact and wakes nothing exactly.
-        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
     }
 
     // ------------------------------------------------------------ Words
@@ -250,41 +254,14 @@ object WakeAlarm {
 
     // ------------------------------------------------------------ Notices
 
-    private fun action(context: Context, action: String, date: String, rc: Int) = PendingIntent.getBroadcast(
+    fun action(context: Context, action: String, date: String, rc: Int) = PendingIntent.getBroadcast(
         context, rc, Intent(context, WakeReceiver::class.java).setAction(action).putExtra(EXTRA_DATE, date),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** "Alarm at 6:30 for Gym" with Skip and Change; or, skipped, "Tomorrow's alarm is skipped" with Undo. */
-    fun postEvening(context: Context, n: WakeNext?, skippedDate: String? = null) {
-        val app = context.applicationContext as? ObsiTimeApp ?: return
-        channels(context)
-        val b = NotificationCompat.Builder(context, CH_NOTICE).setSmallIcon(R.drawable.ic_stat_time_alarm)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setOnlyAlertOnce(true).setAutoCancel(true)
-            .setContentIntent(showIntent(context))
-        if (skippedDate != null) {
-            val day = WakePlan.dayWord(skippedDate, LocalDate.now())
-            b.setContentTitle("$day's alarm is skipped").setContentText(n?.let { "Next: ${WakePlan.dayWord(it.date, LocalDate.now())} at ${clock(it.at)}" } ?: "No other alarm is set")
-                .addAction(0, "Undo", action(context, UNSKIP, skippedDate, 7321))
-        } else {
-            n ?: return
-            b.setContentTitle(title(n)).setContentText(line(n, app.phone.value.wakeLead))
-                .addAction(0, "Skip", action(context, SKIP, n.date, 7322))
-                .addAction(0, "Change", showIntent(context))
-        }
-        notify(context, ID_NOTICE, b.build())
-    }
-
-    /** "You're away, so tomorrow's alarm is off" with Turn it on. */
-    fun postAway(context: Context, date: String, atRing: Boolean) {
-        channels(context)
-        val day = WakePlan.dayWord(date, LocalDate.now()).lowercase()
-        val b = NotificationCompat.Builder(context, CH_AWAY).setSmallIcon(R.drawable.ic_stat_time_alarm)
-            .setCategory(NotificationCompat.CATEGORY_STATUS).setAutoCancel(true).setContentIntent(showIntent(context))
-        if (atRing) b.setContentTitle("You're away, so the alarm stayed quiet").setContentText("Only ring at home is on in Settings › Alarm")
-        else b.setContentTitle("You're away, so $day's alarm is off").setContentText("Not on your home Wi-Fi. Tap Turn it on if you'll be home.")
-            .addAction(0, "Turn it on", action(context, TURN_ON, date, 7323))
-        notify(context, ID_NOTICE, b.build())
+    /** At ring time, away: "You're away, so the alarm stayed quiet". The evening's "You're away" is in [EveningCard]. */
+    fun postAway(context: Context) {
+        postMissed(context, "You're away, so the alarm stayed quiet", "Only ring at home is on in Settings › Alarm")
     }
 
     /** After a ring nobody stopped, or a quiet skip for tracking: says what happened, like a clock's missed alarm. */
@@ -296,6 +273,25 @@ object WakeAlarm {
         notify(context, ID_MISSED, b.build())
     }
 
+    private const val ID_NO_EXACT_TAG = "exact"
+
+    /** "Your alarm is off: allow alarms", with the fix. Tagged, so it is not the missed-alarm notice. */
+    fun postNoExact(context: Context) {
+        channels(context)
+        val fix = PendingIntent.getActivity(
+            context, 7315,
+            if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:${context.packageName}"))
+            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(context, CH_AWAY).setSmallIcon(R.drawable.ic_stat_time_alarm)
+            .setCategory(NotificationCompat.CATEGORY_ERROR).setAutoCancel(true).setContentIntent(showIntent(context))
+            .setContentTitle("Your alarm is off: allow alarms")
+            .setContentText("Android needs Alarms and reminders on for ObsiTime to ring on time.")
+            .addAction(0, "Allow alarms", fix)
+        runCatching { if (canNotify(context)) NotificationManagerCompat.from(context).notify(ID_NO_EXACT_TAG, ID_MISSED, b.build()) }
+    }
+
     fun cancelNotice(context: Context) = runCatching { NotificationManagerCompat.from(context).cancel(ID_NOTICE) }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -305,29 +301,39 @@ object WakeAlarm {
 
     // ------------------------------------------------------------ Actions
 
-    /** Skip [date]'s alarm (the notice, Settings, Review the day), and set the next one. */
+    /** Skip [date]'s alarm (the evening notice, Settings, Review the day), and set the next one. */
     suspend fun skip(app: ObsiTimeApp, date: String) {
         app.phone.update { it.copy(wakeSkip = date) }
         armNow(app)
+        EveningCard.alarmChanged(app)
     }
 
     suspend fun unskip(app: ObsiTimeApp) {
         app.phone.update { it.copy(wakeSkip = "") }
         armNow(app)
+        EveningCard.alarmChanged(app)
     }
 
-    /** The evening notice time: set the alarm from the plan as it is now, check home, and say when it rings. */
-    suspend fun evening(app: ObsiTimeApp, date: String) {
+    /** "Turn it on" after the evening found you away: it rings at [date] after all. */
+    suspend fun turnOn(app: ObsiTimeApp, date: String) {
+        app.phone.update { it.copy(wakeAwayOk = date, wakeAway = "") }
+        armNow(app)
+        EveningCard.alarmChanged(app)
+    }
+
+    /**
+     * The evening notice's time: set the alarm from the plan as it is now, check home, and say what the evening
+     * notice should about [date]'s alarm ([EveningCard.alarmPart]).
+     */
+    suspend fun evening(app: ObsiTimeApp, date: String): app.obsitime.data.EveningDigest.Alarm? {
+        if (!app.phone.value.wakeOn) return null
         armNow(app)
         val p = app.phone.value
-        val n = p.wakeNext?.takeIf { it.date == date } ?: return
-        if (p.wakeHome && p.wakeHomes.isNotEmpty() && p.wakeAwayOk != date && WakeHome.eveningAway(WakeNet.now(app), p.wakeHomes)) {
+        val n = p.wakeNext?.takeIf { it.date == date }
+        if (n != null && p.wakeHome && p.wakeHomes.isNotEmpty() && p.wakeAwayOk != date && WakeHome.eveningAway(WakeNet.now(app), p.wakeHomes)) {
             app.phone.update { it.copy(wakeAway = date) }
-            postAway(app, date, atRing = false)
-            return
-        }
-        if (p.wakeAway == date) app.phone.update { it.copy(wakeAway = "") }
-        if (p.wakeNotice) postEvening(app, n)
+        } else if (p.wakeAway == date) app.phone.update { it.copy(wakeAway = "") }
+        return EveningCard.alarmPart(app, date)
     }
 
     /**
@@ -338,12 +344,14 @@ object WakeAlarm {
     fun fired(app: ObsiTimeApp, date: String, snooze: Boolean, test: Boolean) {
         val p = app.phone.value
         if (!test && !p.wakeOn) return
+        // Once a day, rung or kept quiet: a block moved later after this must not ring again ([WakePlan.Rules.rang]).
+        if (!test && !snooze) app.phone.update { it.copy(wakeRang = date) }
         if (!test && !snooze) {
             if (p.wakeHome && p.wakeAwayOk != date &&
                 !WakeHome.shouldRing(true, WakeNet.now(app), p.wakeHomes, eveningAway = p.wakeAway == date)
             ) {
                 Log.i(TAG, "away: quiet")
-                postAway(app, date, atRing = true)
+                postAway(app)
                 return
             }
             // Only what is already read: a cold start rings rather than wait on the vault.
@@ -381,14 +389,11 @@ class WakeReceiver : BroadcastReceiver() {
                 withTimeoutOrNull(9_000) {
                     when (intent.action) {
                         WakeAlarm.RING -> WakeAlarm.armNow(app)
-                        WakeAlarm.NOTICE -> WakeAlarm.evening(app, date)
-                        WakeAlarm.SKIP -> { WakeAlarm.skip(app, date); WakeAlarm.postEvening(app, app.phone.value.wakeNext, skippedDate = date) }
-                        WakeAlarm.UNSKIP -> { WakeAlarm.unskip(app); app.phone.value.wakeNext?.let { WakeAlarm.postEvening(app, it) } ?: WakeAlarm.cancelNotice(app) }
-                        WakeAlarm.TURN_ON -> {
-                            app.phone.update { it.copy(wakeAwayOk = date, wakeAway = "") }
-                            WakeAlarm.armNow(app)
-                            app.phone.value.wakeNext?.let { WakeAlarm.postEvening(app, it) } ?: WakeAlarm.cancelNotice(app)
-                        }
+                        // An evening alarm set by an older version: the evening notice says it now.
+                        WakeAlarm.NOTICE -> WakeAlarm.armNow(app)
+                        WakeAlarm.SKIP -> WakeAlarm.skip(app, date)
+                        WakeAlarm.UNSKIP -> WakeAlarm.unskip(app)
+                        WakeAlarm.TURN_ON -> WakeAlarm.turnOn(app, date)
                     }
                 }
             } finally { done.finish() }

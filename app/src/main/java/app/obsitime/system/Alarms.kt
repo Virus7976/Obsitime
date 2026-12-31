@@ -34,16 +34,21 @@ object Alarms {
         pi(context, action, false)?.let { am.cancel(it); it.cancel() }
     }
 
-    /** The evening check at the time set, and midnight, the next time each comes. */
+    /**
+     * The one evening notice ([EveningCard]) at its time when any part of it is on; else no alarm. Review the
+     * day, time not tracked, goals still open and tomorrow's alarm all come in it, so there is one alarm for all.
+     */
+    fun armEvening(context: Context) {
+        val app = context.applicationContext as? ObsiTimeApp ?: return
+        if (EveningCard.anyOn(app)) set(context, TimeActions.ALARM_EVENING, EveningCard.nextAt(app))
+        else cancel(context, TimeActions.ALARM_EVENING)
+    }
+
+    /** The evening notice and midnight, the next time each comes. */
     fun armDaily(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val zone = ZoneId.systemDefault()
-        val now = LocalDateTime.now()
-        val at = TimeDates.parseHhmm(app.phone.value.eveningAt) ?: (21 * 60)
-        var evening = now.toLocalDate().atStartOfDay().plusMinutes(at.toLong())
-        if (!evening.isAfter(now)) evening = evening.plusDays(1)
-        if (app.phone.value.evening) set(context, TimeActions.ALARM_EVENING, evening.atZone(zone).toInstant().toEpochMilli())
-        else cancel(context, TimeActions.ALARM_EVENING)
+        armEvening(context)
         // A minute past midnight, so "today" has turned over everywhere. It need not wake the phone.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(1)
         set(context, TimeActions.ALARM_MIDNIGHT, midnight.atZone(zone).toInstant().toEpochMilli(), wake = false)

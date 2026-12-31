@@ -31,14 +31,15 @@ class TimeReceiver : BroadcastReceiver() {
         when (intent.action) {
             UsualNudge.ALARM -> { hold(app) { app.tracker.usualCheck() }; return }
             PlanBell.ALARM -> { hold(app) { app.tracker.ensureLoaded(); app.tracker.refreshSync(); PlanBell.ring(app) }; return }
-            RateNudge.ALARM -> { hold(app) { try { app.tracker.ensureLoaded(); app.tracker.rateCheck() } finally { RateNudge.arm(app) } }; return }
+            // An older version's own Review alarm: Review the day comes in the evening notice now.
+            RateNudge.ALARM -> { RateNudge.arm(app); return }
             UsualNudge.OFF -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOff(app, it) }; return }
             UsualNudge.ON -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOn(app, it) }; return }
             Notices.NOT_NOW -> { app.tracker.notNow(); return }
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)
-        if (extras[TimeActions.EXTRA_FROM] == GoalNudge.FROM) GoalNudge.cancel(app)
+        if (extras[TimeActions.EXTRA_FROM] == GoalNudge.FROM || extras[TimeActions.EXTRA_FROM] == EveningCard.FROM) GoalNudge.cancel(app)
         val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
         // A path started from a card after a stop ("Start Eating"): that card has done its job.
         if (act is Act.Start && extras[TimeActions.EXTRA_FROM] == "notification") {
@@ -174,6 +175,11 @@ class TimeReceiver : BroadcastReceiver() {
 class SystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
+        // After an update: notices left under an id an older version used would never be cleared.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            val nm = androidx.core.app.NotificationManagerCompat.from(app)
+            TimeIds.OLD.forEach { runCatching { nm.cancel(it) } }
+        }
         val done = goAsync()
         app.tracker.scope.launch {
             try {

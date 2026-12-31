@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.system.EveningCard
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -85,6 +86,8 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
     var tick by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
     val exact = remember(tick) { WakeAlarm.canExact(ctx) }
+    // Back from Android's Alarms and reminders with it on: set the alarm now.
+    androidx.compose.runtime.LaunchedEffect(exact) { if (exact && phone.wakeOn) WakeAlarm.soon(app) }
     val full = remember(tick) { WakeAlarm.canFullScreen(ctx) }
     val notify = remember(tick) { WakeAlarm.canNotify(ctx) }
     val net = remember(tick) { WakeNet.now(ctx) }
@@ -110,7 +113,13 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
         DataPageTop("Alarm", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
             Section("Alarm", footer = if (phone.wakeOn) null else "It rings before the first block on your plan, and stopping it can start that block.") {
-                SwitchRow("Wake up for the plan", "Rings before your first block each day", phone.wakeOn) { on ->
+                // Without exact alarms nothing can ring on time, so this comes first and the alarm waits for it.
+                if (!exact) ListRow(
+                    "Allow alarms so it can ring on time", subtitle = "Opens Android's Alarms and reminders for ObsiTime",
+                    titleColor = if (phone.wakeOn) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                    onClick = { WakeAlarm.openExactSettings(ctx) },
+                )
+                SwitchRow("Wake up for the plan", if (phone.wakeOn && !exact) "Off until you allow alarms" else "Rings before your first block each day", phone.wakeOn) { on ->
                     set { it.copy(wakeOn = on) }
                     if (on && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -119,7 +128,7 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 if (phone.wakeOn) {
                     val n = phone.wakeNext
                     val today = LocalDate.now()
-                    ListRow(
+                    if (exact) ListRow(
                         n?.let { WakeAlarm.title(it) } ?: "No alarm set",
                         subtitle = n?.let { WakeAlarm.line(it, phone.wakeLead) } ?: "No plan in the next days, and no time for days with no plan",
                         onClick = { PlanNav.askPlan.value = n?.let { runCatching { java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(it.date)).toInt() }.getOrNull() } ?: 1 },
@@ -127,7 +136,6 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                     if (!notify) ListRow("Allow notifications", subtitle = "The alarm can't show without them", titleColor = MaterialTheme.colorScheme.error, onClick = {
                         if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) else WakeAlarm.openNotificationSettings(ctx)
                     })
-                    if (!exact) ListRow("Allow alarms", subtitle = "Without it the alarm can ring a few minutes late", titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openExactSettings(ctx) })
                     if (!full) ListRow("Allow full screen", subtitle = "So the alarm shows over the lock screen, not only as a notice", titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openFullScreenSettings(ctx) })
                 }
             }
@@ -207,7 +215,7 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 SwitchRow("Start the first block", "Stopping the alarm starts it on the time log", phone.wakeStartBlock) { on -> set { it.copy(wakeStartBlock = on) } }
             }
 
-            Section("Stay quiet", footer = "Home is a Wi-Fi you mark, known by its router, so no location access is needed. Away means another Wi-Fi, or no Wi-Fi when the evening check also found you away. When unsure, it rings.") {
+            Section("Stay quiet", footer = "Home is a Wi-Fi you mark, known by its router, so no location access is needed. Away means another Wi-Fi. No Wi-Fi is unsure, and when unsure, it rings.") {
                 SwitchRow("When you're already going", "Something you started in the last ${WakePlan.QUIET_MINUTES} min is running", phone.wakeQuietIfTracking) { on -> set { it.copy(wakeQuietIfTracking = on) } }
                 SwitchRow("Only ring at home", "Away, it stays quiet and tells you the evening before", phone.wakeHome) { on -> set { it.copy(wakeHome = on) } }
                 if (phone.wakeHome) {
@@ -229,11 +237,8 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 }
             }
 
-            Section("Evening notice") {
-                SwitchRow("The evening before", "A quiet notice with the time, and Skip", phone.wakeNotice) { on -> set { it.copy(wakeNotice = on) } }
-                if (phone.wakeNotice || phone.wakeHome) TextRow("At", phone.wakeNoticeAt, "21:00", subtitle = "The home check runs then too") { v ->
-                    SettingChoices.clockOrNull(v)?.let { t -> set { it.copy(wakeNoticeAt = t) } }
-                }
+            Section("Evening notice", footer = "Tomorrow's alarm is a line in the one evening notice, with Skip. Its time is in Settings › Notifications. The home check runs then too.") {
+                SwitchRow("Say when it rings", "In the evening notice at ${EveningCard.clock(app)}, with Skip", phone.wakeNotice) { on -> set { it.copy(wakeNotice = on) } }
             }
         }
     }

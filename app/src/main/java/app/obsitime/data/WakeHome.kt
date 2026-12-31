@@ -7,7 +7,7 @@ package app.obsitime.data
  * location, so neither is used.
  *
  * The rule leans to ringing: a missed alarm is worse than one in the wrong place. It stays quiet only when the phone
- * is on a Wi-Fi that is not home, or on no Wi-Fi after the evening check also found you away.
+ * is on a known Wi-Fi that is not home. No Wi-Fi is "cannot tell", in the evening and in the morning, so it rings.
  */
 object WakeHome {
     /** What the phone is on now. */
@@ -51,23 +51,21 @@ object WakeHome {
     }
 
     /**
-     * Ring now? Always with "Only ring at home" off or no home set. Otherwise: home rings, a Wi-Fi that is not home
-     * stays quiet, and no Wi-Fi follows the evening check ([eveningAway] true = it found you away). Unknown rings.
+     * Ring now? Always with "Only ring at home" off or no home set. Otherwise only a known Wi-Fi that is not home
+     * stays quiet; home, no Wi-Fi and a Wi-Fi with no router details ring. [eveningAway] is kept for callers and
+     * no longer changes the answer: a phone with Wi-Fi off at night is not a phone away from home.
      */
-    fun shouldRing(on: Boolean, net: Net, homes: List<String>, eveningAway: Boolean): Boolean {
+    @Suppress("UNUSED_PARAMETER")
+    fun shouldRing(on: Boolean, net: Net, homes: List<String>, eveningAway: Boolean = false): Boolean {
         if (!on || homes.isEmpty()) return true
-        return when (verdict(net, homes)) {
-            true -> true
-            false -> false
-            null -> !eveningAway
-        }
+        return verdict(net, homes) != false
     }
 
     /**
-     * The evening check: away when not on a home Wi-Fi (no Wi-Fi counts, since you are awake to see the notice and
-     * tap Turn it on). Coming home later still rings: the morning check finds the home Wi-Fi and that wins.
+     * The evening check: away only on a known Wi-Fi that is not home. No Wi-Fi cannot tell, so the alarm stays on.
+     * Coming home later still rings: the morning check finds the home Wi-Fi and that wins.
      */
-    fun eveningAway(net: Net, homes: List<String>): Boolean = homes.isNotEmpty() && !isHome(net, homes)
+    fun eveningAway(net: Net, homes: List<String>): Boolean = verdict(net, homes) == false
 
     /** "Wi-Fi at 192.168.1.1", the words for a saved home network. */
     fun label(id: String): String = "Wi-Fi at ${id.substringBefore('|')}"

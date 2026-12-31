@@ -151,6 +151,15 @@ fun TimeApp() {
     // sheets as ObsiTube and ObsiRead. Each time the app comes to the front it looks again (at most every 12 h).
     WhatsNewAfterUpdate()
     UpdateReadySheet()
+    // Notifications skipped at first run: asked again, once, the first time something starts.
+    val notifyAsk = rememberNotifyAsk()
+    var wasRunning by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(state.loaded, state.running != null) {
+        if (!state.loaded) return@LaunchedEffect
+        val r = state.running != null
+        if (wasRunning == false && r) notifyAsk.forFirstStart(say)
+        wasRunning = r
+    }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) app.updates.onAppFront() }
@@ -268,7 +277,7 @@ fun TimeApp() {
                 )
                 }
                 Page.Storage -> StorageScreen(say, onBack = back)
-                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) }, openGoals = { stack.add(Page.Goals) })
+                Page.Reminders -> RemindersScreen(onBack = back, openAi = { stack.add(Page.Ai) }, openGoals = { stack.add(Page.Goals) }, openAlarm = { stack.add(Page.Alarm) })
                 // Core's AI service page on its own, from Notifications' "Add tags for me": Back returns there.
                 Page.Ai -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                     DataPageTop("AI service", back)

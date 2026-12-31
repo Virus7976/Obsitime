@@ -100,7 +100,7 @@ class RunAlarms : BroadcastReceiver() {
         const val ACTION_GOAL = "app.obsitime.alarm.GOAL"
         private const val ACTION_DISMISS_GOAL = "app.obsitime.action.DISMISS_GOAL"
         private const val ACTION_DISMISS_END = "app.obsitime.action.DISMISS_END"
-        private const val NOTE_END = 7304
+        private const val NOTE_END = TimeIds.BLOCK_END
         /** The goal moment last posted, "runId@minute", so the alarm and a block end never post it twice. */
         private const val GOAL_DONE = "goal-done"
         /** The block end last told, "date|minute", by its own card or folded into the goal notice. */
@@ -110,9 +110,9 @@ class RunAlarms : BroadcastReceiver() {
         private const val EXTRA_MINUTES = "minutes"
         private const val EXTRA_AT = "at"
         const val CHANNEL = "left-running"
-        private const val NOTE_LEFT = 7301
-        private const val NOTE_FOCUS = 7302
-        private const val NOTE_GOAL = 7303
+        private const val NOTE_LEFT = TimeIds.LEFT
+        private const val NOTE_FOCUS = TimeIds.FOCUS
+        private const val NOTE_GOAL = TimeIds.GOAL
         private const val GOAL_ON = "goal-on"
         private const val GOAL_ARMED = "goal-armed"
         private const val PREFS = "run-alarms"

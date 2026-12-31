@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.WakePlan
 import app.obsitime.data.Buzz
 import app.obsitime.data.Plan
 import app.obsitime.data.PlanBells
@@ -59,6 +60,12 @@ object PlanBell {
         val p = app.phone.value
         if (date == now.toLocalDate().toString()) {
             val hit = PlanBells.rangAt(s.plan, minute)
+            // The block the wake alarm is waking you for (ringing now, or stopped in the last 10 min): the alarm
+            // already said it, and stopping it starts the block, so no card or buzz on top.
+            val ring = WakeRingService.ringing.value
+            val woke = p.wakeWokeAt > 0 && System.currentTimeMillis() - p.wakeWokeAt in 0..10 * 60_000L
+            val alarmBlock = hit != null && ((ring != null && ring.blockStart == hit) || (woke && WakePlan.firstBlock(s.plan)?.start == hit))
+            if (hit != null && rung != "$date|$hit" && alarmBlock) rung = "$date|$hit"
             if (hit != null && rung != "$date|$hit") {
                 rung = "$date|$hit"
                 val run = s.running?.shown

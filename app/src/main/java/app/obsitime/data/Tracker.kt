@@ -1,5 +1,10 @@
 package app.obsitime.data
 
+import app.obsitime.notify.shared.Phrase
+import app.obsitime.system.WakeRingService
+import app.obsitime.system.WakeAlarm
+import app.obsitime.system.GoalNudge
+import app.obsitime.system.EveningCard
 import app.obsitime.ui.PALETTE as TimePalette
 import app.obsitime.system.DndPass
 import android.net.Uri
@@ -44,7 +49,6 @@ import app.obsi.core.ui.Onboarding
 import app.obsitime.ObsiTimeApp
 import app.obsitime.system.Alarms
 import app.obsitime.system.Buzzer
-import app.obsitime.system.WakeAlarm
 import app.obsitime.system.PlanBell
 import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
@@ -566,6 +570,30 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /**
+     * Fills [date] with [blocks] only when its note, read again now, has no plan (Fill empty days by themselves).
+     * A note that cannot be read is never treated as empty. True when the blocks were written.
+     */
+    suspend fun fillIfEmpty(date: String, blocks: List<Plan.Item>): Boolean = work {
+        if (!linked || blocks.isEmpty()) return@work false
+        io.clear()
+        val path = store.dailyPathFor(date)
+        var wrote = false
+        if (io.readOrNull(path) == null) {
+            store.ensureDaily(date)
+            if (io.readOrNull(path) == null) { io.create(path, Plan.write("", blocks)); wrote = true }
+        }
+        if (!wrote) {
+            val fresh = io.readOrNull(path) ?: return@work false
+            if (Plan.parse(fresh).isNotEmpty()) return@work false
+            wrote = noteEdit.edit(path, Plan::onlyPlanChanged) { tx -> if (Plan.parse(tx).isEmpty()) Plan.write(tx, blocks) else tx }
+        }
+        io.clear()
+        refreshNow()
+        WakeAlarm.soon(app)
+        wrote
+    }
+
+    /**
      * Settings › Plan › Fill empty days by themselves: today's plan, when empty, takes its weekday's template from now
      * on, once (a day emptied by hand afterwards stays empty). Returns the plan as it is now.
      */
@@ -627,23 +655,6 @@ class Tracker(private val app: ObsiTimeApp) {
         noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(key)) }) { t -> DayNote.addCount(t, key, by) }
         io.clear()
         refreshNow()
-    }
-
-    /**
-     * At the shared "Rate the day" time: one card asking to rate today, unless it is rated, a day off, Quiet today,
-     * or there is nothing to rate (no plan and nothing tracked).
-     */
-    suspend fun rateCheck() = work {
-        if (!linked) return@work
-        clearCache()
-        refreshNow()
-        val s = _state.value
-        val today = store.nowPoint().date
-        if (today in s.shared.daysOff || app.phone.value.quietDate == today) return@work
-        if (s.rating != null) return@work
-        val day = s.today
-        if (s.plan.isEmpty() && (day == null || day.total == 0)) return@work
-        RateNudge.post(app, Plan.score(s.plan, day))
     }
 
     /** What comes after [path] now: the plan first, then goals, then what usually follows it. The cards' actions. */
@@ -859,7 +870,9 @@ class Tracker(private val app: ObsiTimeApp) {
             val asked = askedToday(now.date)
             val run = s.running
             val blocked = now.date in s.shared.daysOff || !TimeActions.isAwake(now.minute, s.shared.awake) ||
-                p.quietDate == now.date || DndPass.hidesNudge(app)
+                p.quietDate == now.date || DndPass.hidesNudge(app) ||
+                // The wake alarm is ringing for this block: it says it already.
+                WakeRingService.ringing.value != null
             val settled = run == null || System.currentTimeMillis() - s.runningStartMs >= 30 * 60_000L
             // A planned block is offered even while something runs: switching on time is the point of a plan.
             val slot = if (blocked) null else UsualTimes.due(planSlots, now.minute, s.today, run?.shown, asked)
@@ -1557,12 +1570,17 @@ class Tracker(private val app: ObsiTimeApp) {
     fun quietToday() = launch {
         val today = store.nowPoint().date
         app.phone.update { it.copy(quietDate = today, gapSince = 0L) }
-        TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+        TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+        // The evening notice keeps only tomorrow's alarm.
+        EveningCard.redraw(app) { EveningDigest.quiet(it) }
     }
 
     fun dayOff(date: String = store.nowPoint().date, off: Boolean = true) = launch {
         editSettings { it.setDayOff(date, off) }
-        if (off) { TimeNotifications.cancelNudge(app); TimeNotifications.cancelEvening(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE) }
+        if (off) {
+            TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+            EveningCard.redraw(app) { EveningDigest.quiet(it) }
+        }
         afterShared()
     }
 
@@ -1635,10 +1653,17 @@ class Tracker(private val app: ObsiTimeApp) {
         val dnd = DndPass.hidesNudge(app)
         val mode = if (!p.nudges || s.shared.mode != "every-minute") NotTracking.OFF else NotTracking.clean(p.notTracking)
         val now = System.currentTimeMillis()
+        // The wake alarm's night: after the evening notice, before today's alarm, while it rings, an hour after it.
+        val sleeping = NotTracking.sleeping(
+            now, eveningDone = p.eveningSent == nowPoint.date,
+            alarmTodayAt = p.wakeNext?.takeIf { p.wakeOn && it.date == nowPoint.date && it.date != p.wakeSkip }?.at,
+            ringing = WakeRingService.ringing.value != null, wokeAtMs = p.wakeWokeAt,
+            blockDue = PlanNotice.holding(s.plan, nowPoint.minute) != null,
+        )
         val block = NotTracking.block(
             mode, running = false, everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty(),
             dayOff = nowPoint.date in s.shared.daysOff, awake = TimeActions.isAwake(nowPoint.minute, s.shared.awake), dnd = dnd,
-            quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep,
+            quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep, sleeping = sleeping,
         )
         // "Not now": its own alarm brings this back when the hour is up; this step is not used up.
         if (block == "not now") return@work
@@ -1666,19 +1691,49 @@ class Tracker(private val app: ObsiTimeApp) {
         Alarms.set(app, TimeActions.ALARM_NUDGE, until + 5_000L)
     }
 
-    /** The evening check: once a day, above 15 minutes untracked. */
-    suspend fun evening() = work {
+    /**
+     * The one evening notice ([EveningDigest]), once a day at the evening time: Review the day when there is a
+     * day to review, time not tracked (over 15 min), goals still open, and tomorrow's alarm with Skip. Nothing to
+     * say, no notice. A day off or Quiet today keeps only the alarm.
+     */
+    suspend fun evening() {
         Alarms.armDaily(app)
-        clearCache()
-        refreshNow()
-        val s = _state.value
-        val day = s.today ?: return@work
-        val p = app.phone.value
-        if (p.eveningSent == day.date || p.quietDate == day.date) return@work
-        if (TimeActions.eveningDue(s.shared, day.date, day.untracked, p.evening)) {
-            Notices.evening(app, day, s.plan, store.nowPoint().minute)
-            app.phone.update { it.copy(eveningSent = day.date) }
-        }
+        val card = work {
+            clearCache()
+            refreshNow()
+            val s = _state.value
+            val day = s.today ?: return@work null
+            val p = app.phone.value
+            if (p.eveningSent == day.date) return@work null
+            val quiet = p.quietDate == day.date || day.date in s.shared.daysOff
+            val everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty()
+            val minute = store.nowPoint().minute
+            val score = Plan.score(s.plan, day)
+            val review = if (!quiet && p.reviewNudge && linked && s.rating == null && (s.plan.isNotEmpty() || day.total > 0))
+                score.percent?.let { "${TimeDates.duration(score.done)} of ${TimeDates.duration(score.planned)} of the plan kept ($it%)" } ?: ""
+            else null
+            val untrackedDue = !quiet && everTracked && TimeActions.eveningDue(s.shared, day.date, day.untracked, p.evening)
+            val untracked = if (untrackedDue) "${TimeDates.duration(day.untracked)} not tracked today" else null
+            val goals = if (quiet) null else runCatching { GoalNudge.part(app) }.getOrNull()
+            var c = EveningDigest.Card(day.date, review = review, untracked = untracked, goals = goals?.title, goalPath = goals?.startPath.orEmpty())
+            // Varied words for the lead when it is the untracked time or goals (Review keeps its plain name).
+            when (EveningDigest.lead(c)) {
+                EveningDigest.Lead.UNTRACKED -> {
+                    val vars = mapOf("untracked" to TimeDates.duration(day.untracked), "part" to NoticeWords.partOf(minute), "kept" to PlanNotice.keptSoFar(s.plan, day, minute).orEmpty())
+                    val w = Notices.say(app, NoticeWords.EVENING, vars, Phrase(untracked!!, "Fill in what you remember"))
+                    c = c.copy(leadTitle = w.title, leadText = w.text)
+                }
+                EveningDigest.Lead.GOALS -> c = c.copy(leadTitle = goals!!.title, leadText = goals.text)
+                else -> {}
+            }
+            c
+        } ?: return
+        val tomorrow = java.time.LocalDate.parse(card.date).plusDays(1).toString()
+        val alarm = runCatching { WakeAlarm.evening(app, tomorrow) }.getOrNull()
+        val c = card.copy(alarm = alarm)
+        if (c.empty) return
+        EveningCard.post(app, c, heard = EveningDigest.heard(c))
+        app.phone.update { it.copy(eveningSent = c.date) }
     }
 
     /**

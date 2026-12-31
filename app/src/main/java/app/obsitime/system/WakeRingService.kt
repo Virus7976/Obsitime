@@ -280,16 +280,20 @@ class WakeRingService : Service() {
         val r = _ringing.value
         finishRing()
         if (r == null || !stoppedByYou) return
-        // Stopped: a buzz to say so, and the first block starts on the time log.
-        Buzzer.play(this, Buzz.Event.START, if (Buzz.clean(app().phone.value.buzz) == Buzz.OFF) Buzz.LIGHT else app().phone.value.buzz)
-        if (r.test) return
+        // Stopped: one buzz to say so, and the first block starts on the time log (whose start buzz is that one).
+        val buzzOff = Buzz.clean(app().phone.value.buzz) == Buzz.OFF
+        fun buzz() = Buzzer.play(this, Buzz.Event.START, if (buzzOff) Buzz.LIGHT else app().phone.value.buzz)
+        if (r.test) { buzz(); return }
         val app = app()
+        // Reminders give you an hour to get going ([NotTracking.sleeping]).
+        app.phone.update { it.copy(wakeWokeAt = System.currentTimeMillis()) }
         app.tracker.scope.launch {
             runCatching {
                 app.tracker.ensureLoaded()
                 if (WakePlan.shouldStart(app.phone.value.wakeStartBlock, r.path, app.tracker.now()?.path?.let { TimePaths.keyOf(it) }, TimePaths::keyOf)) {
+                    if (buzzOff) buzz()
                     app.tracker.startNow(r.path, inApp = false)
-                }
+                } else buzz()
             }.onFailure { Log.w(TAG, "start failed: ${it.message}") }
         }
     }

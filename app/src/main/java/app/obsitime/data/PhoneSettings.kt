@@ -200,6 +200,16 @@ data class PhoneSettings(
     val wakeAwayOk: String = "",
     /** Snoozes used for the ringing alarm's date, as "date|count". */
     val wakeSnoozed: String = "",
+    /** The evening notice as last shown, so its buttons can redraw it ([EveningDigest]). */
+    val eveningCard: EveningDigest.Card? = null,
+    /** When the wake alarm was last stopped by hand, ms: reminders wait an hour after it ([NotTracking.sleeping]). */
+    val wakeWokeAt: Long = 0L,
+    /** Notifications were asked for again in context (the first Start, or turning a reminder on), so not again. */
+    val notifyAsked: Boolean = false,
+    /** The date the wake alarm last rang (not a snooze or a test), so it rings once a day. */
+    val wakeRang: String = "",
+    /** "Your alarm is off: allow alarms" was said, so it is said once until alarms are allowed again. */
+    val wakeExactSaid: Boolean = false,
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

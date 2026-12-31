@@ -26,30 +26,30 @@ import app.obsitime.notify.shared.Wordsmith
 /**
  * ObsiTime's side of the shared notice conventions: its own channels (beside core's Running, How was it, Not
  * tracking and Evening check), the wording ([NoticeWords] through the shared [Wordsmith]), the reminders' group,
- * and the Not tracking and Evening check cards, built here in place of core's so they follow the plan and vary.
- * Same ids as core's, so core's cancelNudge and cancelEvening still clear them.
+ * and the Not tracking card, built here in place of core's so it follows the plan and varies. The evening notice
+ * is [EveningCard]. Same ids as core's, so core's cancelNudge and cancelEvening still clear them.
  */
 object Notices {
     const val PLAN = "plan"
     const val USUAL = "usual"
-    const val GOALS = "goal-reminders"
+    /** Goals still open had its own channel; it is a line in the evening notice now. Kept to retire it. */
+    private const val GOALS = "goal-reminders"
     /** The reminders' group: several stack under one summary. */
     const val GROUP = "obsitime.reminders"
     /** "Not now" on the Not tracking card: away for an hour. */
     const val NOT_NOW = "app.obsitime.action.NOT_NOW"
-    private const val SUMMARY_ID = 7399
+    private const val SUMMARY_ID = TimeIds.SUMMARY
 
     val CHANNELS = listOf(
         ChannelSpec(PLAN, "Plan", "When a planned block starts or ends, with Start or Switch.", ChannelSpec.Kind.REMINDER, bypassDnd = true),
         ChannelSpec(USUAL, "Usual times", "Your usual task at the time you usually begin, with Start.", ChannelSpec.Kind.REMINDER, bypassDnd = true),
         ChannelSpec(RunAlarms.CHANNEL, "While a task runs", "Still going after a long time, focus time up, a goal or limit reached.", ChannelSpec.Kind.REMINDER, bypassDnd = true),
-        ChannelSpec(GOALS, "Goals still open", "One evening word when a daily goal is behind, with Start.", ChannelSpec.Kind.REMINDER, bypassDnd = true),
     )
 
     /** Core's and ObsiTime's channels, made or renamed. Cheap; call before posting. */
     fun ensure(c: Context) {
         TimeChannels.ensure(c)
-        NoticeChannels.ensure(c, "time", "Time", CHANNELS, retire = listOf("goals"))
+        NoticeChannels.ensure(c, "time", "Time", CHANNELS, retire = listOf("goals", GOALS))
     }
 
     @Volatile private var smith: Wordsmith? = null
@@ -116,40 +116,6 @@ object Notices {
                 .addAction(Notification.Action.Builder(null, "Not now", notNow).build()).build(),
         )
         runCatching { nm.notify(TimeNotifications.NUDGE_ID, b.build()) }
-        settle(app)
-    }
-
-    // ------------------------------------------------------------ Evening check
-
-    /** "2h 10m not tracked today" in many words, with how much of the plan was kept when there was one. */
-    fun evening(app: ObsiTimeApp, day: Day, plan: List<Plan.Item>, minute: Int) {
-        ensure(app)
-        val nm = app.getSystemService(NotificationManager::class.java) ?: return
-        if (!nm.areNotificationsEnabled()) return
-        val t = app.targets
-        val untracked = TimeDates.duration(day.untracked)
-        val vars = mapOf("untracked" to untracked, "part" to NoticeWords.partOf(minute), "kept" to PlanNotice.keptSoFar(plan, day, minute).orEmpty())
-        val words = say(app, NoticeWords.EVENING, vars, Phrase("$untracked not tracked today", "Fill in what you remember"))
-        val fill = TimeNotifications.activity(app, t.main, 9300) {
-            putString(TimeLinks.EXTRA_OPEN, TimeLinks.OPEN_GAPS)
-            putString(TimeLinks.EXTRA_DATE, day.date)
-        }
-        val untilMidnight = java.time.Duration.between(java.time.LocalDateTime.now(), java.time.LocalDate.now().plusDays(1).atStartOfDay()).toMillis()
-        val b = Notification.Builder(app, TimeChannels.EVENING)
-            .setSmallIcon(t.smallIcon)
-            .setColor(TimeNotifications.accent(app))
-            .setContentTitle(words.title)
-            .setContentText(words.text)
-            .setCategory(Notification.CATEGORY_REMINDER)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setGroup(GROUP)
-            .setContentIntent(fill)
-            .addAction(Notification.Action.Builder(null, "Fill in", fill).build())
-            .addAction(Notification.Action.Builder(null, "Quiet today", NoticeKit.broadcast(app, t.receiver, 9301, TimeActions.DAY_OFF)).build())
-            // Gone at midnight: "not tracked today" means nothing tomorrow.
-            .setTimeoutAfter(untilMidnight.coerceAtLeast(60_000L))
-        runCatching { nm.notify(TimeNotifications.EVENING_ID, b.build()) }
         settle(app)
     }
 }

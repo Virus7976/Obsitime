@@ -45,17 +45,34 @@ object NotTracking {
      */
     fun block(
         mode: String, running: Boolean, everTracked: Boolean, dayOff: Boolean, awake: Boolean, dnd: Boolean,
-        quietToday: Boolean, snoozedUntil: Long, nowMs: Long, step: Int,
+        quietToday: Boolean, snoozedUntil: Long, nowMs: Long, step: Int, sleeping: Boolean = false,
     ): String? = when {
         clean(mode) == OFF -> "off"
         running -> "tracking"
         !everTracked -> "new"
         dayOff -> "day off"
         quietToday -> "quiet today"
-        !awake -> "asleep"
+        !awake || sleeping -> "asleep"
         dnd -> "do not disturb"
         nowMs < snoozedUntil -> "not now"
         step > 2 -> "enough"
         else -> null
+    }
+
+    /** A reminder can wait this long after the alarm was stopped: time to get up. */
+    const val AFTER_WAKE_MS = 60 * 60_000L
+
+    /**
+     * The sleep window the wake alarm and the evening notice mark: no reminder while the alarm rings, after the
+     * evening notice went out today, before today's alarm rings, or within an hour of stopping it. A block planned
+     * now ([blockDue]) still gets its reminder, except while the alarm rings.
+     */
+    fun sleeping(nowMs: Long, eveningDone: Boolean, alarmTodayAt: Long?, ringing: Boolean, wokeAtMs: Long, blockDue: Boolean): Boolean = when {
+        ringing -> true
+        blockDue -> false
+        eveningDone -> true
+        alarmTodayAt != null && nowMs < alarmTodayAt -> true
+        wokeAtMs > 0 && nowMs >= wokeAtMs && nowMs - wokeAtMs < AFTER_WAKE_MS -> true
+        else -> false
     }
 }

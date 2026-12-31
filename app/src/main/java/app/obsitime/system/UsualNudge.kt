@@ -31,8 +31,8 @@ object UsualNudge {
     const val ON = "app.obsitime.action.USUAL_ON"
     /** [TimeActions.EXTRA_FROM] on its Start, so the receiver clears the card. */
     const val FROM = "usual"
-    private const val ID = 9400
-    private const val DONE_ID = 9401
+    private const val ID = TimeIds.USUAL
+    private const val DONE_ID = TimeIds.USUAL_DONE
 
     /** The alarm for the next usual time after [minute] today, or [retry] (a due slot held back) when sooner. */
     fun arm(context: Context, today: String, slots: List<UsualSlot>, minute: Int, asked: Set<String>, retry: Int? = null) {

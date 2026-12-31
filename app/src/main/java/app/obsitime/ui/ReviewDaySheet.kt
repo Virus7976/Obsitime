@@ -115,7 +115,8 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
         lines.clear()
         lines.addAll(note?.let { DayNote.rating(it) }?.improve.orEmpty().take(3))
         if (lines.isEmpty()) lines.add("")
-        tomorrowPlan = runCatching { tracker.readPlan(tomorrow) }.getOrDefault(emptyList())
+        // Not read = unknown: Same as today and My usual day stay hidden rather than write over a plan.
+        tomorrowPlan = runCatching { tracker.readPlan(tomorrow) }.getOrNull()
         loaded = true
     }
     val day = if (isToday) s.today else pastDay
@@ -362,15 +363,15 @@ fun ReviewDaySettingRows() {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
     val shared = TimeDates.hhmm(DayNote.rateMinute(phone.cachedShared))
-    SwitchRow("Review the day", "A quiet reminder in the evening to look back and plan tomorrow", phone.reviewNudge) { on ->
-        app.phone.update { it.copy(reviewNudge = on) }
-        if (!on) RateNudge.cancel(app)
-        RateNudge.arm(app)
-    }
-    TextRow("Review from", phone.reviewAt, shared, subtitle = "Empty uses the time set in Hours") { v ->
+    TextRow("Evening notice at", phone.reviewAt, shared, subtitle = "Empty uses Rate the day from Hours") { v ->
         val t = if (v.isBlank()) "" else SettingChoices.clockOrNull(v) ?: return@TextRow
         app.phone.update { it.copy(reviewAt = t) }
         RateNudge.arm(app)
         app.tracker.refresh()
+    }
+    SwitchRow("Review the day", "How the day went against the plan, then plan tomorrow", phone.reviewNudge) { on ->
+        app.phone.update { it.copy(reviewNudge = on) }
+        if (!on) RateNudge.cancel(app)
+        RateNudge.arm(app)
     }
 }

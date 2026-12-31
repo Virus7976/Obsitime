@@ -254,7 +254,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     var rating by remember(date) { mutableStateOf<DayNote.Rating?>(null) }
     // Today follows the tracker (the desktop may change it); other days are read when they show and after each change.
     LaunchedEffect(dates, s.plan, s.rating) {
-        for (d in dates) runCatching { tracker.readPlan(d) }.onSuccess { plans[d] = it }.onFailure { if (d !in plans) plans[d] = emptyList() }
+        // A day that could not be read stays out of [plans]: it is unknown, never "empty", so nothing fills over it.
+        for (d in dates) runCatching { tracker.readPlan(d) }.onSuccess { plans[d] = it }
         rating = if (isToday) s.rating else null
     }
     var yesterday by remember(date) { mutableStateOf<List<Plan.Item>>(emptyList()) }
@@ -372,7 +373,15 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
         app.phone.update { it.copy(planFilled = DayTemplates.keepFilled(it.planFilled, todo, today)) }
         val changes = todo.associateWith { d -> DayTemplates.apply(emptyList(), DayTemplates.defaultFor(templates, d)!!.blocks, fromOf(d), false) }
             .filterValues { it.isNotEmpty() }
-        if (changes.isNotEmpty()) changeAll(changes, if (changes.size == 1) "Planned ${dayWords(changes.keys.first(), today)} from its template" else "Planned ${changes.size} days from their templates")
+        if (changes.isEmpty()) return@LaunchedEffect
+        // Each day is read again, fresh, just before writing, and filled only when its note still has no plan.
+        val done = changes.filter { (d, blocks) -> runCatching { tracker.fillIfEmpty(d, blocks) }.getOrDefault(false) }
+        if (done.isEmpty()) return@LaunchedEffect
+        val before = done.keys.associateWith { emptyList<Plan.Item>() }
+        done.forEach { (d, p) -> plans[d] = p }
+        history += before
+        val said = if (done.size == 1) "Planned ${dayWords(done.keys.first(), today)} from its template" else "Planned ${done.size} days from their templates"
+        say.show(said, "Undo") { if (history.lastOrNull() === before) undo() else apply(before) }
     }
 
     // Moving between days: a swipe, the arrows, a date from the calendar, [ and ].
