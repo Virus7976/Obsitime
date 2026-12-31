@@ -38,6 +38,10 @@ import app.obsitime.system.Buzzer
 import app.obsitime.system.Alarms
 import app.obsi.core.ai.Ai
 import app.obsitime.system.RunAlarms
+import app.obsitime.system.Notices
+import app.obsitime.system.PlanBell
+import app.obsitime.data.NotTracking
+import app.obsitime.notify.shared.Wording
 import app.obsitime.system.UsualNudge
 import app.obsitime.data.UsualTimes
 import app.obsi.core.time.TimeDates
@@ -97,12 +101,23 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 }
                 // Goal notifications live with the goals, one place to change them.
                 ListRow("Goal notifications", subtitle = "In Settings › Goals", value = if (goalOn || phone.goalNudge) "On" else "Off", onClick = openGoals)
+                SwitchRow("When a block ends", "Says what is next on the plan while its task still runs", phone.planEnds) { on ->
+                    app.phone.update { it.copy(planEnds = on) }; PlanBell.changed(app)
+                }
             }
 
-            Section("Reminders", footer = "Nudges come after 20, 40 and 80 minutes with nothing running, then stop. Never on a day off or outside your hours.") {
+            Section("Reminders", footer = "When nothing runs: after the time set, then twice and four times that, then it stops. Never on a day off, outside your hours, in Do Not Disturb or while a timer runs on any device. Not now on the notice waits an hour.") {
                 ChoiceRow("Tracking", SettingChoices.MODE, s.mode,
                     subtitle = if (s.mode == "normal") "No nudges, no gaps" else null) { v -> set("mode") { it.copy(mode = v) } }
-                if (s.mode == "every-minute") SwitchRow("Nudge me when nothing runs", null, phone.nudges) { on -> app.phone.update { it.copy(nudges = on) } }
+                if (s.mode == "every-minute") {
+                    val mode = if (phone.nudges) NotTracking.clean(phone.notTracking) else NotTracking.OFF
+                    ChoiceRow("When nothing is tracked", NotTracking.CHOICES, mode, subtitle = "Ramp ends with a soft alarm sound that grows") { v ->
+                        app.phone.update { it.copy(nudges = v != NotTracking.OFF, notTracking = if (v == NotTracking.OFF) it.notTracking else v) }
+                    }
+                    if (mode != NotTracking.OFF) ChoiceRow("First reminder after", NotTracking.AFTER.map { "$it" to "$it min" }, phone.notTrackingAfter.toString()) { v ->
+                        app.phone.update { it.copy(notTrackingAfter = v.toInt()) }
+                    }
+                }
                 TextRow("Awake hours", s.awake, "06:30-22:30", subtitle = "Reminders only in these hours") { v ->
                     SettingChoices.awakeOrNull(v)?.let { a -> set("awake") { it.copy(awake = a) } }
                 }
@@ -173,13 +188,20 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 }
             }
 
-            Section("Android's settings for each", footer = "Sound, vibration and importance per kind of notification.") {
+            Section("Wording", footer = "Varied picks fresh words each time from your real day: the task, the time left, what is next on the plan. Plain says it the same way every time.") {
+                ChoiceRow("Wording", Wording.CHOICES, Wording.of(phone.wording).key) { v -> app.phone.update { it.copy(wording = v) } }
+            }
+
+            Section("Android's settings for each", footer = "Sound, vibration and importance per kind of notification. Holding any notice also lets you turn its kind off.") {
                 ListRow("Running timer", onClick = { TimeChannels.openChannel(ctx, TimeChannels.RUNNING) })
                 ListRow("How was it", onClick = { TimeChannels.openChannel(ctx, TimeChannels.REFLECT) })
                 ListRow("Not tracking", subtitle = "The nudges", onClick = { TimeChannels.openChannel(ctx, TimeChannels.NUDGE) })
                 ListRow("Evening check", onClick = { TimeChannels.openChannel(ctx, TimeChannels.EVENING) })
                 // Android makes this one when it first rings, so the row comes once there is a page to open.
-                if (leftChannel) ListRow("Left running and focus", onClick = { TimeChannels.openChannel(ctx, "left-running") })
+                if (leftChannel) ListRow("While a task runs", subtitle = "Still going, focus, goal reached", onClick = { TimeChannels.openChannel(ctx, "left-running") })
+                ListRow("Plan", subtitle = "Block starts and ends", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.PLAN) })
+                ListRow("Usual times", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.USUAL) })
+                ListRow("Goals still open", onClick = { Notices.ensure(ctx); TimeChannels.openChannel(ctx, Notices.GOALS) })
             }
         }
     }

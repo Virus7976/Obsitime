@@ -10,7 +10,12 @@ import app.obsi.core.time.notify.TimeActions
 import app.obsi.core.time.notify.TimeChannels
 import app.obsi.core.time.notify.TimeNotifications
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.GoalNow
+import app.obsitime.data.NoticeWords
+import app.obsitime.data.PlanNotice
 import app.obsitime.data.UsualSlot
+import app.obsitime.notify.shared.Phrase
+import app.obsi.core.time.TimeDates
 import app.obsitime.data.UsualTimes
 import app.obsitime.data.WallClock
 import java.time.ZoneId
@@ -38,8 +43,12 @@ object UsualNudge {
 
     fun disarm(context: Context) { Alarms.cancel(context, ALARM); cancel(context) }
 
-    fun post(app: ObsiTimeApp, slot: UsualSlot, date: String, switching: Boolean, private: Boolean) {
-        TimeChannels.ensure(app)
+    /**
+     * [running]: what runs now (a planned card then offers Switch), with [runMinutes] so far. The words vary
+     * (Settings › Notifications › Wording) and say what the plan says: until when, how much is kept so far.
+     */
+    fun post(app: ObsiTimeApp, slot: UsualSlot, date: String, switching: Boolean, private: Boolean, running: String? = null, runMinutes: Int = 0) {
+        Notices.ensure(app)
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
         if (!nm.areNotificationsEnabled()) return
         val t = app.targets
@@ -49,26 +58,49 @@ object UsualNudge {
             putString(TimeActions.EXTRA_FROM, FROM)
         }
         val off = NoticeKit.broadcast(app, t.receiver, ID + 11, OFF) { putString(TimeActions.EXTRA_PATH, slot.path) }
-        fun base() = Notification.Builder(app, TimeChannels.NUDGE)
+        val planned = Plan.isPlanned(slot)
+        val s = app.tracker.state.value
+        val block = if (planned) s.plan.firstOrNull { !it.done && it.start == slot.minute && TimePaths.keyOf(it.path) == TimePaths.keyOf(slot.path) } else null
+        val minute = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        val goalLeft = runCatching { GoalNow.forPath(slot.path, s.rows, s.today, null) }.getOrNull()?.takeIf { it.atLeast && !it.reached && it.per == "day" }
+        val vars = buildMap {
+            put("task", Notices.leaf(slot.path))
+            put("at", TimeDates.hhmm(slot.minute))
+            block?.let { put("until", TimeDates.hhmm(it.end)) }
+            put("part", NoticeWords.partOf(minute))
+            put("why", UsualTimes.why(slot, date))
+            PlanNotice.keptSoFar(s.plan, s.today, minute)?.let { put("kept", it) }
+            goalLeft?.let { put("goalLeft", TimeDates.duration(it.left)) }
+            running?.let { put("from", Notices.leaf(it)) }
+            if (runMinutes > 0) put("so_far", TimeDates.duration(runMinutes))
+        }
+        val words = when {
+            !planned -> Notices.say(app, NoticeWords.USUAL, vars, Phrase("Usually $name now", UsualTimes.why(slot, date)))
+            switching && running != null -> Notices.say(app, NoticeWords.PLAN_SWITCH, vars, Phrase("Planned now: $name", UsualTimes.why(slot, date)))
+            else -> Notices.say(app, NoticeWords.PLAN_START, vars, Phrase("Planned now: $name", UsualTimes.why(slot, date)))
+        }
+        fun base() = Notification.Builder(app, if (planned) Notices.PLAN else Notices.USUAL)
             .setSmallIcon(t.smallIcon)
             .setColor(TimeNotifications.accent(app))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setTimeoutAfter(40 * 60_000L)
+            .setGroup(Notices.GROUP)
             .setContentIntent(TimeNotifications.activity(app, t.picker, ID + 12) { putString(TimeActions.EXTRA_FROM, FROM) })
         val b = base()
-            .setContentTitle(if (Plan.isPlanned(slot)) "Planned now: $name" else "Usually $name now")
-            .setContentText(UsualTimes.why(slot, date))
+            .setContentTitle(words.title)
+            .setContentText(words.text)
             .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(null, if (switching) "Switch to $name" else "Start", start).build())
         // Your own plan has no "Stop asking": change the plan instead.
         if (!Plan.isPlanned(slot)) b.addAction(Notification.Action.Builder(null, "Stop asking", off).build())
-        if (private) b.setPublicVersion(base().setContentTitle("A usual time").setContentText("Unlock to see it").build())
+        if (private) b.setPublicVersion(base().setContentTitle(if (planned) "A planned block" else "A usual time").setContentText("Unlock to see it").build())
         // Each slot's card has its own tag: a card that replaced another under one id would keep the old card's
         // time-out and vanish early. One card at a time, so the one before goes first.
         cancel(app)
         runCatching { nm.notify(tagOf(date, slot), ID, b.build()) }
+        Notices.settle(app)
     }
 
     /** The tag of [slot]'s card on [date]: one per slot and day. */

@@ -143,6 +143,16 @@ data class PhoneSettings(
     val reviewNudge: Boolean = true,
     /** Settings › Notifications › Review from: "HH:MM", or "" to follow Hours' shared `rate-at`. */
     val reviewAt: String = "",
+    /** Settings › Notifications › Wording: "varied" (fresh words each time) or "plain" (the same words every time). */
+    val wording: String = "varied",
+    /** A card when a planned block ends while its task still runs, with what comes next. */
+    val planEnds: Boolean = true,
+    /** When nothing is tracked: [NotTracking.NOTICE], BUZZ, RAMP or OFF ([nudges] off also means off). */
+    val notTracking: String = NotTracking.NOTICE,
+    /** Minutes with nothing running before the first reminder; then twice and four times that. */
+    val notTrackingAfter: Int = 20,
+    /** "Not now" on the reminder holds it back until this time, ms. */
+    val nudgeSnooze: Long = 0L,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

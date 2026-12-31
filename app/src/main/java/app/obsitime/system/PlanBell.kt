@@ -7,6 +7,7 @@ import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Buzz
 import app.obsitime.data.Plan
 import app.obsitime.data.PlanBells
+import app.obsitime.data.PlanNotice
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -32,7 +33,8 @@ object PlanBell {
         val minute = now.hour * 60 + now.minute
         // A critical block ticked done or taken out leaves no alarm to end its Do Not Disturb, so end it here.
         if (PlanBells.dndOver(plan, minute, p.dndByUs, date == now.toLocalDate().toString())) dnd(context, false)
-        val next = if (p.planBuzz || p.criticalDnd) PlanBells.next(plan, minute) else null
+        // Block ends also post a card while their task runs, and each block time renews the running card's plan line.
+        val next = if (p.planBuzz || p.criticalDnd || p.planEnds) PlanBells.next(plan, minute) else null
         val key = if (next == null) "" else "$date|$next"
         if (key == armed) return
         armed = key
@@ -42,8 +44,13 @@ object PlanBell {
         Alarms.set(context, ALARM, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + 5_000L)
     }
 
-    /** The alarm fired: buzz for the block time just reached, put Do Not Disturb where the plan wants it, set the next. */
-    fun ring(context: Context) {
+    /**
+     * The alarm fired: tell the block time just reached, put Do Not Disturb where the plan wants it, set the next.
+     * One notice per moment: a block that starts now gets its Start card at once (Switch when something else runs),
+     * a block that ends while its task runs gets the end card (or the goal notice, when that lands too), and the plain
+     * buzz comes only when no card did, since the card makes its own sound.
+     */
+    suspend fun ring(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val s = app.tracker.state.value
         val date = s.today?.date ?: return
@@ -52,10 +59,14 @@ object PlanBell {
         val p = app.phone.value
         if (date == now.toLocalDate().toString()) {
             val hit = PlanBells.rangAt(s.plan, minute)
-            if (p.planBuzz && hit != null && rung != "$date|$hit") {
+            if (hit != null && rung != "$date|$hit") {
                 rung = "$date|$hit"
+                val run = s.running?.shown
+                var told = false
+                if (p.planEnds) PlanNotice.ended(s.plan, hit, run)?.let { told = runCatching { RunAlarms.blockEnded(app, it) }.getOrDefault(false) }
+                if (!told && Plan.due(s.plan, minute, s.today, run)?.start == hit) told = runCatching { app.tracker.usualCheck() }.getOrDefault(false)
                 // The plan's buzz has its own shape; Off for tasks still lets it through at Light.
-                Buzzer.play(context, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
+                if (p.planBuzz && !told) Buzzer.play(context, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
             }
             dnd(context, PlanBells.inCritical(s.plan, minute))
         }

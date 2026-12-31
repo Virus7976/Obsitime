@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: sample notices to look at the wording (adb shell am broadcast -n app.obsitime/.debug.NoticeSamples). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".debug.NoticeSamples" android:exported="true" />
+    </application>
+</manifest>
