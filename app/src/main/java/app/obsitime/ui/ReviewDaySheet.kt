@@ -1,5 +1,8 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Details
+import app.obsi.core.time.DayEntry
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,6 +140,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
     // Filled gaps, each with its entry id for Undo on the row.
     val filled = remember { mutableStateListOf<Triple<Seg, String, String>>() }
     var fillFor by remember { mutableStateOf<Seg?>(null) }
+    var detailsFor by remember { mutableStateOf<DayEntry?>(null) }
     fun fill(seg: Seg, path: String) {
         val p = TimePaths.cleanPath(path)
         tracker.scope.launch {
@@ -256,6 +260,26 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                 }
             }
 
+            // Add details: the day's longest entries with no note yet, one tap each to the note and your tags.
+            if (s.askDetails == Details.Mode.EVENING && day != null) {
+                val skipped = phone.detailsSkipped.toSet()
+                val bare = remember(day, skipped, s.askPaths) { Details.missing(day, { s.offClock(it) }, skipped) }
+                if (bare.isNotEmpty()) {
+                    GroupLabel("Add details")
+                    GroupCard {
+                        bare.forEach { e ->
+                            val usual = s.usualTag(e.shown)
+                            ListRow(
+                                "${TimeDates.hhmm(e.start)} ${leafName(e.shown)}", icon = Icons.Rounded.EditNote,
+                                subtitle = TimeDates.duration(e.min) + (usual?.let { " · usually #$it" } ?: ""),
+                                onClick = { detailsFor = e },
+                                trailing = { RowAction("Skip", { tracker.markAsked(e.date.ifEmpty { date }, e.id, skipped = true) }) },
+                            )
+                        }
+                    }
+                }
+            }
+
             // 2. Rate the day.
             GroupLabel("How did ${if (isToday) "today" else "it"} feel?")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -330,6 +354,13 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
         }
     }
 
+    detailsFor?.let { e ->
+        EntrySheet(draftOf(e), say, onClose = {
+            detailsFor = null
+            // Another day was read once: read it again so the entry just filled in leaves the list.
+            if (!isToday) tracker.scope.launch { pastDay = runCatching { tracker.days(date, date).firstOrNull() }.getOrNull() ?: pastDay }
+        })
+    }
     fillFor?.let { seg ->
         val guess = remember(date, seg, past) { runCatching { GapGuess.guess(date, Gap(seg.start, seg.end), past)?.path }.getOrNull() }
         FillSheet(date, seg, guess, say, onClose = { fillFor = null }, onDetails = { fillFor = null })

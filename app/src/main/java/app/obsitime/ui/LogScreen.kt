@@ -182,7 +182,7 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
     holdRun?.let { e ->
         EntryHoldSheet(e, say, onDismiss = { holdRun = null }, onEdit = { editing = draftOf(it) }, onStopped = { r ->
             when (r) {
-                is StopResult.Ended -> if (app.tracker.asksAfterStop()) stopSheet = r.entry
+                is StopResult.Ended -> if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); stopSheet = r.entry }
                 is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
                 StopResult.NotRunning -> {}
             }

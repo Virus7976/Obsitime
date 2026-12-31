@@ -173,7 +173,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         onBack = { step = null },
                     )
                 }
-                "tag" -> TagPickPanel(s.tagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
+                "tag" -> TagPickPanel(s.allTagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -182,6 +182,12 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         if (src == null) "Add past entry" else "Edit entry",
                         subtitle = listOfNotNull(dayTitle(date, s.today?.date ?: todayYmd()), if (minutes > 0 && !running) TimeDates.duration(minutes) else null).joinToString(" · "),
                     )
+                    // An entry you tapped (on the Plan page, the strip or the list) opens on its details: the note, then
+                    // your tags for this path, one tap each. The times are below.
+                    if (src != null) {
+                        NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = { if (valid) save() })
+                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
+                    }
                     GroupCard {
                         if (src == null) ListRow("Day", value = dayTitle(date, s.today?.date ?: todayYmd()), icon = Icons.Rounded.Today, onClick = { step = "day" })
                         ListRow(
@@ -207,9 +213,11 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     }
                     if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")
                     if (s.shared.rating != "off") { CapsLabel("How was it"); RatingRow(rating, { rating = it }) }
-                    CapsLabel("Tags")
-                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags)
-                    NoteField(note, { note = it })
+                    if (src == null) {
+                        CapsLabel("Details")
+                        NoteField(note, { note = it }, tags = s.allTagsFor(path))
+                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
+                    }
                     PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
                     if (src != null) GroupCard(Modifier.padding(top = Space.s)) {
                         // Continue starts it again: nothing to do for the one that runs now.

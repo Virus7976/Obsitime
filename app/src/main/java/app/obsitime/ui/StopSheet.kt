@@ -44,21 +44,65 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Tags
+import app.obsitime.data.Details
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 /** "School › Math": a path as a breadcrumb, for headers. */
 fun breadcrumb(path: String): String = TimePaths.segments(path).joinToString(" › ")
 
-/** The one-line note. The keyboard's own mic dictates into it. Tags typed as #words stay in it. */
+/**
+ * The one-line note. The keyboard's own mic dictates into it. Tags typed as #words stay in it. Typing `#` offers
+ * your tags under the box, Omni-style (a few letters in order find one); a tap finishes the tag. Enter is Done:
+ * [onDone] saves when given.
+ */
 @Composable
-fun NoteField(note: String, onNote: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "What did you do?") {
-    // Core's one text box, the same as every Obsi sheet's.
-    ObsiField(
-        note, { onNote(it.replace('\n', ' ')) }, label = "Note",
-        modifier = modifier,
-        placeholder = placeholder,
-        singleLine = false, maxLines = 3,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-    )
+fun NoteField(
+    note: String,
+    onNote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "What did you do?",
+    tags: List<String> = emptyList(),
+    onDone: (() -> Unit)? = null,
+    focus: FocusRequester? = null,
+) {
+    // A value with a cursor, so a finished tag puts the cursor after it. Text from outside (a chip) moves it to the end.
+    var value by remember { mutableStateOf(TextFieldValue(note, TextRange(note.length))) }
+    if (value.text != note) value = TextFieldValue(note, TextRange(note.length))
+    val typing = remember(value) { if (value.selection.collapsed) Details.tagAt(value.text, value.selection.start) else null }
+    val matches = remember(typing, tags) { typing?.let { (_, t) -> Details.matchTags(t, tags) }.orEmpty() }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        // Core's one text box, the same as every Obsi sheet's.
+        ObsiField(
+            value, { v -> val t = v.text.replace('\n', ' '); value = v.copy(text = t); if (t != note) onNote(t) }, label = "Note",
+            modifier = if (focus != null) Modifier.focusRequester(focus) else Modifier,
+            placeholder = placeholder,
+            singleLine = false, maxLines = 3,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
+        )
+        val tag = typing
+        if (tag != null && matches.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = "Tags matching ${tag.second.ifEmpty { "what you type" }}" },
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            matches.forEach { m ->
+                SuggestionChip(onClick = {
+                    val (t, at) = Details.complete(value.text, tag.first, value.selection.start, m)
+                    value = TextFieldValue(t, TextRange(at))
+                    onNote(t)
+                }, label = { Text("#$m") })
+            }
+        }
+    }
 }
 
 /**
@@ -93,7 +137,7 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                     today = s.today?.rolled.orEmpty(), onBack = { step = null },
                     onPick = { p, _ -> path = TimePaths.cleanPath(p).ifBlank { path }; step = null },
                 )
-                "tag" -> TagPickPanel(s.tagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
+                "tag" -> TagPickPanel(s.allTagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
                 else -> Column(
                     Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -110,9 +154,8 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                         )
                     }
                     if (rates) RatingRow(rating, { rating = it })
-                    CapsLabel("Tags")
-                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags)
-                    NoteField(note, { note = it })
+                    NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = ::save)
+                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
                     PillButton("Save", ::save, Modifier.padding(top = Space.s))
                     Caption("The time is already saved.")
                 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Plan page: what you tracked now shows beside the plan, on every day shown. Tap an entry to open it on its note and tags. An entry with a note shows its first words, or a small dot when it is too small for words. Turn it off in Settings › Plan › Show tracked time.
+- Tapping an entry anywhere (Plan page, the day strip, the time log) opens it on its details: the note first, then your tags for that path, one tap each. The times are below.
+- Typing # in a note offers your tags under the box; a few letters in order find one, and a tap finishes it.
+- A path you nearly always tag (Math is nearly always #algebra) offers that tag first while an entry has none.
+- Ask for details, in Settings › Paths: Never, When it stops, or In the evening review (the default). Hours on the computer reads the same setting.
+- When it stops: the Stop sheet opens on the note and your tags, and Enter saves. Stopped from the notification or a widget, an Add details card comes with your tags as one-tap replies, and a typed reply keeps its #tags. Each entry is asked once, and Skip is always one tap.
+- In the evening review: Review the day lists up to five of the day's longest entries with no note. Tap one to add details or Skip it, and a skipped entry stays skipped.
+- Always ask for details, on a path's page: that path asks every time it stops (Reading can ask which book), whatever the setting says.
+- A path's page now shows its last four weeks by tag ("3h, of which #algebra 1h 40m") and the notes you wrote lately.
+- A reply typed into a notification no longer adds a tag the note already has.
+
 ## 2.0.1 (31 Dec 2026)
 
 - No reminder at night: When nothing is tracked stays quiet after the evening notice, before your alarm, while it rings and for an hour after you stop it, unless a block is planned then.

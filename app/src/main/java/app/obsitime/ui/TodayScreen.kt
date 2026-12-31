@@ -281,7 +281,12 @@ fun TodayScreen(
         if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.taskStop(view)
         when (r) {
             // "How was it?" grows up out of Start as the same small card as after a switch: Stop is one tap.
-            is StopResult.Ended -> if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
+            // Ask for details when it stops: the Stop sheet opens with the note and your tags (its rating row too).
+            is StopResult.Ended -> if (app.tracker.asksDetails(r.entry)) {
+                app.tracker.markAsked(r.entry.date, r.entry.id)
+                app.phone.update { it.copy(lastStop = null) }
+                stopSheet = r.entry
+            } else if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
             is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
             StopResult.NotRunning -> {}
         }

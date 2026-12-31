@@ -59,6 +59,7 @@ import app.obsitime.system.UsualNudge
 import app.obsitime.system.Notices
 import app.obsitime.system.Ramp
 import app.obsitime.system.RateNudge
+import app.obsitime.system.DetailsNotice
 import app.obsitime.widget.Widgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -149,10 +150,32 @@ data class TrackState(
     val pathTags: Map<String, List<String>> = emptyMap(),
     /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
     val next: List<String> = emptyList(),
+    /** When to ask for an entry's note and tags (the shared `ask-details`, [Details]). */
+    val askDetails: Details.Mode = Details.Mode.EVENING,
+    /** Paths that always ask for details when they stop (the path table's Ask column), by path key. */
+    val askPaths: Set<String> = emptySet(),
+    /** The tag each path usually has (last two weeks, [Details.usualTag]), by path key. */
+    val usualTags: Map<String, String> = emptyMap(),
 ) {
     /** The tag chips for an entry on [path]: the tags most used with it first, then the recent ones. */
     fun tagsFor(path: String): List<String> =
         Tags.offered(pathTags[app.obsi.core.time.TimePaths.keyOf(path)].orEmpty(), recentTags)
+
+    /** Every tag the pickers offer for [path]: its own, the recent ones, then the rest of yours. */
+    fun allTagsFor(path: String): List<String> = Tags.offered(tagsFor(path), tags)
+
+    /** The tag [path] usually has, or null. */
+    fun usualTag(path: String): String? = usualTags[app.obsi.core.time.TimePaths.keyOf(path)]
+
+    /** True when [path] always asks for details as it stops. */
+    fun asks(path: String): Boolean = app.obsi.core.time.TimePaths.keyOf(path) in askPaths
+
+    /**
+     * An off-the-clock path (sleep) is never asked for details. The flag itself comes with the "Off the clock" path
+     * setting; until it lands here nothing is off the clock. One place to wire it.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun offClock(path: String): Boolean = false
 }
 
 /**
@@ -501,6 +524,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
+        val sharedText = sharedText()
+        val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(days, k)?.let { k to it } }.toMap() else _state.value.usualTags
         if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
         // The plan first, then goals still open, the usual task for now, then habit: one order for every suggestion.
         val next = suggestions(plan, nowP.minute, day, run?.shown, counts, learnedNext, recents = rec)
@@ -516,6 +541,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next, plan = plan,
                 rating = rating, counts = counts, rateAt = rateAt,
+                askDetails = Details.mode(sharedText), askPaths = Details.askPaths(sharedText), usualTags = usualTags,
             )
         }
         publish()
@@ -984,7 +1010,9 @@ class Tracker(private val app: ObsiTimeApp) {
         if (ask) {
             TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock, nextAfter(e.shown))
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
-        } else if (AfterStop.askNote(e.min, e.entry.note, store.shared)) {
+        } else if (asksDetails(e)) {
+            askDetailsCard(e.date, e.id, e.shown, e.min, null)
+        } else if (_state.value.askDetails != Details.Mode.OFF && AfterStop.askNote(e.min, e.entry.note, store.shared)) {
             TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock, nextAfter(e.shown), e.shown)
         }
     }
@@ -1033,8 +1061,63 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
     }
 
-    /** True when the Stop sheet should open after a stop in the app ("How was it" is not Never). */
-    fun asksAfterStop(): Boolean = TimeShared.askAfter(_state.value.shared.ask) != Int.MAX_VALUE
+    /** True when the Stop sheet should open after a stop in the app ("How was it" is not Never, or it asks for details). */
+    fun asksAfterStop(e: DayEntry? = null): Boolean =
+        TimeShared.askAfter(_state.value.shared.ask) != Int.MAX_VALUE || (e != null && asksDetails(e))
+
+    // ------------------------------------------------------------ Details (note and tags)
+
+    /** Should [e], just stopped, ask for its note and tags ([Details.askAtStop])? Asked once per entry. */
+    fun asksDetails(e: DayEntry): Boolean {
+        val st = _state.value
+        val key = Details.keyOf(e.date, e.id)
+        if (key in app.phone.value.detailsAsked) return false
+        return Details.askAtStop(st.askDetails, st.asks(e.shown), st.offClock(e.shown), e.note, e.min)
+    }
+
+    /** Remembers that [date]/[id] was asked (at the stop) or skipped (in the review), so it is never asked again. */
+    fun markAsked(date: String, id: String, skipped: Boolean = false) {
+        val today = store.nowPoint().date
+        val y = TimeDates.addDays(today, -1)
+        val k = Details.keyOf(date, id)
+        app.phone.update { p ->
+            p.copy(
+                detailsAsked = Details.keepRecent(p.detailsAsked + k, today, y),
+                detailsSkipped = if (skipped) Details.keepRecent(p.detailsSkipped + k, today, y) else Details.keepRecent(p.detailsSkipped, today, y),
+            )
+        }
+    }
+
+    /** The "Add details" card in the shade: typed reply or a tag choice saves at once ([DetailsNotice]). */
+    private fun askDetailsCard(date: String, id: String, path: String, minutes: Int, rating: Int?) {
+        markAsked(date, id)
+        val st = _state.value
+        val usual = st.usualTag(path)
+        val chips = listOfNotNull(usual) + st.tagsFor(path)
+        runCatching { DetailsNotice.post(app, app.targets, date, id, path, minutes, rating, chips.distinctBy { it.lowercase() }, app.phone.value.privateLock) }
+    }
+
+    /** The settings note's text as it is now: the vault's (last read) or the phone's own. */
+    private fun sharedText(): String? =
+        if (linked) app.phone.value.cachedShared.takeIf { it.isNotEmpty() } else runCatching { phoneIo.read(TimeShared.SHARED_PATH) }.getOrNull()
+
+    /** Changes the settings note's text with [fn] (only its own key or column; the settings note is ours). */
+    private suspend fun editSharedText(fn: (String) -> String) {
+        if (linked) {
+            if (io.readOrNull(TimeShared.SHARED_PATH) == null) io.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(store.shared))
+            io.process(TimeShared.SHARED_PATH, fn)
+        } else {
+            if (phoneIo.read(TimeShared.SHARED_PATH) == null) phoneIo.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(phoneShared))
+            phoneIo.process(TimeShared.SHARED_PATH, fn)
+        }
+        afterShared()
+    }
+
+    /** Settings › Paths › Ask for details. */
+    fun setAskDetails(mode: Details.Mode) = launch { editSharedText { Details.withMode(it, mode) } }
+
+    /** A path's own "Always ask for details". */
+    fun setAsk(path: String, on: Boolean) = launch { editSharedText { Details.withAsk(it, path, on) } }
 
     /**
      * Save on the Stop sheet: the rating (null leaves it as it is) and the note as edited (tags are in it).
@@ -1207,8 +1290,14 @@ class Tracker(private val app: ObsiTimeApp) {
         sEdit(date, id, Edit(rating = rating))
         app.phone.update { p -> p.copy(lastStop = p.lastStop?.takeIf { it.id == id }?.copy(rated = rating) ?: p.lastStop) }
         if (fromCard) {
-            val path = store.day(date).entries.firstOrNull { it.id == id }?.shown
-            TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
+            val got = store.day(date).entries.firstOrNull { it.id == id }
+            val path = got?.shown
+            // Details asked at the stop (or a path that always asks): the card with your tags. Never: it just goes.
+            when {
+                got != null && asksDetails(got) -> askDetailsCard(date, id, got.shown, got.min, rating)
+                _state.value.askDetails == Details.Mode.OFF || (got != null && _state.value.offClock(got.shown)) -> TimeNotifications.cancelEntry(app, date, id)
+                else -> TimeNotifications.askNote(app, app.targets, date, id, rating, app.phone.value.privateLock, path?.let { nextAfter(it) }.orEmpty(), path)
+            }
         } else TimeNotifications.cancelEntry(app, date, id)
         refreshNow()
     }
@@ -1235,7 +1324,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val e = find(d, i) ?: return@work null
         val before = e.note
         val add = text.trim()
-        val note = if (before.isBlank()) add else "$before $add"
+        // Words go after the note's own; a #tag already there is not written twice (a tag choice on the card).
+        val note = Details.mergeReply(before, add)
         sEdit(d, i, Edit(note = note))
         refreshNow()
         scope.launch { runCatching { work { afterNote(d, i, add, spoken) } } }

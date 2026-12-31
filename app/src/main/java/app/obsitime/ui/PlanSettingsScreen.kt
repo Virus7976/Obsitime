@@ -70,7 +70,7 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                     "New block length", PlanGrid.LENGTHS.map { "$it" to TimeDates.duration(it) }, phone.planLength.toString(),
                     subtitle = "When you tap instead of drag",
                 ) { v -> set { it.copy(planLength = v.toInt()) } }
-                SwitchRow("Tracked time on blocks", "A thin bar shows how much you tracked", phone.planTracked) { on -> set { it.copy(planTracked = on) } }
+                SwitchRow("Show tracked time", "Your entries beside the plan; tap one to add details", phone.planTracked) { on -> set { it.copy(planTracked = on) } }
                 SwitchRow("Now line", "A line at the time it is now", phone.planNowLine) { on -> set { it.copy(planNowLine = on) } }
             }
             Section("At block times", footer = "Do Not Disturb needs the phone's Do Not Disturb access, which you give once. One you turn on yourself is never turned off.") {

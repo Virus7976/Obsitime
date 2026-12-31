@@ -29,10 +29,12 @@ import app.obsitime.data.Tags
  * Every change is an edit of the note text: tags stay `#words` in the note.
  */
 @Composable
-fun TagChips(note: String, recent: List<String>, onNote: (String) -> Unit, onAddTag: () -> Unit, modifier: Modifier = Modifier, offer: Int = 5, known: List<String> = recent) {
+fun TagChips(note: String, recent: List<String>, onNote: (String) -> Unit, onAddTag: () -> Unit, modifier: Modifier = Modifier, offer: Int = 5, known: List<String> = recent, usual: String? = null) {
     val have = Tags.inNote(note)
-    // Suggested from the note's own words, first and faint; then tags used lately.
-    val suggested = Tags.suggestIn(note, (recent + known).distinctBy { it.lowercase() })
+    // The tag this path usually has comes first while the note has none ("Math" is nearly always #algebra);
+    // then the ones the note's own words name, faint; then tags used lately.
+    val usualFirst = usual?.takeIf { have.isEmpty() }?.let { listOf(it) }.orEmpty()
+    val suggested = (usualFirst + Tags.suggestIn(note, (recent + known).distinctBy { it.lowercase() })).distinctBy { it.lowercase() }
     val ideas = recent.filter { r -> have.none { it.equals(r, ignoreCase = true) } && suggested.none { it.equals(r, ignoreCase = true) } }.take(offer)
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         have.forEach { t ->
@@ -47,7 +49,7 @@ fun TagChips(note: String, recent: List<String>, onNote: (String) -> Unit, onAdd
                 selected = false, onClick = { onNote(Tags.add(note, t)) },
                 label = { Text("#$t", color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)) },
                 leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)) },
-                modifier = Modifier.semantics { contentDescription = "Suggested tag #$t, tap to add" },
+                modifier = Modifier.semantics { contentDescription = (if (t in usualFirst) "Your usual tag #$t" else "Suggested tag #$t") + ", tap to add" },
             )
         }
         ideas.forEach { t -> FilterChip(selected = false, onClick = { onNote(Tags.add(note, t)) }, label = { Text("#$t") }) }

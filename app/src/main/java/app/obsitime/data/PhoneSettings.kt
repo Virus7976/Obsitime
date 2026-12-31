@@ -210,6 +210,10 @@ data class PhoneSettings(
     val wakeRang: String = "",
     /** "Your alarm is off: allow alarms" was said, so it is said once until alarms are allowed again. */
     val wakeExactSaid: Boolean = false,
+    /** Entries already asked for details at their stop, as "date|id" (today's and yesterday's only), so never twice. */
+    val detailsAsked: List<String> = emptyList(),
+    /** Entries skipped in the evening review's Add details, as "date|id", so the review does not offer them again. */
+    val detailsSkipped: List<String> = emptyList(),
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */
