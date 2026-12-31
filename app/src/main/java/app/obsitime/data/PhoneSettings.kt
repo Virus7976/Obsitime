@@ -92,6 +92,23 @@ data class PhoneSettings(
     val calendarOffer: Boolean = true,
     /** The running card is folded to one slim line (swipe it down, its handle, or Ctrl + H), so the whole day shows. */
     val cardFolded: Boolean = false,
+    /** Settings › Plan: the view the Plan page opens in, [PlanGrid.DAY_VIEW], [PlanGrid.THREE_DAYS] or [PlanGrid.WEEK]. */
+    val planView: String = PlanGrid.DAY_VIEW,
+    /** How many days ahead the Plan page goes; 0 = any day. */
+    val planAhead: Int = 0,
+    /** The hours the grid shows (it still stretches to fit a block or now). */
+    val planDayStart: Int = 7,
+    val planDayEnd: Int = 24,
+    /** The grid's slot in minutes (15, 30 or 60): taps, drags and resizes snap to it. */
+    val planSlot: Int = 30,
+    /** How long a new block is when you tap instead of drag. */
+    val planLength: Int = 30,
+    /** The week view starts on Monday (else Sunday). */
+    val planWeekMonday: Boolean = true,
+    /** Each block shows how much of it you tracked, as a thin bar. */
+    val planTracked: Boolean = true,
+    /** The line at the time it is now. */
+    val planNowLine: Boolean = true,
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0 (31 Dec 2026)
+
+- Stays up to date. With the app open, a change synced in from the computer shows within a few seconds, no reopening. Settings › Sync: sync when you unlock the phone, each time you open the app (unless a sync ran in the last minute), and every 5, 15, 30 or 60 minutes while the screen is on. Unlock also updates the widgets and the running card with the app closed, through a quiet notification Android needs for it. A Priority list says which Obsi app does this (ObsiTime by default); the others sync when you open them, so the apps never all sync at once. The choice is the same in every Obsi app.
+- Plan any day, not just today and tomorrow. Swipe sideways for the next or last day, tap the date for a calendar, or switch to 3 days or a week side by side. A plan for a later day goes into that day's daily note, made the way Hours makes it.
+- Plan by touch, like a calendar app. Hold free time and drag to plan over the range. Hold a block and drag to move it, even to another day in the 3 day and week views. A held block shows handles to drag its start and end, and a bar to tick it, mark it critical, copy it or take it out. The page scrolls by itself near the edges, and every change has Undo.
+- Settings › Plan: the view it opens in, how far ahead you can plan, which day the week starts on, the hours shown, the slot size (15, 30 or 60 minutes), the length of a new block, the tracked time bar and the now line.
+- On the plan, X now takes a block out (as in Excalidraw Hotkeys) and C marks it critical. D and Delete still take it out. [ and ] go a day back or on, V changes the view. The keys show only when a keyboard is plugged in, and Ctrl + / lists them.
+
 ## 1.11.0 (31 Dec 2026)
 
 - Plan today on the phone. The calendar button on the time log (or Ctrl + P) opens your day in half hours with a now line. Add a block, move it, change its length, mark it critical, tick it done or take it out. Every change has Undo.

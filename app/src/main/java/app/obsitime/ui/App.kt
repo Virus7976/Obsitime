@@ -83,7 +83,7 @@ import app.obsitime.system.RateNudge
 import kotlinx.coroutines.launch
 
 /** The pages that open over the tabs, newest on top. */
-enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan }
+enum class Page { Settings, Storage, Reminders, Import, Paths, Data, Log, Ai, Widgets, Plan, PlanSettings }
 
 /** Shows a message with an action (Undo) at the bottom, from any screen. */
 class Say(
@@ -243,10 +243,11 @@ fun TimeApp() {
                         SettingsEntry("reminders", "Notifications", "After you stop, nudges, left running", Icons.Rounded.Notifications),
                         SettingsEntry("paths", "Paths", "Colours, names, goals", Icons.Rounded.AccountTree, value = pathCount.takeIf { it > 0 }?.toString()),
                         SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
+                        SettingsEntry("plan", "Plan", "Day or week, slots, how far ahead", Icons.Rounded.Today),
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),
                     ),
                     onAppPage = { id ->
-                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; else -> Page.Paths })
+                        stack.add(when (id) { "storage" -> Page.Storage; "reminders" -> Page.Reminders; "data" -> Page.Data; "import" -> Page.Import; "widgets" -> Page.Widgets; "plan" -> Page.PlanSettings; else -> Page.Paths })
                     },
                 )
                 }
@@ -262,6 +263,7 @@ fun TimeApp() {
                 Page.Paths -> PathsScreen(say, onBack = back)
                 Page.Widgets -> WidgetsScreen(onBack = back)
                 Page.Plan -> PlanScreen(say, onBack = back)
+                Page.PlanSettings -> PlanSettingsScreen(onBack = back)
             }
         }
         // The tab you are on tapped again: back to the top of that tab.

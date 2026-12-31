@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,10 +22,14 @@ import app.obsitime.data.KeyMap
 fun KeysSheet(onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
             SheetHeader("Keyboard shortcuts", subtitle = "Ctrl and one key, on the main screens")
             GroupCard {
                 KeyMap.all.forEach { k -> ListRow(k.what, value = k.shown) }
+            }
+            SheetHeader("On the plan", subtitle = "One key, no Ctrl")
+            GroupCard {
+                KeyMap.plan.forEach { k -> ListRow(k.what, value = k.shown) }
             }
         }
     }

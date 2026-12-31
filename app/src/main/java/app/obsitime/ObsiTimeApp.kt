@@ -10,6 +10,7 @@ import app.obsi.core.ObsiStart
 import app.obsi.core.data.AppSettings
 import app.obsi.core.data.SettingsStore
 import app.obsi.core.data.VaultStore
+import app.obsi.core.obsidian.SyncTriggers
 import app.obsi.core.quick.QuickNote
 import app.obsi.core.share.SharedSettings
 import app.obsi.core.share.SharedSetup
@@ -91,6 +92,11 @@ class ObsiTimeApp : Application(), ObsiHost {
         // Quick notes kept on the phone (no vault yet, or it could not be reached) go into their daily notes now.
         QuickNote.start(this)
         tracker.scope.launch { runCatching { tracker.load() } }
+        // Settings › Sync: open, unlock, the timer and GitSync's answers all read the vault again, so the screen,
+        // widgets and running card show what synced in without reopening. Cheap when no file changed.
+        SyncTriggers.start(this) { tracker.refreshIfChanged() }
+        // Debug builds only: a file named sync-dry-run in the app's storage turns the GitSync asks into log lines.
+        if (BuildConfig.DEBUG && java.io.File(filesDir, "sync-dry-run").exists()) SyncTriggers.dryRun = true
         // "Add tags for me" moved to Auto in AI service: an old switch that was on turns Auto on, once.
         tracker.scope.launch { runCatching { AutoTag.migrate(this@ObsiTimeApp) } }
         // A vault linked (or changed, or unlinked) anywhere, in the first run or in Settings: read it again. The

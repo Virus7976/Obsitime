@@ -610,6 +610,39 @@ class Tracker(private val app: ObsiTimeApp) {
 
     suspend fun refreshSync(recents: Boolean = false) = work { clearCache(); if (recents) stale = true; refreshNow(recents) }
 
+    /** The file times seen at the last [refreshIfChanged], with the date, so a new day reads again too. */
+    @Volatile private var seenStamp: String? = null
+
+    /**
+     * Reads again when a file the screens show changed since the last look: today's and yesterday's time files, the
+     * shared settings note (Hours writes it) and Waiting. Costs a few file-time lookups when nothing changed, so it
+     * runs every few seconds while the app is on screen and after each sync (core's SyncTriggers). True when it read.
+     */
+    suspend fun refreshIfChanged(): Boolean {
+        if (!_state.value.loaded) return false
+        val (stamp, newest) = withContext(Dispatchers.IO) { runCatching { fileStamp() }.getOrNull() } ?: return false
+        val seen = seenStamp
+        if (stamp == seen) return false
+        seenStamp = stamp
+        // The first look since the app started (often in the background, from an unlock): read only when a file
+        // changed after the last read.
+        if (seen == null && newest <= readMs) return false
+        refreshSync(recents = true)
+        return true
+    }
+
+    /** The files' times with the date, and the newest time. */
+    private fun fileStamp(): Pair<String, Long> {
+        if (!linked) return "phone" to 0L // entries kept on the phone: nothing syncs in
+        val s = vaultStore
+        val today = s.nowPoint().date
+        val paths = listOf(
+            s.sourceFor(today).path, s.sourceFor(TimeDates.addDays(today, -1)).path, TimeShared.SHARED_PATH, TimeStore.WAITING_PATH,
+        ).distinct()
+        val times = paths.map { io.mtime(it) }
+        return today + ":" + times.joinToString(",") to (times.maxOrNull() ?: 0L)
+    }
+
     /**
      * The daily notes folder of the linked vault and how many daily notes are in it, read fresh from Obsidian's
      * settings (for the first run: "Found your daily notes in Daily"). Null with no vault or when it cannot read.

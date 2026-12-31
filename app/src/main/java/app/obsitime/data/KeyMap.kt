@@ -26,6 +26,43 @@ object KeyMap {
         Shortcut("keys", "slash", "These shortcuts", "Ctrl + /"),
     )
 
+    /** A key on one page, no Ctrl needed: how it is written and what it does. */
+    data class PageKey(val shown: String, val what: String)
+
+    /**
+     * The Plan page's own keys, as Hours' Plan today has them. X takes a block out, as in Excalidraw Hotkeys; C marks
+     * it critical. Shown on the page and in Ctrl + / only while a keyboard is plugged in.
+     */
+    val plan: List<PageKey> = listOf(
+        PageKey("N", "Add a block"),
+        PageKey("J  K", "Next and previous block"),
+        PageKey("Enter", "Open the block"),
+        PageKey("Space", "Done"),
+        PageKey("C", "Critical"),
+        PageKey("X  D  Delete", "Take out"),
+        PageKey("+  -", "Longer, shorter"),
+        PageKey("[  ]", "Previous, next day"),
+        PageKey("V", "Day, 3 days or week"),
+        PageKey("T", "Today or tomorrow"),
+        PageKey("Ctrl + Z", "Undo"),
+        PageKey("Esc", "Back"),
+    )
+
+    private val PLAN_KEYS = mapOf(
+        "n" to "add", "j" to "next", "k" to "prev", "space" to "done", "c" to "critical",
+        "x" to "remove", "d" to "remove", "forward_del" to "remove", "del" to "remove",
+        "equals" to "longer", "plus" to "longer", "numpad_add" to "longer", "minus" to "shorter", "numpad_subtract" to "shorter",
+        "left_bracket" to "prevDay", "right_bracket" to "nextDay", "v" to "view", "t" to "flip", "r" to "rate", "escape" to "back",
+    )
+
+    /** The Plan page's action for [key] ("KEYCODE_X" or "x"), or null so it passes on. Ctrl only for Ctrl + Z (undo). */
+    fun planAction(ctrl: Boolean, alt: Boolean, key: String): String? {
+        if (alt) return null
+        val k = key.lowercase().removePrefix("keycode_")
+        if (ctrl) return if (k == "z") "undo" else null
+        return PLAN_KEYS[k]
+    }
+
     /** The shortcuts that still work while a text box has the keyboard: none of them changes any entry. */
     val whileTyping = setOf("search", "keys", "log", "review")
 

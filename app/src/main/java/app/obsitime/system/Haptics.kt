@@ -19,6 +19,11 @@ object Haptics {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    /** A dragged block snapped to the next slot: the lightest tick. */
+    fun snap(view: View) {
+        view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK)
+    }
+
     /** A hold opened a menu. */
     fun hold(view: View) {
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

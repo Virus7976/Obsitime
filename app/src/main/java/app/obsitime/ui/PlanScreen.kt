@@ -1,11 +1,20 @@
 package app.obsitime.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,59 +28,89 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.border
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timelapse
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.obsi.core.time.Day
+import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.BackRow
@@ -85,14 +124,27 @@ import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SheetOrigin
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.Tabular
+import app.obsi.core.ui.hasKeyboard
 import app.obsi.core.ui.pathColour
 import app.obsi.core.ui.selectedFill
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.DayNote
+import app.obsitime.data.KeyMap
 import app.obsitime.data.Plan
+import app.obsitime.data.PlanGrid
 import app.obsitime.system.Haptics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Asks for the plan and Rate the day from anywhere (Today's card, a notification, a key, Rate's "plan tomorrow"):
@@ -103,7 +155,7 @@ object PlanNav {
     val askPlan = MutableStateFlow<Int?>(null)
     fun plan(tomorrow: Boolean = false) { askPlan.value = if (tomorrow) 1 else 0 }
 
-    /** The day the Plan page shows: 0 today, 1 tomorrow. */
+    /** The day the Plan page shows, in days from today: 0 today, 1 tomorrow, -1 yesterday, any number. */
     val day = MutableStateFlow(0)
 
     /** Open Rate the day for this date. */
@@ -111,178 +163,397 @@ object PlanNav {
     fun rate(date: String) { askRate.value = date }
 }
 
-private const val STEP = 30
-private val SlotHeight = 44.dp
-private val HourGutter = 56.dp
-private val LENGTHS = listOf(30, 60, 90, 120, 150, 180, 240)
+private val HourGutter = 52.dp
+private const val DAY = TimeDates.DAY
+
+/** One slot's height: a tap target of its own at 30 and 60 minutes, still a finger wide at 15. */
+private fun slotHeight(slot: Int): Dp = when (slot) { 15 -> 30.dp; 60 -> 60.dp; else -> 44.dp }
 
 /** "09:00 – 10:30". */
 private fun span(p: Plan.Item) = "${TimeDates.hhmm(p.start)} – ${TimeDates.hhmm(p.end)}"
 
 private fun leaf(path: String) = TimePaths.leafOf(path).ifEmpty { path }
 
-/** [old] taken out and [new] put in its place (what it covers is cut back), keeping its tick. */
-private fun replaced(plan: List<Plan.Item>, old: Plan.Item, new: Plan.Item): List<Plan.Item> {
-    val added = Plan.add(plan - old, new.path, new.start, new.end - new.start, new.critical)
-    return if (!new.done) added else Plan.join(added.map { if (it.start == new.start && TimePaths.keyOf(it.path) == TimePaths.keyOf(new.path)) it.copy(done = true) else it })
+private fun blocks(n: Int) = if (n == 1) "1 block" else "$n blocks"
+
+/** A block on the grid: its day and its start (a block's start is unique within its day). */
+private data class Sel(val date: String, val start: Int)
+
+/** Where to plan a new block, once its path is picked. */
+private data class Pick(val date: String, val start: Int, val len: Int)
+
+/** What a finger is doing on the grid right now. */
+private sealed interface GridDrag {
+    data class Create(val date: String, val anchor: Int, val start: Int, val end: Int) : GridDrag
+    data class Move(val from: String, val to: String, val item: Plan.Item, val grab: Int, val start: Int) : GridDrag
+    data class Resize(val date: String, val item: Plan.Item, val top: Boolean, val now: Plan.Item) : GridDrag
 }
 
+private val VIEWS = listOf(PlanGrid.DAY_VIEW to "Day", PlanGrid.THREE_DAYS to "3 days", PlanGrid.WEEK to "Week")
+
+/** "Dec 29 – Jan 4". */
+private fun rangeTitle(a: String, b: String): String {
+    val f = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    val x = TimeDates.parseYmd(a) ?: return a
+    val y = TimeDates.parseYmd(b) ?: return b
+    return "${x.format(f)} – ${y.format(f)}"
+}
+
+/** "today", "tomorrow" or "Sat, Jan 2", to sit inside a sentence. */
+private fun dayWords(date: String, today: String): String =
+    dayTitle(date, today).let { if (it == "Today" || it == "Tomorrow" || it == "Yesterday") it.lowercase() else it }
+
+private fun utcMillis(date: String): Long? = TimeDates.parseYmd(date)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+private fun ymdOfUtc(ms: Long): String = TimeDates.ymd(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate())
+
 /**
- * Plan today (or tomorrow), the phone's twin of Hours' Plan today. The day in half hours with the now line; tap a
- * free half hour (or Add a block) to plan a path there, tap a block to tick it, mark it critical, move it, change
- * its length or path, or take it out. Every change goes into the daily note at once, with Undo. "Same as
- * yesterday" and "Fill with my usual day" fill only the free time from now on.
+ * Plan any day, the phone's twin of Hours' Plan today. A day in slots with the now line, or 3 days or a week side
+ * by side (Settings › Plan). Touch first, like a calendar app: tap free time or Add a block to plan a path there;
+ * hold free time and drag to plan over the dragged range; hold a block and drag it to move it (to another day in the
+ * 3 day and week views); a held block shows handles to drag its start and end, and a bar to tick it, mark it
+ * critical, copy it or take it out. Swipe sideways for the next or last day; the date opens a calendar. Every change
+ * goes into that day's daily note at once (made as Hours makes it when missing), with Undo.
  *
- * Keys (Hours' keys where it has them): Tab and the arrows move between half hours and blocks, J and K jump from
- * block to block, Enter opens one, Space ticks it, X marks it critical, + and - change its length, D takes it out,
- * N adds a block, T flips today and tomorrow, R rates the day, Ctrl + Z undoes the last change, Esc goes back.
+ * Keys (Hours' keys where it has them, see [KeyMap.plan]): Tab and the arrows move between slots and blocks, J and
+ * K jump from block to block, Enter opens one, Space ticks it, C marks it critical, X, D or Delete take it out, + and
+ * - change its length, [ and ] go a day back or on, V changes the view, T flips today and tomorrow, R rates the day,
+ * Ctrl + Z undoes the last change, Esc goes back.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlanScreen(say: Say, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
+    val phone by app.phone.state.collectAsState()
     val offset by PlanNav.day.collectAsState()
     val today = s.today?.date ?: todayYmd()
     val date = TimeDates.addDays(today, offset)
     val isToday = offset == 0
     val tick = rememberTickState(60_000L)
-    val nowMin = if (isToday) minuteNow(tick.value) else -1
+    val nowToday = minuteNow(tick.value)
     val tracker = app.tracker
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view0 = androidx.compose.ui.platform.LocalView.current
+    val ui = rememberCoroutineScope()
 
-    var plan by remember(date) { mutableStateOf<List<Plan.Item>?>(null) }
-    var yesterday by remember(date) { mutableStateOf<List<Plan.Item>>(emptyList()) }
+    // Settings › Plan, read safely: a hand-edited file never breaks the grid.
+    val slot = phone.planSlot.takeIf { it in PlanGrid.SLOTS } ?: 30
+    val defLen = phone.planLength.coerceIn(5, 240)
+    val ahead = phone.planAhead
+    var view by rememberSaveable { mutableStateOf(phone.planView.takeIf { v -> VIEWS.any { it.first == v } } ?: PlanGrid.DAY_VIEW) }
+    // The view a day was opened from (a day header in the week), so Back returns there.
+    var cameFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    val dayView = view == PlanGrid.DAY_VIEW
+    val dates = remember(view, date, phone.planWeekMonday) { PlanGrid.visibleDates(view, date, phone.planWeekMonday) }
+
+    // Today starts from what the tracker already read, so the page opens with the day in place.
+    val plans = remember { mutableStateMapOf<String, List<Plan.Item>>().apply { if (s.loaded) put(today, s.plan) } }
     var rating by remember(date) { mutableStateOf<DayNote.Rating?>(null) }
-    // Today follows the tracker (the desktop may change it); tomorrow is read when it opens and after each change.
-    LaunchedEffect(date, if (isToday) s.plan else null, if (isToday) s.rating else null) {
-        plan = runCatching { tracker.readPlan(date) }.getOrDefault(emptyList())
+    // Today follows the tracker (the desktop may change it); other days are read when they show and after each change.
+    LaunchedEffect(dates, s.plan, s.rating) {
+        for (d in dates) runCatching { tracker.readPlan(d) }.onSuccess { plans[d] = it }.onFailure { if (d !in plans) plans[d] = emptyList() }
         rating = if (isToday) s.rating else null
     }
+    var yesterday by remember(date) { mutableStateOf<List<Plan.Item>>(emptyList()) }
     LaunchedEffect(date) { yesterday = runCatching { tracker.readPlan(TimeDates.addDays(date, -1)) }.getOrDefault(emptyList()) }
-    val history = remember(date) { ArrayList<List<Plan.Item>>() }
+    // Undo: each entry is the plans of the days one change touched, as they were before it.
+    val history = remember { ArrayList<Map<String, List<Plan.Item>>>() }
 
-    fun write(next: List<Plan.Item>) {
+    fun write(d: String, next: List<Plan.Item>) {
         tracker.scope.launch {
-            runCatching { tracker.savePlan(date, next) }.onFailure { e ->
+            runCatching { tracker.savePlan(d, next) }.onFailure { e ->
                 say.show(e.message?.takeIf { it.length < 120 } ?: "Plan not saved")
-                plan = runCatching { tracker.readPlan(date) }.getOrNull()
+                runCatching { tracker.readPlan(d) }.onSuccess { plans[d] = it }
             }
         }
     }
+    fun apply(changes: Map<String, List<Plan.Item>>) = changes.forEach { (d, p) -> plans[d] = p; write(d, p) }
     fun undo() {
         val last = history.removeLastOrNull() ?: run { say.show("Nothing to undo"); return }
-        plan = last
-        write(last)
+        apply(last)
     }
-    /** Saves [next] at once, with Undo on the notice that says [said]. */
-    fun change(next: List<Plan.Item>, said: String) {
-        val before = plan ?: return
-        if (next == before) return
+    /** Saves [changes] (plans by date) at once, with Undo on the notice that says [said]. */
+    fun changeAll(changes: Map<String, List<Plan.Item>>, said: String) {
+        val before = changes.keys.associateWith { plans[it].orEmpty() }
+        if (changes.all { (d, p) -> before[d] == p }) return
         history += before
-        plan = next
-        write(next)
-        say.show(said, "Undo") { if (history.lastOrNull() == before) undo() else { plan = before; write(before) } }
+        apply(changes)
+        say.show(said, "Undo") { if (history.lastOrNull() === before) undo() else apply(before) }
     }
+    fun change(d: String, next: List<Plan.Item>, said: String) = changeAll(mapOf(d to next), said)
 
-    // The pickers and the block's sheet.
-    var pickAt by remember { mutableStateOf<Int?>(null) }
-    var repath by remember { mutableStateOf<Plan.Item?>(null) }
-    var open by remember { mutableStateOf<Plan.Item?>(null) }
-    val bounds = remember { mutableStateMapOf<Int, Rect>() }
+    // The pickers, the block's sheet, the block that is held (handles and its bar) and a drag in progress.
+    var pick by remember { mutableStateOf<Pick?>(null) }
+    var repath by remember { mutableStateOf<Pair<String, Plan.Item>?>(null) }
+    var open by remember { mutableStateOf<Pair<String, Plan.Item>?>(null) }
+    var selected by remember { mutableStateOf<Sel?>(null) }
+    var drag by remember { mutableStateOf<GridDrag?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var viewMenu by remember { mutableStateOf(false) }
+    val bounds = remember { mutableStateMapOf<Sel, Rect>() }
     val origin = remember { SheetOrigin() }
-    fun openBlock(p: Plan.Item) { origin.bounds = bounds[p.start]; open = p }
+    fun openBlock(d: String, p: Plan.Item) { origin.bounds = bounds[Sel(d, p.start)]; selected = null; open = d to p }
 
-    val cur = plan.orEmpty()
-    val from = if (nowMin < 0) 0 else (nowMin / STEP) * STEP
+    val cur = plans[date].orEmpty()
+    val nowMin = if (isToday) nowToday else -1
+    val from = if (nowMin < 0) 0 else (nowMin / slot) * slot
     val yFree = remember(cur, yesterday, from) { Plan.placeFree(cur, yesterday.map { it.copy(done = false) }, from).size - cur.size }
-    val usual = remember(date, s.rows, s.today) {
+    val usual = remember(date, s.rows, s.today, slot) {
         runCatching {
             val slots = tracker.usualSlots(date).sortedBy { it.minute }
-            Plan.usualBlocks(slots.map { it.path to it.minute }, { p -> tracker.usualFor(p)?.median ?: 60 }, STEP)
+            Plan.usualBlocks(slots.map { it.path to it.minute }, { p -> tracker.usualFor(p)?.median ?: 60 }, slot)
         }.getOrDefault(emptyList())
     }
     val uFree = remember(cur, usual, from) { Plan.placeFree(cur, usual, from).size - cur.size }
-    val dayName = if (isToday) "yesterday" else "today"
-    val score = Plan.score(cur, if (isToday) s.today else null)
+    val dayName = if (isToday) "yesterday" else "the day before"
 
-    fun addAt(m: Int) { pickAt = m }
-    fun addNext() = addAt(Plan.nextFree(cur, if (isToday) nowMin else 7 * 60, STEP))
+    fun canCreate(d: String) = PlanGrid.canPlan(today, d, ahead)
+    fun tooFar() {
+        Haptics.no(view0)
+        say.show(if (ahead == 1) "Plan ahead is set to tomorrow in Settings › Plan" else "Plan ahead is set to $ahead days in Settings › Plan")
+    }
+
+    // Moving between days: a swipe, the arrows, a date from the calendar, [ and ].
+    val slide = remember { Animatable(0f) }
+    var pageWidth by remember { mutableIntStateOf(1) }
+    fun goTo(d: String, fromRight: Boolean? = null): Boolean {
+        val firstShown = PlanGrid.visibleDates(view, d, phone.planWeekMonday).first()
+        if (!PlanGrid.canPlan(today, firstShown, ahead)) { tooFar(); return false }
+        selected = null
+        PlanNav.day.value = PlanGrid.daysBetween(today, d)
+        // The new day slides in from the side it came from.
+        val dir = fromRight ?: (PlanGrid.daysBetween(date, d) > 0)
+        ui.launch { slide.snapTo(if (dir) pageWidth * 0.25f else -pageWidth * 0.25f); slide.animateTo(0f) }
+        return true
+    }
+    fun shift(n: Int) = goTo(TimeDates.addDays(date, n * PlanGrid.span(view)), fromRight = n > 0)
+    fun openDay(d: String) {
+        cameFrom = view
+        view = PlanGrid.DAY_VIEW
+        selected = null
+        PlanNav.day.value = PlanGrid.daysBetween(today, d)
+    }
+    fun goBack() {
+        val back = cameFrom
+        when {
+            selected != null -> selected = null
+            back != null -> { view = back; cameFrom = null }
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = selected != null || cameFrom != null) { goBack() }
+
+    fun addAt(d: String, m: Int) {
+        // With a block held, a tap on free time lets it go first.
+        if (selected != null) { selected = null; return }
+        if (!canCreate(d)) { tooFar(); return }
+        pick = Pick(d, m, minOf(defLen, DAY - m))
+    }
+    fun addNext() {
+        val m = Plan.nextFree(cur, if (isToday) nowMin else phone.planDayStart.coerceIn(0, 23) * 60, slot)
+        selected = null
+        if (!canCreate(date)) { tooFar(); return }
+        pick = Pick(date, m, minOf(defLen, DAY - m))
+    }
+
+    /** One action on a block: from its bar, TalkBack, or a key. */
+    fun act(d: String, p: Plan.Item, a: String) {
+        val list = plans[d] ?: return
+        val len = p.end - p.start
+        val name = leaf(p.path)
+        when (a) {
+            "done" -> change(d, list.map { if (it == p) it.copy(done = !p.done) else it }, if (p.done) "Not done" else "Done: $name")
+            "critical" -> change(d, list.map { if (it == p) it.copy(critical = !p.critical) else it }, if (p.critical) "Not critical" else "Critical: $name")
+            "remove" -> { if (selected == Sel(d, p.start)) selected = null; change(d, list - p, "Took out $name") }
+            "duplicate" -> {
+                val next = PlanGrid.duplicate(list, p, slot)
+                if (next == null) say.show("No free time after it") else {
+                    change(d, next, "Copied $name")
+                    next.firstOrNull { it.start >= p.end && TimePaths.keyOf(it.path) == TimePaths.keyOf(p.path) }?.let { selected = Sel(d, it.start) }
+                }
+            }
+            "open" -> openBlock(d, p)
+            "earlier", "later" -> {
+                val st = (p.start + if (a == "later") slot else -slot).coerceIn(0, DAY - len)
+                if (st != p.start) {
+                    change(d, PlanGrid.replaced(list, p, p.copy(start = st, end = st + len)), "Moved to ${TimeDates.hhmm(st)}")
+                    if (selected != null) selected = Sel(d, st)
+                }
+            }
+            "longer" -> if (p.end < DAY) change(d, PlanGrid.replaced(list, p, p.copy(end = minOf(DAY, p.end + slot))), "$name for ${TimeDates.duration(minOf(DAY, p.end + slot) - p.start)}")
+            "shorter" -> if (len > slot) change(d, PlanGrid.replaced(list, p, p.copy(end = p.end - slot)), "$name for ${TimeDates.duration(len - slot)}")
+            "prevDay", "nextDay" -> {
+                val to = TimeDates.addDays(d, if (a == "nextDay") 1 else -1)
+                if (!canCreate(to)) { tooFar(); return }
+                // The other day is read fresh: it may not be on screen.
+                ui.launch {
+                    val target = runCatching { tracker.readPlan(to) }.getOrNull() ?: return@launch
+                    val changes = PlanGrid.moveAcross(plans + (to to target), d, to, p, p.start)
+                    changeAll(changes, "Moved $name to ${dayWords(to, today)}")
+                    if (selected != null) selected = if (to in dates) Sel(to, p.start) else null
+                }
+            }
+        }
+    }
+
+    /** A drag let go: a new block's path picker, or the block moved or resized. */
+    fun drop(g: GridDrag) {
+        when (g) {
+            is GridDrag.Create -> {
+                // A hold with no drag plans the default length; a drag plans what it covered.
+                val len = if (g.end - g.start <= slot) minOf(defLen, DAY - g.start) else g.end - g.start
+                pick = Pick(g.date, g.start, len)
+            }
+            is GridDrag.Move -> {
+                if (g.to == g.from && g.start == g.item.start) { selected = Sel(g.from, g.item.start); return }
+                if (!canCreate(g.to)) { tooFar(); return }
+                changeAll(
+                    PlanGrid.moveAcross(plans, g.from, g.to, g.item, g.start),
+                    if (g.to == g.from) "Moved to ${TimeDates.hhmm(g.start)}" else "Moved to ${dayWords(g.to, today)} ${TimeDates.hhmm(g.start)}",
+                )
+                selected = Sel(g.to, g.start)
+                Haptics.start(view0)
+            }
+            is GridDrag.Resize -> {
+                val list = plans[g.date] ?: return
+                if (g.now != g.item) {
+                    change(g.date, PlanGrid.replaced(list, g.item, g.now), "${leaf(g.item.path)} ${span(g.now)}")
+                }
+                selected = Sel(g.date, g.now.start)
+            }
+        }
+    }
 
     val focus = remember { FocusRequester() }
-    // The half hour or block the keyboard is on, and a way to put the keyboard on any block.
-    var cursor by remember(date) { mutableStateOf<Int?>(null) }
-    val blockFocus = remember(date) { HashMap<Int, FocusRequester>() }
-    fun focusBlock(p: Plan.Item?) { p?.let { runCatching { blockFocus[it.start]?.requestFocus() } } }
-    val onBlock = cur.firstOrNull { it.start == cursor }
+    // The slot or block the keyboard is on, and a way to put the keyboard on any block.
+    var cursor by remember(date) { mutableStateOf<Sel?>(null) }
+    val blockFocus = remember { HashMap<Sel, FocusRequester>() }
+    fun focusBlock(k: Sel?) { k?.let { runCatching { blockFocus[it]?.requestFocus() } } }
+    val order = dates.flatMap { d -> plans[d].orEmpty().map { Sel(d, it.start) } }
+    fun itemOf(k: Sel?): Plan.Item? = k?.let { plans[it.date]?.firstOrNull { p -> p.start == it.start } }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    // The score of what shows: the day, or the days side by side.
+    val shownPlans = dates.flatMap { plans[it].orEmpty() }
+    val score = if (dayView) Plan.score(cur, if (isToday) s.today else null) else Plan.score(shownPlans, null)
+    val title = when {
+        !dayView -> "Plan ${rangeTitle(dates.first(), dates.last())}"
+        isToday -> "Plan today"
+        offset == 1 -> "Plan tomorrow"
+        else -> "Plan ${dayWords(date, today)}"
+    }
 
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || open != null || pickAt != null || repath != null) return@onPreviewKeyEvent false
-                when {
-                    e.isCtrlPressed && e.key == Key.Z -> { undo(); true }
-                    e.isCtrlPressed -> false
-                    e.key == Key.N -> { addNext(); true }
-                    e.key == Key.T -> { PlanNav.day.value = if (isToday) 1 else 0; true }
-                    e.key == Key.R && isToday -> { PlanNav.rate(today); true }
-                    e.key == Key.Escape -> { onBack(); true }
-                    // The day's keys, as in Hours' Plan today: J and K walk the blocks, Space ticks one, X marks it
-                    // critical, + and - change its length by half an hour, D or Delete takes it out.
-                    e.key == Key.J -> { focusBlock(cur.firstOrNull { it.start > (cursor ?: -1) } ?: cur.firstOrNull()); true }
-                    e.key == Key.K -> { focusBlock(cur.lastOrNull { it.start < (cursor ?: TimeDates.DAY) } ?: cur.lastOrNull()); true }
-                    onBlock == null -> false
-                    e.key == Key.Spacebar -> { change(cur.map { if (it == onBlock) it.copy(done = !it.done) else it }, if (onBlock.done) "Not done" else "Done: ${leaf(onBlock.path)}"); true }
-                    e.key == Key.X -> { change(cur.map { if (it == onBlock) it.copy(critical = !it.critical) else it }, if (onBlock.critical) "Not critical" else "Critical: ${leaf(onBlock.path)}"); true }
-                    e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> {
-                        change(replaced(cur, onBlock, onBlock.copy(end = minOf(TimeDates.DAY, onBlock.end + STEP))), "${leaf(onBlock.path)} for ${TimeDates.duration(onBlock.end + STEP - onBlock.start)}"); true
+                if (e.type != KeyEventType.KeyDown || open != null || pick != null || repath != null || picking) return@onPreviewKeyEvent false
+                val a = KeyMap.planAction(e.isCtrlPressed, e.isAltPressed, android.view.KeyEvent.keyCodeToString(e.nativeKeyEvent.keyCode))
+                    ?: return@onPreviewKeyEvent false
+                val k = cursor ?: selected
+                val onBlock = itemOf(k)
+                when (a) {
+                    "undo" -> undo()
+                    "add" -> addNext()
+                    "flip" -> { view = PlanGrid.DAY_VIEW; goTo(TimeDates.addDays(today, if (isToday) 1 else 0)) }
+                    "rate" -> if (isToday) PlanNav.rate(today) else return@onPreviewKeyEvent false
+                    "back" -> goBack()
+                    "prevDay" -> shift(-1)
+                    "nextDay" -> shift(1)
+                    "view" -> { view = VIEWS[(VIEWS.indexOfFirst { it.first == view } + 1) % VIEWS.size].first; cameFrom = null }
+                    "next" -> {
+                        val i = order.indexOf(k)
+                        focusBlock((if (i >= 0) order.getOrNull(i + 1) else order.firstOrNull { k == null || it.date > k.date || (it.date == k.date && it.start > k.start) }) ?: order.firstOrNull())
                     }
-                    e.key == Key.Minus || e.key == Key.NumPadSubtract -> {
-                        if (onBlock.end - onBlock.start > STEP) change(replaced(cur, onBlock, onBlock.copy(end = onBlock.end - STEP)), "${leaf(onBlock.path)} for ${TimeDates.duration(onBlock.end - STEP - onBlock.start)}"); true
+                    "prev" -> {
+                        val i = order.indexOf(k)
+                        focusBlock((if (i >= 0) order.getOrNull(i - 1) else order.lastOrNull { k == null || it.date < k.date || (it.date == k.date && it.start < k.start) }) ?: order.lastOrNull())
                     }
-                    e.key == Key.D || e.key == Key.Delete -> { change(cur - onBlock, "Took out ${leaf(onBlock.path)}"); true }
-                    else -> false
+                    else -> { if (onBlock == null || k == null) return@onPreviewKeyEvent false; act(k.date, onBlock, a) }
                 }
+                true
             }
             .focusRequester(focus).focusable(),
     ) {
         BackRow(
-            if (isToday) "Plan today" else "Plan tomorrow", onBack,
+            title, ::goBack,
             subtitle = when {
+                !dates.all { it in plans } -> "Reading the daily note"
                 score.planned == 0 -> "Nothing planned yet"
-                isToday && score.done > 0 -> "${TimeDates.duration(score.planned)} planned · ${score.percent}% kept"
+                dayView && isToday && score.done > 0 -> "${TimeDates.duration(score.planned)} planned · ${score.percent}% kept"
                 score.critical > 0 -> "${TimeDates.duration(score.planned)} planned · ${TimeDates.duration(score.critical)} critical"
                 else -> "${TimeDates.duration(score.planned)} planned"
             },
         )
-        DayChoice(isToday) { PlanNav.day.value = if (it) 0 else 1 }
-        Box(Modifier.weight(1f)) {
+        DayBar(
+            label = if (dayView) dayTitle(date, today) else rangeTitle(dates.first(), dates.last()),
+            viewLabel = VIEWS.firstOrNull { it.first == view }?.second ?: "Day",
+            onPrev = { shift(-1) }, onNext = { shift(1) }, onPickDate = { picking = true },
+            onView = { viewMenu = true }, menuOpen = viewMenu, onMenuDismiss = { viewMenu = false },
+            views = VIEWS, picked = view, onPickView = { v -> viewMenu = false; view = v; cameFrom = null; selected = null },
+        )
+        if (!dayView) DayHeaders(dates, today, date) { openDay(it) }
+        Box(
+            Modifier.weight(1f).onSizeChanged { pageWidth = maxOf(1, it.width) }
+                // Swipe sideways for the next or last day (or 3 days, or week). The page follows the finger a little.
+                .pointerInput(view, date) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = {
+                            val far = size.width * 0.22f
+                            val moved = when {
+                                dx < -far -> shift(1)
+                                dx > far -> shift(-1)
+                                else -> false
+                            }
+                            if (!moved) ui.launch { slide.animateTo(0f) }
+                        },
+                        onDragCancel = { ui.launch { slide.animateTo(0f) } },
+                    ) { change, amount ->
+                        change.consume()
+                        dx += amount
+                        ui.launch { slide.snapTo(dx * 0.5f) }
+                    }
+                },
+        ) {
             val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = Space.gutter).navigationBarsPadding().padding(bottom = 112.dp)) {
-                if (yFree > 0 || uFree > 0) GroupCard(Modifier.padding(top = Space.s)) {
+            var viewportH by remember { mutableIntStateOf(0) }
+            Column(
+                Modifier.fillMaxSize().onSizeChanged { viewportH = it.height }
+                    .graphicsLayer { translationX = slide.value; alpha = 1f - minOf(0.5f, abs(slide.value) / pageWidth) }
+                    .verticalScroll(scroll).padding(horizontal = Space.gutter).navigationBarsPadding().padding(bottom = 112.dp),
+            ) {
+                if (dayView && (yFree > 0 || uFree > 0) && canCreate(date)) GroupCard(Modifier.padding(top = Space.s)) {
                     if (yFree > 0) ListRow("Same as $dayName", icon = Icons.Rounded.ContentCopy, value = blocks(yFree), onClick = {
-                        change(Plan.placeFree(cur, yesterday.map { it.copy(done = false) }, from), "${blocks(yFree)} from $dayName")
+                        change(date, Plan.placeFree(cur, yesterday.map { it.copy(done = false) }, from), "${blocks(yFree)} from $dayName")
                     })
                     if (uFree > 0) ListRow("Fill with my usual day", icon = Icons.Rounded.Repeat, value = blocks(uFree), onClick = {
-                        change(Plan.placeFree(cur, usual, from), "${blocks(uFree)} from your usual day")
+                        change(date, Plan.placeFree(cur, usual, from), "${blocks(uFree)} from your usual day")
                     })
                 }
-                if (plan != null) Timeline(
-                    plan = cur, day = if (isToday) s.today else null, nowMin = nowMin, rows = s.rows,
-                    onSlot = ::addAt, onBlock = ::openBlock,
-                    onFocus = { m, on -> if (on) cursor = m else if (cursor == m) cursor = null }, focusOf = { m -> blockFocus.getOrPut(m) { FocusRequester() } },
-                    scroll = scroll,
-                    onBounds = { p, r -> bounds[p.start] = r },
-                )
-                // With a keyboard plugged in, the page's keys, so none has to be guessed.
-                if (androidx.compose.ui.platform.LocalConfiguration.current.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY) Text(
-                    "N add · J K next and back · Enter open · Space done · X critical · + - length · D take out · T today or tomorrow · Ctrl+Z undo",
+                if (dates.all { it in plans }) {
+                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans, if (today in dates) nowToday else -1)
+                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans, first)
+                    PlanGridView(
+                        dates = dates, plans = plans, today = today, todayDay = s.today, nowToday = nowToday, rows = s.rows,
+                        slot = slot, first = first, last = last, showNow = phone.planNowLine, showTracked = phone.planTracked,
+                        selected = selected, drag = drag, scroll = scroll, viewportHeight = viewportH,
+                        onDrag = { drag = it; (it as? GridDrag.Move)?.let { m -> selected = Sel(m.from, m.item.start) }; (it as? GridDrag.Resize)?.let { r -> selected = Sel(r.date, r.item.start) } },
+                        onDrop = { drag = null; drop(it) },
+                        onSlot = ::addAt, onBlock = ::openBlock, onAction = ::act, canCreate = ::canCreate, onTooFar = ::tooFar,
+                        onOpenDay = ::openDay,
+                        onFocus = { k, on -> if (on) cursor = k else if (cursor == k) cursor = null },
+                        focusOf = { k -> blockFocus.getOrPut(k) { FocusRequester() } },
+                        onBounds = { k, r -> bounds[k] = r },
+                    )
+                }
+                // Only with a keyboard plugged in: the page's keys, so none has to be guessed.
+                if (hasKeyboard()) Text(
+                    KeyMap.plan.joinToString(" · ") { "${it.shown} ${it.what.lowercase()}" },
                     Modifier.padding(top = Space.m, start = Space.xs, end = Space.xs),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // As on the time log and in Hours: from the rate time on, or once rated.
-                if (isToday && (rating != null || nowMin >= s.rateAt)) GroupCard(Modifier.padding(top = Space.m)) {
+                if (dayView && isToday && (rating != null || nowMin >= s.rateAt)) GroupCard(Modifier.padding(top = Space.m)) {
                     val r = rating
                     ListRow(
                         if (r == null) "Rate the day" else "Day rated", icon = Icons.Rounded.Star,
@@ -297,29 +568,49 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
         PillButton("Add a block", { addNext() }, Modifier.navigationBarsPadding().padding(horizontal = Space.gutter, vertical = Space.m))
     }
 
-    pickAt?.let { m ->
+    if (picking) {
+        val st = rememberDatePickerState(
+            initialSelectedDateMillis = utcMillis(date),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = PlanGrid.canPlan(today, ymdOfUtc(utcTimeMillis), ahead)
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = { TextButton(onClick = { picking = false; st.selectedDateMillis?.let { goTo(ymdOfUtc(it)) } }) { Text("Open") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { picking = false; goTo(today) }) { Text("Today") }
+                    TextButton(onClick = { picking = false }) { Text("Cancel") }
+                }
+            },
+        ) { DatePicker(st) }
+    }
+
+    pick?.let { k ->
         PathPickerSheet(
-            title = "Plan ${TimeDates.hhmm(m)}",
+            title = "Plan ${if (k.date == today) "" else dayWords(k.date, today) + " "}${TimeDates.hhmm(k.start)} – ${TimeDates.hhmm(minOf(DAY, k.start + k.len))}",
             known = s.known,
-            recents = remember(s.recents, usual, m) {
+            recents = remember(s.recents, usual, k) {
                 // What you usually do from about then first, then the recents.
-                (usual.filter { it.start >= m - 60 }.map { it.path } + s.next + s.recents).distinctBy { TimePaths.keyOf(it) }
+                (usual.filter { it.start >= k.start - 60 }.map { it.path } + s.next + s.recents).distinctBy { TimePaths.keyOf(it) }
             },
             rows = s.rows,
-            onDismiss = { pickAt = null },
+            onDismiss = { pick = null },
             onPick = { path, _ ->
-                pickAt = null
+                pick = null
                 val clean = TimePaths.cleanPath(path)
                 if (clean.isEmpty()) return@PathPickerSheet
-                val next = Plan.add(cur, clean, m, STEP, false)
-                change(next, "Planned ${leaf(clean)} at ${TimeDates.hhmm(m)}")
-                Haptics.start(view)
-                // Straight on to its length and the rest, from the block just made.
-                next.firstOrNull { it.start <= m && m < it.end && TimePaths.keyOf(it.path) == TimePaths.keyOf(clean) }?.let { open = it }
+                val list = plans[k.date].orEmpty()
+                val next = Plan.add(list, clean, k.start, k.len, false)
+                change(k.date, next, "Planned ${leaf(clean)} at ${TimeDates.hhmm(k.start)}")
+                Haptics.start(view0)
+                // The new block is held: drag its handles to change its length, or use its bar.
+                next.firstOrNull { it.start <= k.start && k.start < it.end && TimePaths.keyOf(it.path) == TimePaths.keyOf(clean) }?.let { selected = Sel(k.date, it.start) }
             },
         )
     }
-    repath?.let { p ->
+    repath?.let { (d, p) ->
         PathPickerSheet(
             title = "Change ${leaf(p.path)}",
             known = s.known, recents = s.recents, rows = s.rows,
@@ -327,21 +618,22 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
             onPick = { path, _ ->
                 repath = null
                 val clean = TimePaths.cleanPath(path)
-                if (clean.isNotEmpty()) change(replaced(cur, p, p.copy(path = clean)), "Changed to ${leaf(clean)}")
+                if (clean.isNotEmpty()) change(d, PlanGrid.replaced(plans[d].orEmpty(), p, p.copy(path = clean)), "Changed to ${leaf(clean)}")
             },
         )
     }
-    open?.let { p0 ->
+    open?.let { (d, p0) ->
         // The block as it is now (a change made from the sheet shows in it).
-        val p = cur.firstOrNull { it.start == p0.start && it.path == p0.path } ?: p0
+        val list = plans[d].orEmpty()
+        val p = list.firstOrNull { it.start == p0.start && it.path == p0.path } ?: p0
         CompositionLocalProvider(LocalSheetOrigin provides origin) {
             BlockSheet(
-                p, canStart = isToday,
+                p, canStart = d == today,
                 onDismiss = { open = null },
-                onDone = { change(cur.map { if (it == p) it.copy(done = !p.done) else it }, if (p.done) "Not done" else "Done: ${leaf(p.path)}") },
-                onCritical = { change(cur.map { if (it == p) it.copy(critical = !p.critical) else it }, if (p.critical) "Not critical" else "Critical: ${leaf(p.path)}") },
+                onDone = { act(d, p, "done") },
+                onCritical = { act(d, p, "critical") },
                 onStart = {
-                    Haptics.start(view)
+                    Haptics.start(view0)
                     tracker.scope.launch {
                         runCatching { tracker.startWithUndo(p.path) }
                             .onSuccess { u -> if (u != null) say.show("Started ${leaf(p.path)}", "Undo") { tracker.undoStart(u) } }
@@ -350,108 +642,545 @@ fun PlanScreen(say: Say, onBack: () -> Unit) {
                 },
                 onStartAt = { m ->
                     val len = p.end - p.start
-                    val start = m.coerceIn(0, TimeDates.DAY - 5)
-                    change(replaced(cur, p, p.copy(start = start, end = start + len)), "Moved to ${TimeDates.hhmm(start)}")
+                    val start = m.coerceIn(0, DAY - 5)
+                    change(d, PlanGrid.replaced(list, p, p.copy(start = start, end = start + len)), "Moved to ${TimeDates.hhmm(start)}")
                 },
-                onLength = { len -> change(replaced(cur, p, p.copy(end = p.start + len)), "${leaf(p.path)} for ${TimeDates.duration(len)}") },
-                onPath = { repath = p },
-                onRemove = { change(cur - p, "Took out ${leaf(p.path)}") },
+                onLength = { len -> change(d, PlanGrid.replaced(list, p, p.copy(end = p.start + len)), "${leaf(p.path)} for ${TimeDates.duration(len)}") },
+                onDuplicate = { open = null; act(d, p, "duplicate") },
+                onPath = { repath = d to p },
+                onRemove = { act(d, p, "remove") },
             )
         }
     }
 }
 
-private fun blocks(n: Int) = if (n == 1) "1 block" else "$n blocks"
+/** "Today, picked" between the arrows: the date opens a calendar; the view (Day, 3 days, Week) at the right. */
+@Composable
+private fun DayBar(
+    label: String,
+    viewLabel: String,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onPickDate: () -> Unit,
+    onView: () -> Unit,
+    menuOpen: Boolean,
+    onMenuDismiss: () -> Unit,
+    views: List<Pair<String, String>>,
+    picked: String,
+    onPickView: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.gutter, top = Space.xs, bottom = Space.xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        IconButton(onPrev, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back a day") }
+        Row(
+            Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(scheme.surfaceContainerHigh)
+                .clickable(onClickLabel = "Pick a date", onClick = onPickDate).padding(horizontal = Space.m),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp), tint = scheme.primary)
+            Text(label, Modifier.padding(start = Space.s), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onNext, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "On a day") }
+        Box {
+            Row(
+                Modifier.heightIn(min = 44.dp).clip(CircleShape).background(selectedFill())
+                    .clickable(onClickLabel = "Change the view", onClick = onView).padding(start = Space.m, end = Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(viewLabel, style = MaterialTheme.typography.titleSmall, color = scheme.primary)
+                Icon(Icons.Rounded.ArrowDropDown, null, tint = scheme.primary)
+            }
+            DropdownMenu(menuOpen, onMenuDismiss) {
+                views.forEach { (id, name) ->
+                    DropdownMenuItem(
+                        text = { Text(name, color = if (id == picked) scheme.primary else scheme.onSurface) },
+                        onClick = { onPickView(id) },
+                        trailingIcon = if (id == picked) ({ Icon(Icons.Rounded.Check, "Picked", tint = scheme.primary) }) else null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The days side by side: weekday and date, today in the accent; a tap opens that day on its own. */
+@Composable
+private fun DayHeaders(dates: List<String>, today: String, picked: String, onOpen: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = Space.gutter + HourGutter, end = Space.gutter, bottom = Space.xs)) {
+        dates.forEach { d ->
+            val ld = TimeDates.parseYmd(d)
+            val wd = ld?.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).orEmpty()
+            val isToday = d == today
+            Column(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.thumb))
+                    .clickable(onClickLabel = "Open ${dayTitle(d, today)}") { onOpen(d) }
+                    .semantics(mergeDescendants = true) { contentDescription = dayTitle(d, today) + if (d == picked) ", picked" else "" },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(wd, style = MaterialTheme.typography.labelSmall, color = if (isToday) scheme.primary else scheme.onSurfaceVariant, maxLines = 1)
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(if (isToday) scheme.primary else androidx.compose.ui.graphics.Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        (ld?.dayOfMonth ?: 0).toString(), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = Tabular),
+                        color = if (isToday) scheme.onPrimary else scheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Everything a gesture on the grid reads, kept fresh without restarting the gesture. */
+private class GridInputs(
+    val dates: List<String>,
+    val plans: Map<String, List<Plan.Item>>,
+    val selected: Sel?,
+    val first: Int,
+    val slot: Int,
+    val slotPx: Float,
+    val gutterPx: Float,
+    val colPx: Float,
+    val gridTop: Float,
+    val viewportH: Int,
+    val bottomZonePx: Float,
+    val toolbar: Rect?,
+    val dayView: Boolean,
+) {
+    fun y(m: Int) = (m - first) / slot.toFloat() * slotPx
+    fun minute(y: Float) = (first + y / slotPx * slot).roundToInt().coerceIn(0, DAY)
+    fun col(x: Float): Int? = if (x < gutterPx) null else ((x - gutterPx) / colPx).toInt().coerceIn(0, dates.size - 1)
+    fun colClamped(x: Float): Int = ((x - gutterPx) / colPx).toInt().coerceIn(0, dates.size - 1)
+}
+
+/**
+ * The days in slots: the hours down the left, the blocks in their path's colour, and the now line. In the day view a
+ * free slot is a tap target of its own, laid out in time order, so Tab and the arrows walk the day.
+ *
+ * Touch: hold free time and drag to plan over the range; hold a block and drag to move it; a held block shows handles
+ * (drag them to change its start or end) and a bar of actions. Near the top or bottom edge the page scrolls by itself.
+ */
+@Composable
+private fun PlanGridView(
+    dates: List<String>,
+    plans: Map<String, List<Plan.Item>>,
+    today: String,
+    todayDay: Day?,
+    nowToday: Int,
+    rows: Map<String, PathRow>,
+    slot: Int,
+    first: Int,
+    last: Int,
+    showNow: Boolean,
+    showTracked: Boolean,
+    selected: Sel?,
+    drag: GridDrag?,
+    scroll: ScrollState,
+    viewportHeight: Int,
+    onDrag: (GridDrag?) -> Unit,
+    onDrop: (GridDrag) -> Unit,
+    onSlot: (String, Int) -> Unit,
+    onBlock: (String, Plan.Item) -> Unit,
+    onAction: (String, Plan.Item, String) -> Unit,
+    canCreate: (String) -> Boolean,
+    onTooFar: () -> Unit,
+    onOpenDay: (String) -> Unit,
+    onFocus: (Sel, Boolean) -> Unit,
+    focusOf: (Sel) -> FocusRequester,
+    onBounds: (Sel, Rect) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val ui = rememberCoroutineScope()
+    val n = dates.size
+    val dayView = n == 1
+    val slotH = slotHeight(slot)
+    val slots = (PlanGrid.floorTo(first, slot) until last step slot).toList()
+    fun y(m: Int): Dp = slotH * ((m - first) / slot.toFloat())
+    val total = slotH * ((last - first) / slot.toFloat())
+    val nowMin = if (today in dates) nowToday else -1
+
+    // Where the page opens: an hour before now (or the first block), so what is next is in sight. Scrolled to once.
+    val anchor = if (nowMin >= 0) maxOf(first, nowMin - 60) else dates.flatMap { plans[it].orEmpty() }.minOfOrNull { maxOf(first, it.start - slot) } ?: first
+    var top by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(top != null) { top?.let { scroll.scrollTo((it + with(density) { y(anchor).toPx() }).toInt()) } }
+    // Another day keeps the scroll, unless none of its blocks would be in sight: then it goes to its first block.
+    var shownFirst by remember { mutableStateOf(dates.first()) }
+    LaunchedEffect(dates.first()) {
+        if (shownFirst == dates.first()) return@LaunchedEffect
+        shownFirst = dates.first()
+        val t = top ?: return@LaunchedEffect
+        val items = dates.flatMap { plans[it].orEmpty() }
+        if (items.isEmpty()) return@LaunchedEffect
+        with(density) {
+            val visTop = scroll.value - t
+            val visBottom = visTop + viewportHeight - 120.dp.toPx()
+            val seen = items.any { y(it.end).toPx() > visTop && y(it.start).toPx() < visBottom }
+            if (!seen) scroll.animateScrollTo((t + y(maxOf(first, items.minOf { it.start } - 30)).toPx()).toInt())
+        }
+    }
+    var toolbarRect by remember { mutableStateOf<Rect?>(null) }
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(top = Space.m).height(total)
+            .onGloballyPositioned { top = it.positionInParent().y },
+    ) {
+        val gridW = maxWidth
+        val colW = (gridW - HourGutter) / n
+        val inputs = with(density) {
+            GridInputs(
+                dates, plans, selected, first, slot, slotH.toPx(), HourGutter.toPx(), colW.toPx(), top ?: 0f, viewportHeight,
+                120.dp.toPx(), toolbarRect, dayView,
+            )
+        }
+        val latest = rememberUpdatedState(inputs)
+        val dragNow = rememberUpdatedState(drag)
+        val cbDrag = rememberUpdatedState(onDrag)
+        val cbDrop = rememberUpdatedState(onDrop)
+        val cbSlot = rememberUpdatedState(onSlot)
+        val cbCan = rememberUpdatedState(canCreate)
+        val cbFar = rememberUpdatedState(onTooFar)
+        val lineColour = scheme.outlineVariant
+
+        Box(
+            Modifier.fillMaxSize()
+                // The slot lines and, side by side, a line between the days: drawn, not laid out.
+                .drawBehind {
+                    val gx = HourGutter.toPx()
+                    for (m in slots) {
+                        val yy = (m - first) / slot.toFloat() * slotH.toPx()
+                        drawLine(lineColour.copy(alpha = if (m % 60 == 0) 0.7f else 0.3f), Offset(gx, yy), Offset(size.width, yy), 1.dp.toPx())
+                    }
+                    if (n > 1) for (i in 1 until n) {
+                        val x = gx + colW.toPx() * i
+                        drawLine(lineColour.copy(alpha = 0.4f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    }
+                }
+                .pointerInput(Unit) { gridGestures(latest, dragNow, cbDrag, cbDrop, cbSlot, cbCan, cbFar, scroll, view, ui) },
+        ) {
+            // The hours down the left.
+            for (m in slots) if (m % 60 == 0) Text(
+                TimeDates.hhmm(m),
+                Modifier.width(HourGutter).offset(y = y(m) - 8.dp),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
+            )
+            dates.forEachIndexed { i, d ->
+                val plan = plans[d].orEmpty()
+                val x = HourGutter + colW * i
+                val dayOf = if (d == today) todayDay else null
+                val nowHere = if (d == today) nowToday else -1
+                if (dayView) {
+                    for (m in slots) {
+                        val covered = plan.any { it.start < m + slot && it.end > m }
+                        if (!covered) Box(
+                            Modifier.offset(x = x, y = y(m)).width(colW).height(slotH).clip(RoundedCornerShape(Radius.thumb))
+                                .onFocusChanged { onFocus(Sel(d, m), it.isFocused) }
+                                .clickable(onClickLabel = "Plan ${TimeDates.hhmm(m)}") { onSlot(d, m) }
+                                .semantics { contentDescription = "${TimeDates.hhmm(m)}, free. Hold and drag to plan a longer block" },
+                        )
+                        // The blocks that start in this slot, right after it, so the keyboard meets them in time order.
+                        for (p in plan.filter { it.start >= m && it.start < m + slot }) {
+                            BlockAt(d, p, i, x, colW, ::y, slotH, slot, last, dayOf, nowHere, rows, true, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
+                        }
+                    }
+                    // Blocks before the first slot line (never, as the grid starts at the earliest block) are safe anyway.
+                } else {
+                    // A day's column for TalkBack: a double tap opens it on its own.
+                    Box(
+                        Modifier.offset(x = x).width(colW).fillMaxHeight()
+                            .semantics { contentDescription = "${dayTitle(d, today)}, ${blocks(plan.size)}"; onClick(label = "Open this day") { onOpenDay(d); true } },
+                    )
+                    for (p in plan) BlockAt(d, p, i, x, colW, ::y, slotH, slot, last, dayOf, nowHere, rows, false, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
+                }
+                if (showNow && nowHere in first until last) {
+                    Row(Modifier.offset(x = x - 4.dp, y = y(nowHere) - 4.dp).width(colW + 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(scheme.primary))
+                        Box(Modifier.weight(1f).height(2.dp).background(scheme.primary))
+                    }
+                }
+            }
+
+            // What a drag shows: the new block's range, or the block where it will land.
+            when (val g = drag) {
+                is GridDrag.Create -> {
+                    val i = dates.indexOf(g.date).coerceAtLeast(0)
+                    Box(
+                        Modifier.offset(x = HourGutter + colW * i, y = y(g.start) + 1.dp).width(colW).height(y(g.end) - y(g.start) - 2.dp)
+                            .clip(RoundedCornerShape(Radius.thumb)).background(scheme.primary.copy(alpha = 0.18f))
+                            .border(2.dp, scheme.primary, RoundedCornerShape(Radius.thumb)).padding(horizontal = Space.s, vertical = 2.dp),
+                    ) {
+                        Text(
+                            if (dayView) "New block · ${TimeDates.hhmm(g.start)} – ${TimeDates.hhmm(g.end)} · ${TimeDates.duration(g.end - g.start)}" else TimeDates.hhmm(g.start),
+                            style = MaterialTheme.typography.labelMedium, color = scheme.primary, maxLines = 2,
+                        )
+                    }
+                }
+                is GridDrag.Move -> {
+                    val i = dates.indexOf(g.to).coerceAtLeast(0)
+                    val len = g.item.end - g.item.start
+                    val p = g.item.copy(start = g.start, end = g.start + len)
+                    PlanBlock(
+                        p, null, -1, rows, compact = !dayView, showTracked = false, selected = true, lifted = true,
+                        modifier = Modifier.offset(x = HourGutter + colW * i, y = y(p.start) + 1.dp).width(colW)
+                            .height(slotH * ((minOf(p.end, last) - p.start) / slot.toFloat()) - 2.dp),
+                    ) {}
+                }
+                is GridDrag.Resize -> {
+                    val i = dates.indexOf(g.date).coerceAtLeast(0)
+                    val p = g.now
+                    PlanBlock(
+                        p, null, -1, rows, compact = !dayView, showTracked = false, selected = true, lifted = true,
+                        modifier = Modifier.offset(x = HourGutter + colW * i, y = y(p.start) + 1.dp).width(colW)
+                            .height(slotH * ((minOf(p.end, last) - p.start) / slot.toFloat()) - 2.dp),
+                    ) {}
+                }
+                null -> {}
+            }
+
+            // The held block's bar: Done, Critical, Copy, Take out, More. Above it, or below when it is at the top.
+            val heldItem = selected?.let { k -> plans[k.date]?.firstOrNull { it.start == k.start } }
+            if (selected != null && heldItem != null && drag == null) {
+                val i = dates.indexOf(selected.date)
+                if (i >= 0) {
+                    val barW = 48.dp * 5 + 8.dp
+                    val barH = 52.dp
+                    val bx = (HourGutter + colW * i + colW / 2 - barW / 2).coerceIn(0.dp, maxOf(0.dp, gridW - barW))
+                    // Above the block when that is in sight, else below it, else pinned to the top of what shows.
+                    val gap = 6.dp
+                    Surface(
+                        Modifier.offset {
+                            val visTop = scroll.value - (top ?: 0f)
+                            val visBottom = visTop + viewportHeight - 120.dp.toPx()
+                            val above = y(heldItem.start).toPx() - barH.toPx() - gap.toPx()
+                            val below = y(minOf(heldItem.end, last)).toPx() + gap.toPx()
+                            val yy = when {
+                                above >= visTop -> above
+                                below + barH.toPx() <= visBottom && below >= visTop -> below
+                                else -> visTop + gap.toPx()
+                            }
+                            androidx.compose.ui.unit.IntOffset(bx.roundToPx(), yy.roundToInt())
+                        }.width(barW).height(barH)
+                            .onGloballyPositioned { c -> toolbarRect = Rect(c.positionInParent(), androidx.compose.ui.geometry.Size(c.size.width.toFloat(), c.size.height.toFloat())) },
+                        shape = CircleShape, color = scheme.surfaceContainerHighest, shadowElevation = 6.dp,
+                    ) {
+                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val d = selected.date
+                            IconButton({ onAction(d, heldItem, "done") }, Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.Check, if (heldItem.done) "Not done" else "Done", tint = if (heldItem.done) scheme.primary else scheme.onSurface)
+                            }
+                            IconButton({ onAction(d, heldItem, "critical") }, Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.Flag, if (heldItem.critical) "Not critical" else "Critical", tint = if (heldItem.critical) scheme.error else scheme.onSurface)
+                            }
+                            IconButton({ onAction(d, heldItem, "duplicate") }, Modifier.size(48.dp)) { Icon(Icons.Rounded.ContentCopy, "Copy after it") }
+                            IconButton({ onAction(d, heldItem, "remove") }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Delete, "Take out", tint = scheme.error) }
+                            IconButton({ onAction(d, heldItem, "open") }, Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreHoriz, "More") }
+                        }
+                    }
+                }
+            } else if (toolbarRect != null) toolbarRect = null
+        }
+    }
+}
+
+/** One block placed on the grid, faded while it is being dragged (its new place shows on top). */
+@Composable
+private fun BlockAt(
+    d: String, p: Plan.Item, i: Int, x: Dp, colW: Dp, y: (Int) -> Dp, slotH: Dp, slot: Int, last: Int,
+    day: Day?, nowMin: Int, rows: Map<String, PathRow>, full: Boolean, showTracked: Boolean,
+    selected: Sel?, drag: GridDrag?,
+    onBlock: (String, Plan.Item) -> Unit, onAction: (String, Plan.Item, String) -> Unit,
+    onFocus: (Sel, Boolean) -> Unit, focusOf: (Sel) -> FocusRequester, onBounds: (Sel, Rect) -> Unit,
+) {
+    val k = Sel(d, p.start)
+    val dragging = when (drag) {
+        is GridDrag.Move -> drag.from == d && drag.item == p
+        is GridDrag.Resize -> drag.date == d && drag.item == p
+        else -> false
+    }
+    val actions = buildList {
+        add(CustomAccessibilityAction("Move earlier") { onAction(d, p, "earlier"); true })
+        add(CustomAccessibilityAction("Move later") { onAction(d, p, "later"); true })
+        add(CustomAccessibilityAction("Longer") { onAction(d, p, "longer"); true })
+        if (p.end - p.start > slot) add(CustomAccessibilityAction("Shorter") { onAction(d, p, "shorter"); true })
+        add(CustomAccessibilityAction("Move to the day before") { onAction(d, p, "prevDay"); true })
+        add(CustomAccessibilityAction("Move to the next day") { onAction(d, p, "nextDay"); true })
+        add(CustomAccessibilityAction(if (p.done) "Not done" else "Done") { onAction(d, p, "done"); true })
+        add(CustomAccessibilityAction(if (p.critical) "Not critical" else "Critical") { onAction(d, p, "critical"); true })
+        add(CustomAccessibilityAction("Copy after it") { onAction(d, p, "duplicate"); true })
+        add(CustomAccessibilityAction("Take out") { onAction(d, p, "remove"); true })
+    }
+    PlanBlock(
+        p, day, nowMin, rows, compact = !full, showTracked = showTracked, selected = selected == k, lifted = false, faded = dragging,
+        actions = actions,
+        modifier = Modifier.offset(x = x, y = y(p.start) + 1.dp).width(colW)
+            .height(maxOf(slotH * ((minOf(p.end, last) - p.start) / slot.toFloat()) - 2.dp, 12.dp))
+            .onGloballyPositioned { onBounds(k, it.boundsInWindow()) }
+            .focusRequester(focusOf(k)).onFocusChanged { onFocus(k, it.isFocused) },
+    ) { onBlock(d, p) }
+}
+
+/**
+ * The grid's own touch handling, on the Initial pass so it sees a press before the slots, the blocks and the page's
+ * scroll do. A quick tap passes on to them; a hold (or, on the held block, a drag) becomes a gesture of its own and
+ * takes every move until the finger lifts.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGestures(
+    latest: androidx.compose.runtime.State<GridInputs>,
+    dragNow: androidx.compose.runtime.State<GridDrag?>,
+    onDrag: androidx.compose.runtime.State<(GridDrag?) -> Unit>,
+    onDrop: androidx.compose.runtime.State<(GridDrag) -> Unit>,
+    onSlot: androidx.compose.runtime.State<(String, Int) -> Unit>,
+    canCreate: androidx.compose.runtime.State<(String) -> Boolean>,
+    onTooFar: androidx.compose.runtime.State<() -> Unit>,
+    scroll: ScrollState,
+    view: android.view.View,
+    ui: kotlinx.coroutines.CoroutineScope,
+) {
+    val slop = viewConfiguration.touchSlop
+    val holdMs = viewConfiguration.longPressTimeoutMillis
+    val handleZone = 22.dp.toPx()
+    val edge = 64.dp.toPx()
+    awaitEachGesture {
+        val g = latest.value
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val p0 = down.position
+        if (g.toolbar?.contains(p0) == true) return@awaitEachGesture
+        val col = g.col(p0.x) ?: return@awaitEachGesture
+        val d = g.dates[col]
+        val m0 = g.minute(p0.y)
+        val plan = g.plans[d].orEmpty()
+        val hit = plan.firstOrNull { p0.y >= g.y(it.start) && p0.y < g.y(it.end) }
+        val held = g.selected?.takeIf { it.date == d }?.let { k -> plan.firstOrNull { it.start == k.start } }
+        // On the held block: its handles (top and bottom edges) and its body drag at once, no hold needed.
+        val handleTop: Boolean? = held?.let { h ->
+            when {
+                abs(p0.y - g.y(h.start)) < handleZone -> true
+                abs(p0.y - g.y(h.end)) < handleZone -> false
+                else -> null
+            }
+        }
+        val immediate = handleTop != null || (hit != null && hit == held)
+        if (immediate) {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (!ch.pressed) return@awaitEachGesture // a tap: the block opens as always
+                if ((ch.position - p0).getDistance() > slop) { ch.consume(); break }
+            }
+        } else {
+            var tapped = false
+            val result = withTimeoutOrNull(holdMs) {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                    if (!ch.pressed) { tapped = (ch.position - p0).getDistance() <= slop; return@withTimeoutOrNull false }
+                    if ((ch.position - p0).getDistance() > slop) return@withTimeoutOrNull false
+                }
+                @Suppress("UNREACHABLE_CODE") false
+            }
+            if (result != null) {
+                // Side by side there are no slot targets: a tap on free time plans there.
+                if (tapped && !g.dayView && hit == null) onSlot.value(d, PlanGrid.floorTo(m0, g.slot))
+                return@awaitEachGesture
+            }
+        }
+        var mode: GridDrag = when {
+            handleTop != null && held != null -> GridDrag.Resize(d, held, handleTop, held)
+            hit != null -> GridDrag.Move(d, d, hit, grab = m0 - hit.start, start = hit.start)
+            else -> {
+                if (!canCreate.value(d)) { onTooFar.value(); consumeUntilUp(down.id); return@awaitEachGesture }
+                val r = PlanGrid.createRange(m0, m0, g.slot)
+                GridDrag.Create(d, m0, r.first, r.last + 1)
+            }
+        }
+        if (immediate) Haptics.snap(view) else Haptics.hold(view)
+        onDrag.value(mode)
+        var last = p0
+        var scrollAt = scroll.value
+        fun recompute() {
+            val gi = latest.value
+            val yEff = last.y + (scroll.value - scrollAt)
+            val m = gi.minute(yEff)
+            val next: GridDrag = when (val c = mode) {
+                is GridDrag.Create -> { val r = PlanGrid.createRange(c.anchor, m, gi.slot); c.copy(start = r.first, end = r.last + 1) }
+                is GridDrag.Move -> c.copy(to = gi.dates[gi.colClamped(last.x)], start = PlanGrid.movedStart(c.item, m, c.grab, gi.slot))
+                is GridDrag.Resize -> c.copy(now = PlanGrid.resized(c.item, c.top, m, gi.slot))
+            }
+            if (next != mode) { mode = next; Haptics.snap(view); onDrag.value(next) }
+        }
+        // Near the top or bottom of what shows, the page scrolls by itself, faster the closer the finger.
+        var job: Job? = null
+        job = ui.launch {
+            while (isActive) {
+                val gi = latest.value
+                val yEff = last.y + (scroll.value - scrollAt)
+                val inView = gi.gridTop + yEff - scroll.value
+                val bottom = gi.viewportH - gi.bottomZonePx
+                val speed = when {
+                    inView < edge -> -(edge - inView) / edge * 28f
+                    inView > bottom - edge && gi.viewportH > 0 -> (inView - (bottom - edge)) / edge * 28f
+                    else -> 0f
+                }
+                if (speed != 0f) { scroll.scrollBy(speed.coerceIn(-40f, 40f)); recompute() }
+                delay(16)
+            }
+        }
+        var dropped = false
+        try {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) { dropped = true; break }
+                last = ch.position
+                scrollAt = scroll.value
+                recompute()
+            }
+        } finally {
+            job.cancel()
+            if (dropped) onDrop.value(mode) else onDrag.value(null)
+        }
+    }
+}
+
+/** Takes every move of a press until it lifts, so nothing under it acts on a refused hold. */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.consumeUntilUp(id: androidx.compose.ui.input.pointer.PointerId) {
+    while (true) {
+        val ev = awaitPointerEvent(PointerEventPass.Initial)
+        ev.changes.forEach { it.consume() }
+        val ch = ev.changes.firstOrNull { it.id == id } ?: return
+        if (!ch.pressed) return
+    }
+}
 
 /** "Good" or "★4", as the rating scale shows it. */
 fun ratingWords(r: Int, scale: String): String = if (scale == "faces") faceName(r).orEmpty() else "★$r"
 
-/** Today and Tomorrow as two equal choices, the picked one in the Obsi pick look. */
-@Composable
-private fun DayChoice(today: Boolean, onPick: (Boolean) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        listOf(true to "Today", false to "Tomorrow").forEach { (t, label) ->
-            val picked = t == today
-            Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
-                    .background(if (picked) selectedFill() else scheme.surfaceContainerHigh)
-                    .clickable(onClickLabel = "Plan ${label.lowercase()}") { onPick(t) }
-                    .semantics { contentDescription = if (picked) "$label, picked" else label },
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = MaterialTheme.typography.titleSmall, color = if (picked) scheme.primary else scheme.onSurface) }
-        }
-    }
-}
-
 /**
- * The day in half hours: the hours down the left, a free half hour a tap target of its own, the blocks over them
- * in their path's colour, and the now line. Laid out in time order, so Tab and the arrows walk the day.
+ * One block: its colour down the left, the path and its time, marks for critical and done, and a thin bar of how
+ * much of it you tracked. Narrow ([compact], side by side): the colour and the name only. Held: a ring and handles.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Timeline(
-    plan: List<Plan.Item>,
+private fun PlanBlock(
+    p: Plan.Item,
     day: Day?,
     nowMin: Int,
-    rows: Map<String, app.obsi.core.time.PathRow>,
-    onSlot: (Int) -> Unit,
-    onBlock: (Plan.Item) -> Unit,
-    onBounds: (Plan.Item, Rect) -> Unit,
-    onFocus: (minute: Int, focused: Boolean) -> Unit,
-    focusOf: (Int) -> FocusRequester,
-    scroll: androidx.compose.foundation.ScrollState,
+    rows: Map<String, PathRow>,
+    compact: Boolean,
+    showTracked: Boolean,
+    selected: Boolean,
+    lifted: Boolean,
+    modifier: Modifier,
+    faded: Boolean = false,
+    actions: List<CustomAccessibilityAction> = emptyList(),
+    onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val dayEnd = TimeDates.DAY
-    val first = listOfNotNull(7 * 60, plan.minOfOrNull { it.start }?.let { it / 60 * 60 }, nowMin.takeIf { it >= 0 }?.let { maxOf(0, it / 60 * 60 - 60) }).min()
-    val last = minOf(dayEnd, maxOf(23 * 60 + 30, plan.maxOfOrNull { minOf(it.end, dayEnd) }?.let { (it + 59) / 60 * 60 } ?: 0))
-    val slots = (first until last step STEP).toList()
-    fun y(m: Int): Dp = SlotHeight * ((m - first) / STEP.toFloat())
-    // Where the page opens: an hour before now (or the first block), so what is next is in sight. Scrolled to
-    // once, the first time the day is laid out; bringIntoView only nudged it to the nearest edge.
-    val anchor = if (nowMin >= 0) maxOf(first, nowMin - 60) else plan.minOfOrNull { it.start } ?: first
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var top by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(top != null) { top?.let { scroll.scrollTo((it + with(density) { y(anchor).toPx() }).toInt()) } }
-    Box(Modifier.fillMaxWidth().padding(top = Space.m).height(SlotHeight * slots.size)
-        .onGloballyPositioned { if (top == null) top = it.positionInParent().y }) {
-        for (m in slots) {
-            val covered = plan.any { it.start <= m && m < it.end } || plan.any { it.start < m + STEP && it.end > m }
-            Row(Modifier.offset(y = y(m)).height(SlotHeight).fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Text(
-                    if (m % 60 == 0) TimeDates.hhmm(m) else "",
-                    Modifier.width(HourGutter).offset(y = (-8).dp),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
-                )
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.thumb))
-                        .then(if (covered) Modifier else Modifier.onFocusChanged { onFocus(m, it.isFocused) }.clickable(onClickLabel = "Plan ${TimeDates.hhmm(m)}") { onSlot(m) })
-                        .semantics { if (!covered) contentDescription = "${TimeDates.hhmm(m)}, free" },
-                ) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant.copy(alpha = if (m % 60 == 0) 0.7f else 0.3f)))
-                }
-            }
-            // The blocks that start in this half hour, right after it, so the keyboard meets them in time order.
-            for (p in plan.filter { it.start >= m && it.start < m + STEP }) {
-                PlanBlock(p, day, nowMin, rows, Modifier.padding(start = HourGutter).offset(y = y(p.start) + 1.dp)
-                    .height(SlotHeight * ((minOf(p.end, last) - p.start) / STEP.toFloat()) - 2.dp)
-                    .onGloballyPositioned { onBounds(p, it.boundsInWindow()) }
-                    .focusRequester(focusOf(p.start)).onFocusChanged { onFocus(p.start, it.isFocused) }) { onBlock(p) }
-            }
-        }
-        if (nowMin in first until last) {
-            Row(Modifier.offset(y = y(nowMin) - 4.dp).padding(start = HourGutter - 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(scheme.primary))
-                Box(Modifier.weight(1f).height(2.dp).background(scheme.primary))
-            }
-        }
-    }
-}
-
-/** One block: its colour down the left, the path and its time, and marks for critical and done. */
-@Composable
-private fun PlanBlock(p: Plan.Item, day: Day?, nowMin: Int, rows: Map<String, app.obsi.core.time.PathRow>, modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     // A ring when the keyboard is on it, so J, K and Tab show where they landed.
     var focused by remember { mutableStateOf(false) }
@@ -460,33 +1189,70 @@ private fun PlanBlock(p: Plan.Item, day: Day?, nowMin: Int, rows: Map<String, ap
     val kept = minOf(len, Plan.doneMinutes(p, day))
     val past = nowMin >= 0 && p.end <= nowMin
     val time = if (day != null && (past || kept > 0)) "${span(p)} · ${TimeDates.duration(kept)} of ${TimeDates.duration(len)}" else "${span(p)} · ${TimeDates.duration(len)}"
-    val said = "${leaf(p.path)}, $time" + (if (p.critical) ", critical" else "") + (if (p.done) ", done" else "")
-    Row(
-        modifier.onFocusChanged { focused = it.isFocused }.fillMaxWidth().clip(RoundedCornerShape(Radius.thumb))
-            .then(if (focused) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(Radius.thumb)) else Modifier)
-            .background(colour.copy(alpha = if (past || p.done) 0.12f else 0.22f).compositeOver(scheme.surfaceContainer))
-            .clickable(onClickLabel = "Change ${leaf(p.path)}", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = said },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
-        Column(Modifier.weight(1f).padding(horizontal = Space.m, vertical = 2.dp)) {
-            if (len <= STEP) {
-                Text(
-                    "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
-                )
+    val said = "${leaf(p.path)}, $time" + (if (p.critical) ", critical" else "") + (if (p.done) ", done" else "") +
+        (if (selected) ". Drag to move, drag the top or bottom edge to change the time" else ". Hold and drag to move")
+    val shape = RoundedCornerShape(Radius.thumb)
+    Box(modifier.graphicsLayer { alpha = if (faded) 0.35f else 1f }) {
+        Row(
+            Modifier.fillMaxSize().onFocusChanged { focused = it.isFocused }
+                .then(if (lifted) Modifier.shadow(8.dp, shape) else Modifier)
+                .clip(shape)
+                .then(if (focused || selected) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+                .background(colour.copy(alpha = if (lifted) 0.4f else if (past || p.done) 0.12f else 0.22f).compositeOver(scheme.surfaceContainer))
+                .clickable(onClickLabel = "Change ${leaf(p.path)}", onClick = onClick)
+                .semantics(mergeDescendants = true) { contentDescription = said; if (actions.isNotEmpty()) customActions = actions },
+            verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(if (compact) 3.dp else 4.dp).fillMaxHeight().background(colour))
+            if (compact) {
+                Column(Modifier.weight(1f).padding(horizontal = 3.dp, vertical = 2.dp)) {
+                    Text(
+                        leaf(p.path), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
+                    )
+                    if (len > 30) Text(
+                        TimeDates.hhmm(p.start), maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
+                    )
+                }
             } else {
-                Text(leaf(p.path), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface)
-                Text(time, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(horizontal = Space.m, vertical = 2.dp)) {
+                    if (len <= 30) {
+                        Text(
+                            "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
+                        )
+                    } else {
+                        Text(leaf(p.path), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface)
+                        Text(time, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant)
+                    }
+                }
+                if (p.critical) Icon(Icons.Rounded.Flag, null, Modifier.padding(end = Space.s).size(18.dp), tint = scheme.error)
+                if (p.done) Icon(Icons.Rounded.Check, null, Modifier.padding(end = Space.m).size(18.dp), tint = scheme.primary)
             }
         }
-        if (p.critical) Icon(Icons.Rounded.Flag, null, Modifier.padding(end = Space.s).size(18.dp), tint = scheme.error)
-        if (p.done) Icon(Icons.Rounded.Check, null, Modifier.padding(end = Space.m).size(18.dp), tint = scheme.primary)
+        // How much of it you tracked, along the bottom edge.
+        if (showTracked && day != null && kept > 0 && len > 0) {
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(start = 4.dp, end = 2.dp, bottom = 2.dp)
+                    .fillMaxWidth(kept / len.toFloat()).height(3.dp).clip(CircleShape).background(colour),
+            )
+        }
+        // The held block's handles: drag the top one to change its start, the bottom one its end.
+        if (selected && !lifted) {
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(y = (-6).dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
+                    .background(scheme.surface).border(2.dp, scheme.primary, CircleShape),
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).offset(y = 6.dp).size(width = 28.dp, height = 12.dp).clip(CircleShape)
+                    .background(scheme.surface).border(2.dp, scheme.primary, CircleShape),
+            )
+        }
     }
 }
 
-/** A block's sheet: Done, Critical and Start as tiles; its start time, length and path; take it out. */
+/** A block's sheet: Done, Critical and Start as tiles; its start time, length and path; copy it; take it out. */
 @Composable
 private fun BlockSheet(
     p: Plan.Item,
@@ -497,6 +1263,7 @@ private fun BlockSheet(
     onStart: () -> Unit,
     onStartAt: (Int) -> Unit,
     onLength: (Int) -> Unit,
+    onDuplicate: () -> Unit,
     onPath: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -513,6 +1280,7 @@ private fun BlockSheet(
             HoldRow("Start time", Icons.Rounded.Schedule, value = TimeDates.hhmm(p.start), step = "start"),
             HoldRow("Length", Icons.Rounded.Timelapse, value = TimeDates.duration(len), step = "length"),
             HoldRow("Change path", Icons.Rounded.Edit, run = onPath),
+            HoldRow("Copy after it", Icons.Rounded.ContentCopy, run = onDuplicate),
             HoldRow("Take out of the plan", Icons.Rounded.Delete, danger = true, run = onRemove),
         ),
         onDismiss = onDismiss,
@@ -522,7 +1290,7 @@ private fun BlockSheet(
                 "length" -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                     SheetHeader("Length", subtitle = leaf(p.path), onBack = back)
                     GroupCard {
-                        (LENGTHS + len).distinct().sorted().forEach { l ->
+                        (PlanGrid.LENGTHS + listOf(150, 180, 240) + len).distinct().sorted().forEach { l ->
                             ListRow(
                                 TimeDates.duration(l), value = "until ${TimeDates.hhmm(p.start + l)}",
                                 trailing = if (l == len) { { Icon(Icons.Rounded.Check, "Now", tint = MaterialTheme.colorScheme.primary) } } else null,
@@ -535,6 +1303,7 @@ private fun BlockSheet(
         },
     )
 }
+
 
 /**
  * Today's plan, counts and Rate the day on the time log, in one card: shown only when there is something in it
@@ -555,7 +1324,8 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
             ListRow(
                 "Plan",
                 subtitle = when {
-                    at == null -> "Done for today"
+                    at == null && s.plan.all { it.done } -> "Every block ticked. Tap to plan more"
+                    at == null -> "Nothing more planned. Tap to add more"
                     at.second -> "Now ${leaf(at.first.path)} until ${TimeDates.hhmm(at.first.end)}"
                     else -> "Next ${TimeDates.hhmm(at.first.start)} ${leaf(at.first.path)}"
                 },
