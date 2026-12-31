@@ -52,7 +52,8 @@ object Goals {
             Regex("""\b(months?|monthly|mo)\b""").containsMatchIn(t) -> "month"
             else -> "day"
         }
-        return Goal(atLeast, minutes, per, weekdays(t))
+        // Weekdays belong to a daily goal only; "month" would otherwise read as Mon.
+        return Goal(atLeast, minutes, per, if (per == "day") weekdays(t) else emptySet())
     }
 
     /** "mon-fri", "sat sun", "weekdays", "weekends" in a cell, as weekdays. */
@@ -77,6 +78,16 @@ object Goals {
         val on = if (g.days.isEmpty() || g.days.size == 7) "" else " " + dayWords(g.days, cell = true)
         return (if (g.atLeast) "≥ " else "≤ ") + amount + " " + g.per + on
     }
+
+    /** The most hours the goal editor's wheel offers: a day has 24, a week or month up to a week's 168. */
+    fun maxHours(per: String): Int = if (per == "day") 24 else 168
+
+    /**
+     * The minutes the goal editor saves. The wheels show [original] as hours ([h0]) and 5-minute steps ([m0]), so a
+     * goal like 1h 32m from Hours shows as 1h 30m; until a wheel moves, [original] is kept exactly.
+     */
+    fun wheelMinutes(original: Int?, h0: Int, m0: Int, h: Int, m: Int): Int =
+        if (original != null && original > 0 && h == h0 && m == m0) original else h * 60 + m * 5
 
     /** "Mon to Fri", "Sat, Sun"; in a cell "Mon-Fri", "Sat Sun". */
     fun dayWords(days: Set<DayOfWeek>, cell: Boolean = false): String {

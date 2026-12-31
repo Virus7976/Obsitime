@@ -55,6 +55,7 @@ import app.obsitime.data.Goal
 import app.obsitime.data.GoalCell
 import app.obsitime.data.GoalNow
 import app.obsitime.data.GoalNowItem
+import app.obsitime.data.Goals
 import app.obsitime.data.Plan
 import app.obsitime.data.SettingChoices
 import app.obsitime.system.GoalNudge
@@ -85,10 +86,13 @@ fun GoalEditor(path: String, current: GoalCell?, onBack: (() -> Unit)?, onSave: 
     val count = (current as? GoalCell.Count)?.goal
     var kind by remember { mutableStateOf(if (count != null) "count" else "time") }
     var atLeast by remember { mutableStateOf(time?.atLeast ?: true) }
-    var per by remember { mutableStateOf(time?.per?.takeIf { it == "week" } ?: "day") }
+    // Day, week or month, as Hours has them: a month goal set on the computer opens as a month goal.
+    var per by remember { mutableStateOf(time?.per?.takeIf { it == "week" || it == "month" } ?: "day") }
     val start = time?.minutes ?: 60
-    var h by remember { mutableIntStateOf((start / 60).coerceIn(0, 40)) }
-    var m by remember { mutableIntStateOf((start % 60) / 5) }
+    val h0 = (start / 60).coerceIn(0, Goals.maxHours(per))
+    val m0 = (start % 60) / 5
+    var h by remember { mutableIntStateOf(h0) }
+    var m by remember { mutableIntStateOf(m0) }
     // Every day is all seven picked; the cell then says no days at all.
     var days by remember { mutableStateOf(time?.days?.takeIf { it.isNotEmpty() } ?: WEEK.toSet()) }
     var times by remember { mutableIntStateOf(((count?.base ?: 3) - 1).coerceIn(0, 49)) }
@@ -102,11 +106,14 @@ fun GoalEditor(path: String, current: GoalCell?, onBack: (() -> Unit)?, onSave: 
             Segments(listOf(true to "At least", false to "At most"), atLeast) { atLeast = it }
             CapsLabel(if (atLeast) "How long" else "No more than")
             Row(Modifier.fillMaxWidth().height(168.dp), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                Wheel(41, h, { h = it }, Modifier.weight(1f)) { "${it}h" }
+                // A new wheel when the range changes (a day has 24 hours, a week or month up to 168).
+                androidx.compose.runtime.key(per == "day") {
+                    Wheel(Goals.maxHours(per) + 1, h, { h = it }, Modifier.weight(1f)) { "${it}h" }
+                }
                 Wheel(12, m, { m = it }, Modifier.weight(1f)) { "${it * 5}m" }
             }
             CapsLabel("Every")
-            Segments(listOf("day" to "Day", "week" to "Week"), per) { per = it }
+            Segments(listOf("day" to "Day", "week" to "Week", "month" to "Month"), per) { per = it; h = h.coerceAtMost(Goals.maxHours(it)) }
             if (per == "day") {
                 CapsLabel("On")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -122,7 +129,7 @@ fun GoalEditor(path: String, current: GoalCell?, onBack: (() -> Unit)?, onSave: 
                     }
                 }
             }
-            val minutes = h * 60 + m * 5
+            val minutes = Goals.wheelMinutes(time?.minutes, h0, m0, h, m)
             val goal = Goal(atLeast, minutes, per, if (per == "day" && days.size < 7) days else emptySet())
             Caption(if (minutes > 0) goal.words + "." else "Pick how long.")
             PillButton("Save", { onSave(GoalCell.Time(goal)) }, Modifier.padding(top = Space.s), enabled = minutes > 0)
@@ -137,8 +144,9 @@ fun GoalEditor(path: String, current: GoalCell?, onBack: (() -> Unit)?, onSave: 
     }
 }
 
-/** Saves [cell] as [path]'s goal and says so, with Undo back to what it was. */
+/** Saves [cell] as [path]'s goal and says so, with Undo back to what it was. Nothing changed: nothing is written. */
 fun saveGoal(app: ObsiTimeApp, say: Say, path: String, before: GoalCell?, cell: GoalCell?) {
+    if (!GoalNow.changed(before, cell)) return
     app.tracker.setGoalCell(path, cell)
     val name = TimePaths.leafOf(path).ifEmpty { path }
     say.show(if (cell != null) "$name: ${cell.words}" else "Goal removed from $name", "Undo") { app.tracker.setGoalCell(path, before) }
@@ -244,7 +252,7 @@ fun GoalsScreen(say: Say, onBack: () -> Unit) {
                 AddRow("Add a goal") { picking = true }
             }
             Section("Notifications", footer = "Quiet notifications, no sound. The evening one comes once, only on a day a goal is still open.") {
-                SwitchRow("Goal reached", "One ping when what runs reaches its daily goal or limit", reachedOn) { on ->
+                SwitchRow("Goal reached", "One ping when a path reaches its daily goal or limit", reachedOn) { on ->
                     RunAlarms.setGoalOn(ctx, on); reachedOn = on; app.tracker.refresh()
                 }
                 SwitchRow("Goals still open", "An evening reminder when a daily goal is behind", phone.goalNudge) { on ->

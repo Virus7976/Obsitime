@@ -99,8 +99,8 @@ class PartOfThePhoneTest {
     @Test fun aLateAlarmStillRings() {
         val plan = listOf(item(540, 600))
         assertEquals(540, PlanBells.rangAt(plan, 540))
-        assertEquals("up to ten minutes late", 540, PlanBells.rangAt(plan, 549))
-        assertNull(PlanBells.rangAt(plan, 550))
+        assertEquals("up to half an hour late (Doze)", 540, PlanBells.rangAt(plan, 569))
+        assertNull(PlanBells.rangAt(plan, 570))
         assertNull("never early", PlanBells.rangAt(plan, 539))
     }
 
@@ -110,6 +110,15 @@ class PartOfThePhoneTest {
         assertTrue(PlanBells.inCritical(plan, 659))
         assertFalse("ends at its end", PlanBells.inCritical(plan, 660))
         assertFalse(PlanBells.inCritical(listOf(item(600, 660, critical = true, done = true)), 610))
+    }
+
+    @Test fun dndEndsWhenItsCriticalBlockIsTickedOrRemoved() {
+        val block = item(600, 660, critical = true)
+        assertFalse("still in the block", PlanBells.dndOver(listOf(block), 610, byUs = true, isToday = true))
+        assertTrue("ticked done mid-block", PlanBells.dndOver(listOf(block.copy(done = true)), 610, byUs = true, isToday = true))
+        assertTrue("taken out mid-block", PlanBells.dndOver(emptyList(), 610, byUs = true, isToday = true))
+        assertTrue("past midnight, yesterday's plan", PlanBells.dndOver(listOf(block), 610, byUs = true, isToday = false))
+        assertFalse("not ours: never touched", PlanBells.dndOver(emptyList(), 610, byUs = false, isToday = true))
     }
 
     @Test fun dndNeverFightsYou() {

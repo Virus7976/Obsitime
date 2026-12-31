@@ -192,4 +192,32 @@ class GoalNowTest {
         assertEquals(0, c.done)
         assertEquals(60, c.short)
     }
+
+    @Test fun theEditorKeepsWhatItCannotShow() {
+        // 1h 32m from Hours shows as 1h 30m on the wheels; untouched, the 32 minutes are kept.
+        assertEquals(92, app.obsitime.data.Goals.wheelMinutes(92, 1, 6, 1, 6))
+        assertEquals(95, app.obsitime.data.Goals.wheelMinutes(92, 1, 6, 1, 7))
+        assertEquals(120, app.obsitime.data.Goals.wheelMinutes(null, 1, 0, 2, 0))
+        // A week can hold more than 40 hours; a day only 24.
+        assertEquals(168, app.obsitime.data.Goals.maxHours("week"))
+        assertEquals(168, app.obsitime.data.Goals.maxHours("month"))
+        assertEquals(24, app.obsitime.data.Goals.maxHours("day"))
+    }
+
+    @Test fun anUntouchedGoalWritesNothing() {
+        val hours = GoalCell.parse("≥ 1 hr day")
+        val same = GoalCell.parse("≥ 1h day")
+        assertFalse(GoalNow.changed(hours, same))
+        // All seven days is every day.
+        val all = (hours as GoalCell.Time).copy(goal = hours.goal.copy(days = java.time.DayOfWeek.values().toSet()))
+        assertFalse(GoalNow.changed(hours, all))
+        assertTrue(GoalNow.changed(hours, GoalCell.parse("≥ 2h day")))
+        assertTrue(GoalNow.changed(hours, null))
+        assertFalse(GoalNow.changed(null, null))
+        // A month goal stays a month goal and its cell is one Hours reads.
+        val month = GoalCell.parse("≥ 20h month") as GoalCell.Time
+        assertEquals("month", month.goal.per)
+        assertEquals("≥ 20h month", month.cell)
+        assertEquals(month, GoalCell.parse(month.cell))
+    }
 }

@@ -29,7 +29,10 @@ object PlanBell {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val p = app.phone.value
         val now = LocalDateTime.now()
-        val next = if (p.planBuzz || p.criticalDnd) PlanBells.next(plan, now.hour * 60 + now.minute) else null
+        val minute = now.hour * 60 + now.minute
+        // A critical block ticked done or taken out leaves no alarm to end its Do Not Disturb, so end it here.
+        if (PlanBells.dndOver(plan, minute, p.dndByUs, date == now.toLocalDate().toString())) dnd(context, false)
+        val next = if (p.planBuzz || p.criticalDnd) PlanBells.next(plan, minute) else null
         val key = if (next == null) "" else "$date|$next"
         if (key == armed) return
         armed = key

@@ -86,9 +86,17 @@ object PlanBells {
     fun next(plan: List<Plan.Item>, minute: Int): Int? =
         live(plan).flatMap { listOf(it.start, it.end) }.filter { it > minute }.minOrNull()
 
-    /** The latest block start or end in (minute - [window], minute], or null. An alarm can come a few minutes late. */
-    fun rangAt(plan: List<Plan.Item>, minute: Int, window: Int = 10): Int? =
+    /** The latest block start or end in (minute - [window], minute], or null. An alarm can come late in Doze. */
+    fun rangAt(plan: List<Plan.Item>, minute: Int, window: Int = 30): Int? =
         live(plan).flatMap { listOf(it.start, it.end) }.filter { it in (minute - window + 1)..minute }.maxOrNull()
+
+    /**
+     * Do Not Disturb that ObsiTime turned on ([byUs]) should end now: no critical block covers [minute] any more.
+     * A block ticked done or taken out counts as over, so its Do Not Disturb never outlives it. When the plan is
+     * not today's ([isToday] false, after midnight) yesterday's blocks are over too.
+     */
+    fun dndOver(plan: List<Plan.Item>, minute: Int, byUs: Boolean, isToday: Boolean): Boolean =
+        byUs && !(isToday && inCritical(plan, minute))
 
     /** A critical block covers [minute]. */
     fun inCritical(plan: List<Plan.Item>, minute: Int): Boolean =

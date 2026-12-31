@@ -89,6 +89,16 @@ data class GoalCover(val path: String, val words: String, val target: Int, val d
  * core's [TimeDates.weekStartOf] and Hours' goalStreak take it), and the whole target counts for the week so far.
  */
 object GoalNow {
+    /**
+     * True when saving [cell] over [before] changes the goal. The same goal (read back from the cell, so "≥ 1 hr day"
+     * and "≥ 1h day" are the same) writes nothing, so Save on an untouched goal never rewrites Hours' cell.
+     * A daily goal on all seven days is the same as one on every day.
+     */
+    fun changed(before: GoalCell?, cell: GoalCell?): Boolean {
+        fun norm(c: GoalCell?): GoalCell? = (c as? GoalCell.Time)?.let { t -> if (t.goal.days.size == 7) GoalCell.Time(t.goal.copy(days = emptySet())) else t } ?: c
+        return norm(before) != norm(cell)
+    }
+
     fun countWords(g: Plan.CountGoal): String =
         (if (g.base == 1) "Once a day" else "${g.base} times a day") + (if (g.step != 0) ", +${g.step} a week" else "")
 

@@ -246,10 +246,14 @@ class Tracker(private val app: ObsiTimeApp) {
         return out
     }
 
-    /** Reads days from..to into memory if they are not there yet (off the main thread). */
-    fun warm(from: String, to: String) {
+    /** Reads days from..to into memory if they are not there yet (off the main thread), then [then] once they are. */
+    fun warm(from: String, to: String, then: (() -> Unit)? = null) {
         if (cachedDays(from, to) != null) return
-        scope.launch { runCatching { days(from, to) } }
+        scope.launch {
+            runCatching { days(from, to) }
+            // Only once they really are in memory, so a read that keeps failing never loops.
+            if (then != null && cachedDays(from, to) != null) runCatching { then() }
+        }
     }
 
     private fun touch(date: String) {
@@ -1095,7 +1099,8 @@ class Tracker(private val app: ObsiTimeApp) {
         if (dates.size == 1) return listOf(today)
         val yesterday = TimeDates.addDays(today.date, -1)
         val cached = cachedDays(dates.first(), yesterday)
-        if (cached == null || cached.size != dates.size - 1) { warm(dates.first(), yesterday); return null }
+        // Once the week is read, the notification says the week goal too.
+        if (cached == null || cached.size != dates.size - 1) { warm(dates.first(), yesterday) { launch { publish() } }; return null }
         return GoalNow.withToday(cached, today)
     }
 

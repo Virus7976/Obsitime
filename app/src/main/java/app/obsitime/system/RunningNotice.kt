@@ -57,12 +57,14 @@ object RunningNotice {
 
     /**
      * The calm lock-screen card (Settings › Notifications › On the lock screen, unless Whole card): the task name,
-     * or "Tracking" when names are hidden, the time ticking beside it, and one Stop button that works without
-     * unlocking. No second line, nothing else to read.
+     * or "Tracking" when names are hidden, the time ticking beside it, and Stop and Switch, which work without
+     * unlocking. No second line, nothing else to read. Android shows it only when the phone hides sensitive
+     * notification content on the lock screen; otherwise the lock screen shows the whole card.
      */
-    private fun lockVersion(base: Notification.Builder, context: Context, path: String, private: Boolean, live: Boolean, stop: android.app.PendingIntent): Notification =
+    private fun lockVersion(base: Notification.Builder, context: Context, path: String, private: Boolean, live: Boolean, stop: android.app.PendingIntent, switch: android.app.PendingIntent): Notification =
         base.setContentTitle(app.obsitime.data.LockScreen.title(private, path))
             .addAction(stopAction(context, stop).build())
+            .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
             .apply { if (live) addExtras(NoticeKit.promoteExtras()) }
             .build()
 
@@ -127,7 +129,7 @@ object RunningNotice {
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),
             )
-        if (!full) b.setPublicVersion(lockVersion(timer(), context, run.shown, private, live, stop))
+        if (!full) b.setPublicVersion(lockVersion(timer(), context, run.shown, private, live, stop, switch))
         val key = "path:" + TimePaths.keyOf(run.shown)
         if (Build.VERSION.SDK_INT >= 29) b.setLocusId(LocusId(key))
         b.setShortcutId(key)
