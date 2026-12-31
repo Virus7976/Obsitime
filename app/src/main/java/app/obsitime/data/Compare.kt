@@ -52,6 +52,7 @@ object Compare {
         for (d in days) {
             if (cut != null && d.date > cut.date) continue
             for (e in d.entries) {
+                if (OffClock.current.isOff(e)) continue
                 val m = if (cut != null && d.date == cut.date) (minOf(e.until, cut.minute) - e.start).coerceAtLeast(0) else e.min
                 if (m <= 0) continue
                 val k = TimePaths.keyOf(e.shown)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCut
@@ -69,6 +70,7 @@ import app.obsitime.data.EntryMath
 import app.obsitime.data.GoalCell
 import app.obsitime.data.GoalNow
 import app.obsitime.data.Goals
+import app.obsitime.data.OffClock
 import app.obsitime.data.StopResult
 import app.obsitime.data.Streaks
 import app.obsitime.data.Tags
@@ -127,6 +129,13 @@ fun EntryHoldSheet(
             val r = row ?: PathRow.empty(e.shown)
             app.tracker.saveRow(r.copy(archived = !r.archived))
             say.show(if (r.archived) "Back in the picker" else "Archived ${r.path}")
+        },
+        // Off the clock: the whole path (Sleep), or this one entry when it has #off.
+        s.clock.isOff(e.shown).let { off ->
+            HoldRow("Off the clock", Icons.Rounded.Bedtime, value = if (off) "Yes" else if (Tags.has(e.note, OffClock.TAG)) "This entry" else "No") {
+                app.tracker.setOffClock(e.shown, s.clock.switchFor(e.shown, !off))
+                say.show(if (off) "$name counts again" else "$name is off the clock")
+            }
         },
     )
     HoldSheet(

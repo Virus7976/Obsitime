@@ -116,7 +116,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
                     PathDot(pathColour(p, s.rows), size = 10)
                     Spacer(Modifier.width(Space.m))
                     // Under the name, what is set on it: its goal, or that it is archived.
-                    val sub = listOfNotNull(GoalCell.parse(row?.goal)?.words, if (row?.archived == true) "Archived" else null).joinToString(" · ")
+                    val sub = listOfNotNull(GoalCell.parse(row?.goal)?.words, if (s.clock.isOff(p)) "Off the clock" else null, if (row?.archived == true) "Archived" else null).joinToString(" · ")
                     Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
                         Text(if (query.isBlank()) TimePaths.leafOf(p) else p, style = MaterialTheme.typography.bodyLarge,
                             color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
@@ -172,6 +172,12 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             say.show(if (row.archived) "Back in the picker" else "Archived $path")
                         })
                         if (Shortcuts.canPin(app)) ListRow("Add to home screen", icon = Icons.Rounded.AddToHomeScreen, onClick = { Shortcuts.pin(app, path); onClose() })
+                        // Sleep and naps: on the day, never in the totals.
+                        val off = s.clock.isOff(path)
+                        SwitchRow("Off the clock", "Fills the day but never counts in totals, goals or reviews", on = off) { on ->
+                            app.tracker.setOffClock(path, s.clock.switchFor(path, on))
+                            say.show(if (on) "${TimePaths.leafOf(path)} is off the clock" else "${TimePaths.leafOf(path)} counts again")
+                        }
                     }
                 }
                 PPage.Rename -> TextStep("Rename or merge", initial = path, placeholder = "New path", saveLabel = "Rename", onBack = { page = PPage.Main }) { t ->

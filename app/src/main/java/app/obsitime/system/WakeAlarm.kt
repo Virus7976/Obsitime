@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.OffClock
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -356,7 +357,9 @@ object WakeAlarm {
             }
             // Only what is already read: a cold start rings rather than wait on the vault.
             val run = if (app.tracker.state.value.loaded) app.tracker.now() else null
-            if (WakePlan.quietForTracking(p.wakeQuietIfTracking, run?.startMs, System.currentTimeMillis())) {
+            // Off the clock (Sleep, a nap) running is not "already going": the alarm is what ends it.
+            val asleep = app.tracker.state.value.running?.let { OffClock.current.isOff(it) } == true
+            if (!asleep && WakePlan.quietForTracking(p.wakeQuietIfTracking, run?.startMs, System.currentTimeMillis())) {
                 Log.i(TAG, "tracking: quiet")
                 postMissed(app, "You're already going, so the alarm stayed quiet", "${run?.path} is running")
                 return

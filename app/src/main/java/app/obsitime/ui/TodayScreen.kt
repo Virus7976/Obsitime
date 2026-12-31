@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.OffClock
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1060,6 +1061,8 @@ data class LongAsk(val question: String, val stopAtMs: Long?, val stopAtWords: S
  */
 fun longAskFor(ctx: android.content.Context, app: ObsiTimeApp, run: DayEntry, startMs: Long, nowMs: Long): LongAsk? {
     if (RunAlarms.kept(ctx, run.id)) return null
+    // Off the clock (sleep): a long night is the point, so it never asks "Still Sleep?".
+    if (OffClock.current.isOff(run)) return null
     val ran = liveMinutes(startMs, nowMs)
     val now = LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZoneId.systemDefault())
     val crossed = LongRun.crossedNight(run.date, TimeDates.ymd(now), now.hour * 60 + now.minute)

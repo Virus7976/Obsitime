@@ -5,6 +5,7 @@ import app.obsi.core.time.Entry
 import app.obsitime.data.DataTools
 import app.obsitime.data.DateSpan
 import app.obsitime.data.Export
+import app.obsitime.data.OffClock
 import app.obsitime.data.TimeReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +31,12 @@ class TimeReportTest {
     private val all = listOf(walk, later, running, read, sleep, math)
     private val resolve: (String) -> String = { if (it == "Old/Thing") "School/Reading" else it }
 
-    private fun week() = TimeReport.summarize(all, "2026-12-14", "2026-12-20", resolve)
+    // These reports belong to someone who switched Sleep to count (Off the clock off), so Body/Sleep is in them.
+    private val counts = OffClock.Clock(mapOf("body/sleep" to false))
+    private fun summarize(entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }) =
+        TimeReport.summarize(entries, from, to, resolve, counts)
+
+    private fun week() = summarize(all, "2026-12-14", "2026-12-20", resolve)
 
     // ------------------------------------------------------------ Totals
 
@@ -65,11 +71,11 @@ class TimeReportTest {
         assertEquals("2026-12-14" to 0, s.byDay.first())
         assertEquals("2026-12-18" to 456, s.byDay[4])
         // A year lists no day rows.
-        assertTrue(TimeReport.summarize(all, "2026-01-01", "2026-12-31").byDay.isEmpty())
+        assertTrue(summarize(all, "2026-01-01", "2026-12-31").byDay.isEmpty())
     }
 
     @Test fun openEndsTakeTheFirstAndLastEntry() {
-        val s = TimeReport.summarize(all, null, null)
+        val s = summarize(all, null, null)
         assertEquals("2026-12-18", s.from)
         assertEquals("2026-12-25", s.to)
     }
@@ -92,9 +98,9 @@ class TimeReportTest {
 
     @Test fun leadLine() {
         assertEquals("11h 4m tracked on 3 of 7 days, 3h 41m a day. 86% of rated time was good.", TimeReport.lead(week()))
-        val day = TimeReport.summarize(all, "2026-12-19", "2026-12-19", resolve)
+        val day = summarize(all, "2026-12-19", "2026-12-19", resolve)
         assertEquals("2h 28m tracked. 80% of rated time was good.", TimeReport.lead(day))
-        assertEquals("Nothing tracked in these dates.", TimeReport.lead(TimeReport.summarize(emptyList(), "2026-12-01", "2026-12-01")))
+        assertEquals("Nothing tracked in these dates.", TimeReport.lead(summarize(emptyList(), "2026-12-01", "2026-12-01")))
     }
 
     @Test fun tableCellsNeverBreakARow() {
@@ -120,7 +126,7 @@ class TimeReportTest {
     }
 
     @Test fun markdownDayListsEachEntry() {
-        val md = TimeReport.markdown(TimeReport.summarize(all, "2026-12-19", "2026-12-19", resolve), en)
+        val md = TimeReport.markdown(summarize(all, "2026-12-19", "2026-12-19", resolve), en)
         assertTrue(md.contains("\n# Time, Sat 19 Dec 2026\n"))
         assertTrue(md.contains("\n| 07:05 | 09:03 | 1h 58m | School/Math/Homework | Good | focus done |\n"))
         assertTrue(md.contains("\n| 10:00 | 10:30 | 30m | School/Reading | Bad | focus \\| pipes |\n"))
@@ -128,18 +134,18 @@ class TimeReportTest {
     }
 
     @Test fun markdownDayPastMidnightShowsTheClock() {
-        val md = TimeReport.markdown(TimeReport.summarize(all, "2026-12-18", "2026-12-18"), en)
+        val md = TimeReport.markdown(summarize(all, "2026-12-18", "2026-12-18"), en)
         assertTrue(md.contains("\n| 23:12 | 06:48 | 7h 36m | Body/Sleep |  |  |\n"))
     }
 
     @Test fun markdownWithOneLevelSkipsPaths() {
-        val md = TimeReport.markdown(TimeReport.summarize(listOf(e("w", "2026-12-19", hm(9), hm(10), "Work")), "2026-12-19", "2026-12-19"), en)
+        val md = TimeReport.markdown(summarize(listOf(e("w", "2026-12-19", hm(9), hm(10), "Work")), "2026-12-19", "2026-12-19"), en)
         assertTrue(md.contains("## By area"))
         assertFalse(md.contains("## By path"))
     }
 
     @Test fun markdownEmptyRangeSaysSo() {
-        val md = TimeReport.markdown(TimeReport.summarize(emptyList(), "2026-12-01", "2026-12-07"), en)
+        val md = TimeReport.markdown(summarize(emptyList(), "2026-12-01", "2026-12-07"), en)
         assertTrue(md.contains("Nothing tracked in these dates."))
         assertFalse(md.contains("## By area"))
     }
@@ -154,7 +160,7 @@ class TimeReportTest {
         assertTrue(d.blocks.contains(ExportDoc.Block.Bullet("Body:  8h 36m  (78%, 8.60 h)")))
         assertTrue(d.blocks.contains(ExportDoc.Block.Bullet("Body / Sleep:  7h 36m  (69%, 7.60 h)")))
         assertTrue(d.blocks.contains(ExportDoc.Block.Bullet("Mon 14 Dec:  nothing")))
-        val day = TimeReport.doc(TimeReport.summarize(all, "2026-12-19", "2026-12-19", resolve), en)
+        val day = TimeReport.doc(summarize(all, "2026-12-19", "2026-12-19", resolve), en)
         assertTrue(day.blocks.contains(ExportDoc.Block.Bullet("07:05 to 09:03  School / Math / Homework  (1h 58m). Good, #focus done")))
     }
 

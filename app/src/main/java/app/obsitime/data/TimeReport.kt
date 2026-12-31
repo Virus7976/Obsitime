@@ -64,9 +64,11 @@ object TimeReport {
      * The summary of [entries] between [from] and [to] (both included; null = from the first or to the last entry).
      * Paths go through [resolve] (old names count under their new ones).
      */
-    fun summarize(entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }): Summary {
+    fun summarize(entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }, clock: OffClock.Clock = OffClock.current): Summary {
         val done = entries.filter { it.end != null && (from == null || it.date >= from) && (to == null || it.date <= to) }
             .map { it.copy(path = TimePaths.cleanPath(resolve(it.path))) }
+            // Off the clock (sleep, #off): it never counts in a report.
+            .filterNot { clock.isOff(it.path, it.note) }
             .sortedWith(compareBy({ it.date }, { it.start }))
         val a = from ?: done.firstOrNull()?.date ?: TimeDates.ymd(LocalDate.now())
         val b = to ?: done.lastOrNull()?.date ?: a

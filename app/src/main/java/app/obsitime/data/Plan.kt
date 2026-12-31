@@ -216,9 +216,11 @@ object Plan {
         val percent: Int? get() = if (planned > 0) Math.round(done * 100.0 / planned).toInt() else null
     }
 
-    fun score(plan: List<Item>, day: Day?): Score {
+    fun score(plan: List<Item>, day: Day?, clock: OffClock.Clock = OffClock.current): Score {
         var planned = 0; var done = 0; var critical = 0; var criticalDone = 0
         for (p in plan) {
+            // Off the clock (a Sleep block): on the plan, but never in how much of it was kept.
+            if (clock.isOff(p.path)) continue
             val len = p.end - p.start
             val d = minOf(len, doneMinutes(p, day))
             planned += len

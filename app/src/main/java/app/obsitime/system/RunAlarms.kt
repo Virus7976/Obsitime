@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.OffClock
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -70,6 +71,8 @@ class RunAlarms : BroadcastReceiver() {
                                 )
                                 return@withTimeoutOrNull
                             }
+                            // Off the clock (switched since the alarm was set): no "Still Sleep?" or goal card.
+                            if (OffClock.current.isOff(run) && (intent.action == ACTION_LEFT || intent.action == ACTION_GOAL)) return@withTimeoutOrNull
                             when (intent.action) {
                                 ACTION_LEFT -> left(app)
                                 ACTION_GOAL -> goalUp(app)
@@ -182,7 +185,7 @@ class RunAlarms : BroadcastReceiver() {
          * Called whenever the running entry is known (after every change): arms the Left running check for this
          * run once, or clears it when nothing runs. Cheap to call often: it does nothing when already armed.
          */
-        fun follow(c: Context, runId: String?, startMs: Long, usual: UsualLength.Usual? = null, goal: GoalPing.Ping? = null) {
+        fun follow(c: Context, runId: String?, startMs: Long, usual: UsualLength.Usual? = null, goal: GoalPing.Ping? = null, offClock: Boolean = false) {
             val p = prefs(c)
             if (runId == null) {
                 if (p.getString(ARMED, null) != null) { cancel(c, ACTION_LEFT); p.edit().remove(ARMED).apply() }
@@ -198,6 +201,14 @@ class RunAlarms : BroadcastReceiver() {
                 NotificationManagerCompat.from(c).cancel(NOTE_END)
                 NotificationManagerCompat.from(c).cancel(NOTE_GOAL)
                 p.edit().putString(LAST_RUN, runId).apply()
+            }
+            // Off the clock (sleep): no "Still Sleep?" and no goal card while it runs.
+            if (offClock) {
+                if (p.getString(ARMED, null) != null) { cancel(c, ACTION_LEFT); p.edit().remove(ARMED).apply() }
+                if (p.getString(GOAL_ARMED, null) != null) { cancel(c, ACTION_GOAL); p.edit().remove(GOAL_ARMED).apply() }
+                NotificationManagerCompat.from(c).cancel(NOTE_LEFT)
+                NotificationManagerCompat.from(c).cancel(NOTE_GOAL)
+                return
             }
             // Goal reached: armed for the moment this run reaches today's goal; moves when an edit moves it.
             if (goal == null || !goalOn(c)) {

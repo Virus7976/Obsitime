@@ -45,6 +45,7 @@ object ReviewMath {
         val min = LinkedHashMap<String, Int>()
         val names = HashMap<String, String>()
         for (d in days) for (e in d.entries) for (t in Tags.inNote(e.note)) {
+            if (OffClock.current.isOff(e)) continue
             val k = t.lowercase()
             min[k] = (min[k] ?: 0) + e.min
             names.putIfAbsent(k, t)
@@ -61,6 +62,7 @@ object ReviewMath {
         val min = IntArray(24)
         for (d in days) for (e in d.entries) {
             val r = e.rating ?: continue
+            if (OffClock.current.isOff(e)) continue
             for (h in 0 until 24) {
                 val m = minutesInHour(e, h)
                 if (m > 0) { sum[h] += r.toDouble() * m; min[h] += m }

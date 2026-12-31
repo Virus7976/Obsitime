@@ -1,5 +1,6 @@
 package app.obsitime.widget
 
+import app.obsitime.data.OffClock
 import app.obsitime.data.GoalNow
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -218,7 +219,7 @@ object Widgets {
         val wPx = ((wDp - 20) * dm.density).toInt().coerceIn(40, 1600)
         val hPx = (6 * dm.density).toInt().coerceAtLeast(3)
         val nowMin = TimeDates.minuteOf(java.time.LocalDateTime.now())
-        val bmp = WidgetStrip.draw(WidgetStrip.parts(day, nowMin), wPx, hPx, app.getColor(R.color.ot_widget_pill)) { colour(app, it, s.rows) }
+        val bmp = WidgetStrip.draw(WidgetStrip.parts(day, nowMin), wPx, hPx, app.getColor(R.color.ot_widget_pill)) { colour(app, it, s.rows).let { c -> if (s.clock.isOff(it)) OffClock.quiet(c) else c } }
         v.setImageViewBitmap(R.id.ot_strip, bmp)
         v.setContentDescription(R.id.ot_strip, "Today, ${TimeDates.duration(day.total)} tracked")
     }

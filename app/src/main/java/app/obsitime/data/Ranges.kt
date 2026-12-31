@@ -101,6 +101,8 @@ object Ranges {
             val name = d.names[k] ?: k
             if (TimePaths.segments(name).size != depth) continue
             if (parent.isNotEmpty() && !TimePaths.isUnder(name, parent)) continue
+            // Off the clock (sleep): it fills the day but is not where time went.
+            if (OffClock.current.isOff(name)) continue
             out[k] = (out[k] ?: 0) + min
             names.putIfAbsent(k, name)
         }
@@ -114,7 +116,7 @@ object Ranges {
         val names = HashMap<String, String>()
         for (d in days) for (e in d.entries) {
             val r = e.rating ?: continue
-            if (e.min <= 0) continue
+            if (e.min <= 0 || OffClock.current.isOff(e)) continue
             val top = TimePaths.atDepth(e.shown, 1)
             val k = TimePaths.keyOf(top)
             sum[k] = (sum[k] ?: 0.0) + r * e.min

@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.OffClock
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -290,9 +291,15 @@ class WakeRingService : Service() {
         app.tracker.scope.launch {
             runCatching {
                 app.tracker.ensureLoaded()
+                // Sleep (or anything off the clock) running ends now: the block you woke for takes over, or it just
+                // stops. Either way the one buzz is that start or stop.
+                val asleep = app.tracker.state.value.running?.let { OffClock.current.isOff(it) } == true
                 if (WakePlan.shouldStart(app.phone.value.wakeStartBlock, r.path, app.tracker.now()?.path?.let { TimePaths.keyOf(it) }, TimePaths::keyOf)) {
                     if (buzzOff) buzz()
                     app.tracker.startNow(r.path, inApp = false)
+                } else if (asleep) {
+                    if (buzzOff) buzz()
+                    app.tracker.stopNow()
                 } else buzz()
             }.onFailure { Log.w(TAG, "start failed: ${it.message}") }
         }

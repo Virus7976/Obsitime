@@ -1,5 +1,6 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.OffClock
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -29,7 +30,8 @@ object WallSource {
     fun colourer(context: Context, s: TrackState, bg: Int): (String) -> Int {
         val fallback = if (WallLayout.isDark(bg)) 0xFFB3A6F2.toInt() else 0xFF6E56CF.toInt()
         val memo = HashMap<String, Int>()
-        return { path -> memo.getOrPut(path) { WallLayout.parse(TimePaths.colourOf(path, s.rows)) ?: fallback } }
+        // Off the clock (sleep): blended toward the background, so the night is there but quiet.
+        return { path -> memo.getOrPut(path) { (WallLayout.parse(TimePaths.colourOf(path, s.rows)) ?: fallback).let { c -> if (s.clock.isOff(path)) OffClock.quiet(c, bg) else c } } }
     }
 
     /** ObsiTime's live wallpaper, as the system names it. */

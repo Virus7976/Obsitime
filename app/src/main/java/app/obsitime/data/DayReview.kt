@@ -76,7 +76,8 @@ object DayReview {
 
     fun summary(plan: List<Plan.Item>, day: Day?, goals: List<GoalNowItem>, nowMin: Int? = null): Summary {
         val (hit, open) = goals(goals)
-        return Summary(blocks(plan, day, nowMin), hit, open)
+        // Off-the-clock blocks (Sleep) are not kept or missed: they leave the review.
+        return Summary(blocks(plan.filterNot { OffClock.current.isOff(it.path) }, day, nowMin), hit, open)
     }
 
     /** Untracked stretches worth one tap: at least [min] minutes, inside the tracked part of the day, up to [nowMin]. */

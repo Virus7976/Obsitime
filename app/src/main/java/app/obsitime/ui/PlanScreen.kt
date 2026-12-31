@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.OffClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1352,7 +1353,7 @@ private fun PlanBlock(
     val scheme = MaterialTheme.colorScheme
     // A ring when the keyboard is on it, so J, K and Tab show where they landed.
     var focused by remember { mutableStateOf(false) }
-    val colour = pathColour(p.path, rows)
+    val colour = pathColour(p.path, rows).let { c -> if (OffClock.current.isOff(p.path)) c.copy(alpha = OffClock.QUIET).compositeOver(scheme.surfaceContainer) else c }
     val len = p.end - p.start
     val kept = minOf(len, Plan.doneMinutes(p, day))
     val past = nowMin >= 0 && p.end <= nowMin

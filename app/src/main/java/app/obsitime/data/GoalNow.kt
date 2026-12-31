@@ -195,9 +195,12 @@ object GoalNow {
      */
     fun runningLine(run: DayEntry, rows: Map<String, PathRow>, today: Day?, week: List<Day>?, startMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
         val day = today ?: return null
+        // Off the clock (sleep): no goal words while it runs.
+        val offClock = OffClock.current
+        if (offClock.isOff(run)) return null
         val (at, g) = goalFor(run.shown, rows) ?: return null
         val key = TimePaths.keyOf(at)
-        val todayOthers = day.entries.filter { it.id != run.id && TimePaths.isUnder(it.shown, at) }.sumOf { it.min }
+        val todayOthers = day.entries.filter { it.id != run.id && TimePaths.isUnder(it.shown, at) && (offClock.isOff(at) || !offClock.isOff(it)) }.sumOf { it.min }
         val others = when (g.per) {
             "day" -> if (g.countsOn(day.date)) todayOthers else return null
             "week" -> (week ?: return null).filter { it.date < day.date }.sumOf { it.rolled[key] ?: 0 } + todayOthers

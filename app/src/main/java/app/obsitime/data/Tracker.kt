@@ -149,6 +149,8 @@ data class TrackState(
     val pathTags: Map<String, List<String>> = emptyMap(),
     /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
     val next: List<String> = emptyList(),
+    /** The Off the clock switches ([OffClock]): which paths fill the day but never count. */
+    val clock: OffClock.Clock = OffClock.Clock(),
 ) {
     /** The tag chips for an entry on [path]: the tags most used with it first, then the recent ones. */
     fun tagsFor(path: String): List<String> =
@@ -306,7 +308,7 @@ class Tracker(private val app: ObsiTimeApp) {
         while (i < todo.size) {
             var j = i
             while (j + 1 < todo.size && todo[j + 1] == TimeDates.addDays(todo[j], 1)) j++
-            got += store.days(todo[i], todo[j])
+            got += counted(store.days(todo[i], todo[j]))
             i = j + 1
         }
         keep(got)
@@ -319,7 +321,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 work {
                     if (stale) return@work // a newer reload starts over
                     val a = maxOf(from, TimeDates.addDays(to, -(CHUNK - 1)))
-                    keep(store.days(a, to))
+                    keep(counted(store.days(a, to)))
                     if (a > from) reread(today, from, TimeDates.addDays(a, -1)) else warmRest(today)
                 }
             }
@@ -336,7 +338,7 @@ class Tracker(private val app: ObsiTimeApp) {
                     if (stale || warmFrom <= floor) return@work
                     val to = TimeDates.addDays(warmFrom, -1)
                     val from = maxOf(floor, TimeDates.addDays(warmFrom, -WARM_STEP))
-                    val read = store.days(from, to)
+                    val read = counted(store.days(from, to))
                     warmFrom = from
                     keep(read)
                     warmRest(today)
@@ -350,7 +352,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val cached = app.phone.value.cachedShared
         if (cached.isNotEmpty()) runCatching {
             vaultStore.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
-            _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths()) }
+            OffClock.current = OffClock.read(cached)
+            _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths(), clock = OffClock.current) }
         }
         preparePhone()
         runCatching { showLastSeen() }
@@ -368,7 +371,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val today = TimeDates.ymd(now)
         val days = LastSeen.decode(f.readText(Charsets.UTF_8), today, now.hour * 60 + now.minute, vaultStore.aliases) ?: return
         if (_state.value.loaded) return
-        for (d in days) cache.putIfAbsent(d.date, d)
+        for (d in counted(days)) cache.putIfAbsent(d.date, d)
         _history.update { it.copy(version = it.version + 1) }
         val run = days.flatMap { it.entries }.lastOrNull { it.running }
         _state.update {
@@ -398,6 +401,32 @@ class Tracker(private val app: ObsiTimeApp) {
         }
         phoneShared = phoneStore.shared
         phoneStore.adopt(PhoneLog.pinned(phoneShared), phoneStore.rows)
+        if (!linked) runCatching { useClock(OffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
+    }
+
+    /** The settings file as just read from the vault: kept for the next cold start, and its Off the clock switches. */
+    private fun sharedRead(t: String) {
+        app.phone.update { it.copy(cachedShared = t) }
+        useClock(OffClock.read(t))
+    }
+
+    /** Takes new Off the clock switches: the days kept in memory are counted again (from their entries, no read). */
+    private fun useClock(c: OffClock.Clock) {
+        if (c == OffClock.current && _state.value.clock == c) return
+        OffClock.current = c
+        for ((k, d) in cache) cache[k] = OffClock.count(d, c)
+        _state.update { s -> s.copy(clock = c, today = s.today?.let { OffClock.count(it, c) }) }
+        _history.update { it.copy(version = it.version + 1) }
+    }
+
+    /** Days as they count: off-the-clock time leaves the totals ([OffClock.count]). */
+    private fun counted(days: List<Day>): List<Day> = OffClock.countAll(days)
+
+    /** Sets a path Off the clock (true), counting (false), or back to following its parent (null). */
+    fun setOffClock(path: String, off: Boolean?) = launch {
+        editSettings { st -> st.editShared { l -> OffClock.write(l, path, off) } }
+        if (!linked) runCatching { useClock(OffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
+        afterShared()
     }
 
     /**
@@ -455,7 +484,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // Time kept on the phone before the vault was linked goes in now. What fails stays and is tried next time.
         runCatching { PhoneLog.flushInto(phoneStore, phoneIo, vaultStore, io) }
             .onFailure { e -> _state.update { it.copy(error = plain(e)) } }
-        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         store.noteZone()
         runCatching { store.flushWaiting() }
         refreshNow(recents = true)
@@ -477,7 +506,7 @@ class Tracker(private val app: ObsiTimeApp) {
     private suspend fun refreshNow(recents: Boolean = false) {
         readMs = System.currentTimeMillis()
         val today = store.nowPoint().date
-        val days = if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today))
+        val days = counted(if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today)))
         val day = days.last()
         val run = store.running()
         val nowP = store.nowPoint()
@@ -621,7 +650,7 @@ class Tracker(private val app: ObsiTimeApp) {
             io.create(TimeShared.SHARED_PATH, DayTemplates.write(TimeShared.newSharedFile(store.shared), templates))
         } else noteEdit.edit(TimeShared.SHARED_PATH, DayTemplates::onlyTemplatesChanged) { t -> DayTemplates.write(t, templates) }
         io.clear()
-        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
     }
 
     /** Saves the day's rating and how the plan went into the note's properties (Hours' saveDayRating). */
@@ -675,7 +704,10 @@ class Tracker(private val app: ObsiTimeApp) {
             val goals = Suggest.goalPaths(GoalNow.all(rows, day, null, counts))
             val usualNow = if (!usual || !app.phone.value.usual || day == null) emptyList()
             else listOfNotNull(runCatching { SmartPick.usualNow(usualSlots(day.date), minute, day, running) }.getOrNull())
-            Suggest.rank(plan, minute, day, running, goals, usualNow, learned, limit, recents = recents)
+            // Off-the-clock paths (Sleep) only near their own time: never the top chip at noon.
+            val slots = day?.let { runCatching { usualSlots(it.date) }.getOrNull() }.orEmpty()
+            val awake = store.shared.awake
+            Suggest.rank(plan, minute, day, running, goals, usualNow, OffClock.offered(learned, minute, slots, awake), limit, recents = OffClock.offered(recents, minute, slots, awake))
         }.getOrDefault(learned)
 
     /** Reads again from the vault: on app open and resume, and from a widget or alarm. */
@@ -750,12 +782,12 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** The days from..to, for Log and Review. */
     suspend fun days(from: String, to: String): List<Day> =
-        cachedDays(from, to) ?: work { cachedDays(from, to) ?: store.days(from, to).also { keep(it) } }
+        cachedDays(from, to) ?: work { cachedDays(from, to) ?: counted(store.days(from, to)).also { keep(it) } }
 
     /** The days read fresh from the store (today refreshed first), never from the cache: for planning writes. */
     suspend fun freshDays(from: String, to: String): List<Day> = work {
         refreshNow()
-        store.days(from, to).also { keep(it) }
+        counted(store.days(from, to)).also { keep(it) }
     }
 
     /** A wall-clock minute of [date] as a real moment, right on the two daylight-saving days too ([WallClock]). */
@@ -775,7 +807,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val run = s.running
         if (run != null && run.id != p.dismissedId) {
             // Today's minutes before this entry: they do not change while it runs, so the text never goes stale.
-            val earlier = s.today?.let { d -> (d.total - d.entries.filter { it.running }.sumOf { it.min }).coerceAtLeast(0) } ?: 0
+            val earlier = s.today?.let { d -> (d.total - OffClock.counted(d.entries.filter { it.running }).sumOf { it.min }).coerceAtLeast(0) } ?: 0
             // The two likeliest next paths go on the card as Start buttons, so a switch needs no unlock or search.
             val learned = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
             val planned = Plan.after(s.plan, store.nowPoint().minute, run.shown)?.path
@@ -794,6 +826,7 @@ class Tracker(private val app: ObsiTimeApp) {
             app, run?.id, s.runningStartMs, run?.let { usualFor(it.shown) },
             // The same lateness goalUp allows: a goal just passed keeps its alarm (same key, so no re-arm, no second ping).
             run?.let { GoalPing.next(it, s.rows, s.today, s.runningStartMs, System.currentTimeMillis(), lateMs = 90 * 60_000L) },
+            offClock = run?.let { OffClock.current.isOff(it) } == true,
         )
         // Something new started (here, on the widget or the desktop): a usual-time card has had its answer.
         if (run != null && run.id != lastRunId) UsualNudge.cancel(app)
@@ -862,7 +895,7 @@ class Tracker(private val app: ObsiTimeApp) {
             // Six weeks before today, read once when a cold start has not warmed them yet.
             val from = TimeDates.addDays(now.date, -UsualTimes.WEEKS * 7)
             val to = TimeDates.addDays(now.date, -1)
-            if (cachedDays(from, to) == null) runCatching { keep(store.days(from, to)) }
+            if (cachedDays(from, to) == null) runCatching { keep(counted(store.days(from, to))) }
             usualMemo = null
             // The plan comes first and works even with Suggest the usual task off; learned times only with it on.
             val planSlots = Plan.slots(s.plan)
@@ -937,7 +970,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val started = store.start(p, tap)
         Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
         started.ended?.let { ended(it, inApp) }
-        if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         refreshNow(recents = true)
     }
 
@@ -977,14 +1010,16 @@ class Tracker(private val app: ObsiTimeApp) {
      * [inApp]: stopped on the app's own screen, where the Stop sheet asks instead of a notification.
      */
     private fun ended(e: DayEntry, inApp: Boolean = false) {
-        val ask = AfterStop.askRating(e.min, e.rating, store.shared)
+        // Off the clock (sleep): no "How was it?" or note card when it ends.
+        val off = OffClock.current.isOff(e)
+        val ask = !off && AfterStop.askRating(e.min, e.rating, store.shared)
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
         if (inApp) return
         if (ask) {
             TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock, nextAfter(e.shown))
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
-        } else if (AfterStop.askNote(e.min, e.entry.note, store.shared)) {
+        } else if (!off && AfterStop.askNote(e.min, e.entry.note, store.shared)) {
             TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock, nextAfter(e.shown), e.shown)
         }
     }
@@ -1594,7 +1629,17 @@ class Tracker(private val app: ObsiTimeApp) {
 
     fun saveRow(row: PathRow) = launch { editSettings { it.saveRow(row) }; afterShared() }
 
-    fun rename(from: String, to: String) = launch { editSettings { it.rename(from, to) }; stale = true; deep = true; afterShared(recents = true) }
+    fun rename(from: String, to: String) = launch {
+        // Core's rename carries colours and keywords; the Off the clock switches go across here, by line.
+        val a = TimePaths.cleanPath(from)
+        val b = TimePaths.cleanPath(to)
+        val carry = OffClock.current.set.filterKeys { k -> k == TimePaths.keyOf(a) || TimePaths.isUnder(k, a) }
+        editSettings { st ->
+            st.rename(from, to)
+            if (carry.isNotEmpty() && b.isNotEmpty()) st.editShared { l -> for ((k, v) in carry) OffClock.write(l, b + k.substring(TimePaths.keyOf(a).length), v) }
+        }
+        stale = true; deep = true; afterShared(recents = true)
+    }
 
     /**
      * This phone takes a new device name. Its place in the settings file's devices (and the totals writer, when it
@@ -1615,7 +1660,7 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     private suspend fun afterShared(recents: Boolean = false) {
-        if (linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> app.phone.update { it.copy(cachedShared = t) } }
+        if (linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         refreshNow(recents)
     }
 

@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.OffClock
 import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.PathText
 import androidx.compose.animation.AnimatedVisibility
@@ -76,6 +77,7 @@ import app.obsi.core.ui.Space
 import app.obsi.core.ui.Tabular
 import app.obsi.core.ui.groupGap
 import app.obsi.core.ui.pathColour
+import androidx.compose.ui.graphics.compositeOver
 import app.obsi.core.ui.selectedFill
 import app.obsitime.data.DayStrip
 import app.obsitime.data.Overlaps
@@ -101,6 +103,8 @@ fun liveMinutes(startMs: Long, nowMs: Long): Int = maxOf(0, ((nowMs - startMs) /
 /** A day's total with the running entry counted up to now. */
 fun liveTotal(day: Day, nowMs: Long, startMs: Long): Int {
     val run = day.entries.firstOrNull { it.running } ?: return day.total
+    // Off the clock: it is not in the total, so it does not count up either.
+    if (OffClock.current.isOff(run)) return day.total
     return day.total - run.min + liveMinutes(startMs, nowMs)
 }
 
@@ -129,7 +133,9 @@ fun DayStripBar(
     val joins = remember(raw, onBoundary) { if (onBoundary == null) emptyList() else DayStrip.joins(raw) }
     var drag by remember { androidx.compose.runtime.mutableStateOf<Pair<DayStrip.Join, Int>?>(null) }
     val segs = drag?.let { (j, m) -> DayStrip.moved(raw, j, m) } ?: raw
-    val colours = segs.mapNotNull { it.entry }.associate { it.id to pathColour(it.shown, rows) }
+    // Off the clock (sleep): the same colour, quieter, so a night does not shout over the day.
+    val clock = OffClock.current
+    val colours = segs.mapNotNull { it.entry }.associate { it.id to pathColour(it.shown, rows).let { c -> if (clock.isOff(it)) c.copy(alpha = OffClock.QUIET) else c } }
     // On a group card the lighter track vanishes; the small strip uses the outline tone so the 24 hours read.
     val track = if (gaps) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val dash = MaterialTheme.colorScheme.outline
@@ -395,7 +401,7 @@ fun key(e: DayEntry): String = e.date + "|" + e.id
 @Composable
 fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, picked: Boolean?, onClick: () -> Unit, onHold: () -> Unit, goal: GoalNowItem? = null) {
     val scheme = MaterialTheme.colorScheme
-    val colour = pathColour(e.shown, rows)
+    val colour = pathColour(e.shown, rows).let { c -> if (OffClock.current.isOff(e)) c.copy(alpha = OffClock.QUIET).compositeOver(scheme.surface) else c }
     val face = faceName(e.rating)
     val words = Tags.words(e.note)
     val tags = Tags.inNote(e.note)

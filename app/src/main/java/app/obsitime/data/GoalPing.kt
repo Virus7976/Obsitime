@@ -23,13 +23,16 @@ object GoalPing {
     fun next(run: DayEntry, rows: Map<String, PathRow>, today: Day?, startMs: Long, nowMs: Long, lateMs: Long = 0L): Ping? {
         val day = today ?: return null
         if (run.date != day.date) return null
+        // Off the clock (sleep): never a goal ping while it runs.
+        val clock = OffClock.current
+        if (clock.isOff(run)) return null
         var p = TimePaths.cleanPath(run.shown)
         while (p.isNotEmpty()) {
             val g = rows[TimePaths.keyOf(p)]?.goal?.let(Goals::parse)
             if (g != null) {
                 if (g.per != "day" || !g.countsOn(day.date)) return null
                 val key = TimePaths.keyOf(p)
-                val others = day.entries.filter { it.id != run.id && TimePaths.isUnder(it.shown, p) }.sumOf { it.min }
+                val others = day.entries.filter { it.id != run.id && TimePaths.isUnder(it.shown, p) && (clock.isOff(p) || !clock.isOff(it)) }.sumOf { it.min }
                 val left = g.minutes - others
                 if (left <= 0) return null
                 val at = startMs + left * 60_000L

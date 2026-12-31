@@ -1,5 +1,11 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Off the clock: a path can fill the day without counting. Sleep and Nap are off the clock until you switch them (Paths › a path, or hold an entry). Off-the-clock time still shows on the time log, strip, plan and wallpaper in a quieter colour and still covers the day, but it stays out of totals, Review, goals, plan kept and the report. Tag one entry #off to do the same for just that entry.
+- While something off the clock runs there is no "Still Sleep?", no goal card and no "How was it?" when it ends; suggestions only offer it near its usual time or at night.
+- The wake alarm rings even when Sleep is running, and stopping it ends Sleep and starts the block it woke you for, with one buzz.
+
 ## 2.0.1 (31 Dec 2026)
 
 - No reminder at night: When nothing is tracked stays quiet after the evening notice, before your alarm, while it rings and for an hour after you stop it, unless a block is planned then.
