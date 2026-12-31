@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.0.0 (31 Dec 2026)
 
 - No reminder at night: When nothing is tracked stays quiet after the evening notice, before your alarm, while it rings and for an hour after you stop it, unless a block is planned then.
 - Notifications skipped on the first run are asked for once more, in one line with Allow, the first time you start something, and when you turn a reminder on.
@@ -66,7 +66,6 @@
 - Goals show where you work. Today's card lists today's goals with a ring and what is left; tap one to start it. Each entry's coloured edge fills toward its path's goal. The running card's ring now shows week goals too, and stays when the card is folded.
 - The running notification and the widget say when the goal will be reached: "1h goal at 10:35".
 - The plan says which goals it does not cover yet ("Reading needs 30m more"), offers those first when you add a block, and a block says how its goal is covered.
-- Settings › Goals: Goals still open, an evening reminder when a daily goal is behind (off by default, time of your choice). Week goals and week streaks start on the day set in Settings › Plan.
 
 ## 1.12.0 (31 Dec 2026)
 
