@@ -31,4 +31,6 @@
     <string name="share_daily">Add to daily note</string>
     <string name="widget_open">Open ObsiTime</string>
     <string name="widget_refresh">Refresh</string>
+    <string name="wallpaper_label">ObsiTime</string>
+    <string name="wallpaper_description">Today as a calm ring: what you tracked, your plan and what runs now.</string>
 </resources>

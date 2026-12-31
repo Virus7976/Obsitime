@@ -1,5 +1,9 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Today as your phone's wallpaper. Settings › Wallpaper sets it with one tap: a calm ring of the whole day (noon at the top) with what you tracked in its path colours, the plan faint underneath, a dot for now, and what runs with its time. Or a thin day bar, or a plain colour. Pick the background or follow the phone's light or dark look, and dim it on the lock screen if you like. The system's colours follow it. It draws only when something changes and once a minute while you can see it, so it costs almost no battery.
+
 ## 1.12.0 (31 Dec 2026)
 
 - Stays up to date. With the app open, a change synced in from the computer shows within a few seconds, no reopening. Settings › Sync: sync when you unlock the phone, each time you open the app (unless a sync ran in the last minute), and every 5, 15, 30 or 60 minutes while the screen is on. Unlock also updates the widgets and the running card with the app closed, through a quiet notification Android needs for it. A Priority list says which Obsi app does this (ObsiTime by default); the others sync when you open them, so the apps never all sync at once. The choice is the same in every Obsi app.

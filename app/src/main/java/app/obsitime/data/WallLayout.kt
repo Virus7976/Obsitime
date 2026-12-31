@@ -1,0 +1,147 @@
+package app.obsitime.data
+
+import app.obsi.core.time.Day
+import app.obsi.core.time.DayEntry
+import app.obsi.core.time.TimeDates
+import app.obsitime.widget.WidgetStrip
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+/**
+ * The wallpaper's maths, with no Android in it so it can be tested: where each stretch of today sits on the ring or
+ * the bar, where now is, and what shows on the lock screen. The wallpaper draws exactly this.
+ */
+object WallLayout {
+    const val DAY = TimeDates.DAY
+
+    /** Settings › Wallpaper › Style. */
+    const val RING = "ring"
+    const val BAR = "bar"
+    const val PLAIN = "plain"
+
+    /** The background choices: "" follows the phone's light or dark look. Name to colour (ARGB hex). */
+    val BACKGROUNDS = listOf(
+        "" to "Follow the phone",
+        "#FF000000" to "Black",
+        "#FF15151B" to "Ink",
+        "#FF1C2430" to "Slate",
+        "#FF1D2A22" to "Moss",
+        "#FF251C30" to "Plum",
+        "#FFEFE9DF" to "Sand",
+        "#FFE8ECF1" to "Mist",
+    )
+
+    /** The background when it follows the phone. */
+    const val SYSTEM_DARK = 0xFF0E0E11.toInt()
+    const val SYSTEM_LIGHT = 0xFFF3F2F6.toInt()
+
+    /** One stretch on the day: tracked ([plan] false) or planned, minutes 0..1440, with its path. */
+    data class Part(val start: Int, val end: Int, val path: String, val plan: Boolean = false, val done: Boolean = false)
+
+    /** What the wallpaper shows now. Empty lists = an empty day. */
+    data class Model(
+        val tracked: List<Part> = emptyList(),
+        val plan: List<Part> = emptyList(),
+        val nowMin: Int = 0,
+        /** The running path, or null. */
+        val running: String? = null,
+        /** How long it has run, in whole minutes. */
+        val runningMin: Int = 0,
+    ) {
+        val empty: Boolean get() = tracked.isEmpty() && plan.isEmpty()
+    }
+
+    /** What to draw after the settings and the lock screen have had their say. */
+    data class Show(val plan: Boolean, val running: Boolean, val name: Boolean, val alpha: Float)
+
+    /**
+     * Today's model. [day] and [plan] count only when [day] is [today]: after midnight, yesterday's blocks never sit on
+     * today's ring before the app reads the new day.
+     */
+    fun model(day: Day?, plan: List<Plan.Item>, today: String, nowMin: Int, running: DayEntry?, runningStartMs: Long, nowMs: Long): Model {
+        val fresh = day != null && day.date == today
+        val tracked = if (fresh) WidgetStrip.parts(day!!, nowMin).map { Part(it.start, it.end, it.path) } else emptyList()
+        val planned = if (fresh) plan.filter { it.end > it.start }.map { Part(it.start.coerceIn(0, DAY), it.end.coerceIn(0, DAY), it.path, plan = true, done = it.done) }
+            .filter { it.end > it.start }.sortedBy { it.start } else emptyList()
+        val run = running?.shown?.takeIf { runningStartMs > 0 }
+        val mins = if (run == null) 0 else ((nowMs - runningStartMs).coerceAtLeast(0) / 60_000L).toInt()
+        return Model(tracked, planned, nowMin.coerceIn(0, DAY), run, mins)
+    }
+
+    /**
+     * What shows. On the lock screen with "Dim on the lock screen": shapes at half strength, no plan, no running task.
+     * With "Hide the path on the lock screen" (Notifications), the running time shows without its name there.
+     */
+    fun show(wantPlan: Boolean, wantRunning: Boolean, dimLock: Boolean, privateLock: Boolean, locked: Boolean): Show {
+        val dim = locked && dimLock
+        return Show(
+            plan = wantPlan && !dim,
+            running = wantRunning && !dim,
+            name = !(locked && privateLock),
+            alpha = if (dim) 0.5f else 1f,
+        )
+    }
+
+    // ------------------------------------------------------------ Ring
+
+    /** Canvas degrees (0 = three o'clock, clockwise) for [minute]: midnight at the bottom, noon at the top, like the sun. */
+    fun angle(minute: Int): Float = 90f + 360f * minute.coerceIn(0, DAY) / DAY
+
+    /** The arc a stretch covers, in degrees, never less than [min] so a two-minute entry still shows. */
+    fun sweep(start: Int, end: Int, min: Float = 1.5f): Float = max(min, 360f * (end.coerceIn(0, DAY) - start.coerceIn(0, DAY)) / DAY)
+
+    /** Where [minute] sits on a circle of radius [r] round ([cx], [cy]). */
+    fun point(minute: Int, cx: Float, cy: Float, r: Float): Pair<Float, Float> {
+        val a = Math.toRadians(angle(minute).toDouble())
+        return (cx + r * cos(a)).toFloat() to (cy + r * sin(a)).toFloat()
+    }
+
+    /** The ring on a [w]×[h] screen: centre and radius. Sits a little under the middle, clear of the clock. */
+    data class Ring(val cx: Float, val cy: Float, val r: Float, val stroke: Float)
+
+    fun ring(w: Float, h: Float): Ring {
+        val r = minOf(w, h) * 0.30f
+        return Ring(w / 2f, h * 0.56f, r, r * 0.075f)
+    }
+
+    // ------------------------------------------------------------ Bar
+
+    /** The day bar on a [w]×[h] screen: left edge, width, the line's centre and thickness. */
+    data class Bar(val left: Float, val width: Float, val y: Float, val stroke: Float)
+
+    fun bar(w: Float, h: Float): Bar {
+        val left = w * 0.12f
+        return Bar(left, w - 2 * left, h * 0.62f, minOf(w, h) * 0.022f)
+    }
+
+    /** Where [minute] sits on the bar, left..left+width. */
+    fun x(minute: Int, bar: Bar): Float = bar.left + bar.width * minute.coerceIn(0, DAY) / DAY
+
+    // ------------------------------------------------------------ Words
+
+    /** The running time: "12 min", "1:24". Whole minutes only, so it changes on the minute tick and never between. */
+    fun elapsed(min: Int): String = if (min < 60) "$min min" else "${min / 60}:${(min % 60).toString().padStart(2, '0')}"
+
+    /** A path's last part, the name people know it by. */
+    fun name(path: String): String = path.trimEnd('/').substringAfterLast('/').ifEmpty { path }
+
+    /** Light text on a dark background and back: the background's relative luminance, 0..1. */
+    fun luminance(argb: Int): Double {
+        fun ch(c: Int): Double { val s = c / 255.0; return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch((argb shr 16) and 0xff) + 0.7152 * ch((argb shr 8) and 0xff) + 0.0722 * ch(argb and 0xff)
+    }
+
+    fun isDark(argb: Int): Boolean = luminance(argb) < 0.35
+
+    /** The background for a setting: a picked colour, or the phone's light or dark look. */
+    fun background(setting: String, night: Boolean): Int =
+        parse(setting) ?: if (night) SYSTEM_DARK else SYSTEM_LIGHT
+
+    /** "#AARRGGBB" or "#RRGGBB" to ARGB, null when it is not one. */
+    fun parse(hex: String): Int? {
+        val h = hex.trim().removePrefix("#")
+        val v = h.toLongOrNull(16) ?: return null
+        return when (h.length) { 6 -> (0xFF000000 or v).toInt(); 8 -> v.toInt(); else -> null }
+    }
+}

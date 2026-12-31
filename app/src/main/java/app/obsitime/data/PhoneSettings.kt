@@ -109,6 +109,16 @@ data class PhoneSettings(
     val planTracked: Boolean = true,
     /** The line at the time it is now. */
     val planNowLine: Boolean = true,
+    /** Settings › Wallpaper: [WallLayout.RING], [WallLayout.BAR] or [WallLayout.PLAIN]. */
+    val wallStyle: String = WallLayout.RING,
+    /** The running task and its time on the wallpaper. */
+    val wallRunning: Boolean = true,
+    /** Today's plan as faint shapes under what you tracked. */
+    val wallPlan: Boolean = true,
+    /** On the lock screen: shapes at half strength, no plan, no running task. */
+    val wallDimLock: Boolean = false,
+    /** The background, "#AARRGGBB", or "" to follow the phone's light or dark look. */
+    val wallBg: String = "",
 )
 
 /** [PhoneSettings] in `filesDir/time-phone.json`, written atomically. */
