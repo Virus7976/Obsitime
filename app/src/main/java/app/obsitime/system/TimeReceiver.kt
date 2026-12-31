@@ -34,6 +34,7 @@ class TimeReceiver : BroadcastReceiver() {
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)
+        if (extras[TimeActions.EXTRA_FROM] == GoalNudge.FROM) GoalNudge.cancel(app)
         val act = TimeActions.route(intent.action, extras, TimeNotifications.typed(intent)) ?: return
         // A path started from a card after a stop ("Start Eating"): that card has done its job.
         if (act is Act.Start && extras[TimeActions.EXTRA_FROM] == "notification") {

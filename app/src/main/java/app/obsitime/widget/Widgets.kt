@@ -1,5 +1,6 @@
 package app.obsitime.widget
 
+import app.obsitime.data.GoalNow
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -142,7 +143,11 @@ object Widgets {
         v.setViewVisibility(R.id.ot_footer, if (config.showFooter) View.VISIBLE else View.GONE)
         if (run != null) {
             v.setTextViewText(R.id.ot_running_path, run)
-            v.setChronometer(R.id.ot_running_time, base(runStart), null, true)
+            // The goal of what runs beside its clock, in words that stay true while it runs ("1h goal at 10:35").
+            val goal = s.running?.takeIf { it.shown == run }?.let { r ->
+                runCatching { GoalNow.runningLine(r, s.rows, s.today, app.tracker.weekSoFar(), s.runningStartMs) }.getOrNull()
+            }
+            v.setChronometer(R.id.ot_running_time, base(runStart), goal?.let { "%s · " + it.replace("%", "%%") }, true)
             v.setInt(R.id.ot_running_dot, "setColorFilter", colour(app, run, s.rows))
             // Stop stops right here, like a tap in the list switches: no app opens. "How was it?" then shows in
             // the widget. The row opens the entry for tags and a note.

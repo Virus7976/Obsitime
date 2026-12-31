@@ -1,5 +1,14 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Goals are easy to find and set. Settings › Goals lists every goal with how far along it is, and Add a goal. A path's own page (Settings › Paths) and holding an entry on the time log both have Goal too.
+- A goal can be time or a count: at least or at most, by the day or the week, on the days you pick (Mon to Fri, weekends). Counts are per day, as in Hours. Every change has Undo, and Hours on the computer shows the same goal.
+- Goals show where you work. Today's card lists today's goals with a ring and what is left; tap one to start it. Each entry's coloured edge fills toward its path's goal. The running card's ring now shows week goals too, and stays when the card is folded.
+- The running notification and the widget say when the goal will be reached: "1h goal at 10:35".
+- The plan says which goals it does not cover yet ("Reading needs 30m more"), offers those first when you add a block, and a block says how its goal is covered.
+- Settings › Goals: Goals still open, an evening reminder when a daily goal is behind (off by default, time of your choice). Week goals and week streaks start on the day set in Settings › Plan.
+
 ## 1.12.0 (31 Dec 2026)
 
 - Stays up to date. With the app open, a change synced in from the computer shows within a few seconds, no reopening. Settings › Sync: sync when you unlock the phone, each time you open the app (unless a sync ran in the last minute), and every 5, 15, 30 or 60 minutes while the screen is on. Unlock also updates the widgets and the running card with the app closed, through a quiet notification Android needs for it. A Priority list says which Obsi app does this (ObsiTime by default); the others sync when you open them, so the apps never all sync at once. The choice is the same in every Obsi app.

@@ -159,6 +159,11 @@
             android:name=".system.RunAlarms"
             android:exported="false" />
 
+        <!-- Settings › Goals, "Goals still open": one inexact alarm in the evening, set again when it fires. -->
+        <receiver
+            android:name=".system.GoalNudge"
+            android:exported="false" />
+
         <!-- "Make the daily note: Every morning": one inexact alarm a day, set again when it fires and at app start. -->
         <receiver
             android:name=".system.MorningNote"

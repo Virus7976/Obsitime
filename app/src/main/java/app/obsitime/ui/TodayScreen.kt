@@ -97,6 +97,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.obsitime.data.WidgetState
 import app.obsitime.data.Seg
 import app.obsitime.data.Goals
+import app.obsitime.data.GoalNow
+import app.obsitime.data.GoalNowItem
 import app.obsi.core.obsidian.VaultNotes
 import app.obsi.core.obsidian.Sender
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -201,6 +203,8 @@ fun TodayScreen(
         span >= 180 && older.firstOrNull()?.date == from && older.none { it.date < oldestWindow && it.entries.isNotEmpty() }
     }
     val todayDay = s.today
+    // This week so far, for week goals on the running card and today's rows (null while it is read).
+    val goalWeek = rememberWeekSoFar(todayDay)
     val days = remember(todayDay, older) {
         listOfNotNull(todayDay?.takeIf { it.entries.isNotEmpty() }) + older.asReversed().filter { it.entries.isNotEmpty() }
     }
@@ -460,6 +464,7 @@ fun TodayScreen(
             LaunchedEffect(Unit) { if (refocus) { refocus = false; runCatching { (if (slim) slimFocus else fullFocus).requestFocus() } } }
             if (slim) SlimRunBar(
                 run = run, rows = s.rows, nowMs = nowMs, startMs = s.runningStartMs,
+                goal = remember(run.shown, s.rows, todayDay, goalWeek) { dayGoal(run.shown, s.rows, todayDay, goalWeek) },
                 onOpen = { setFolded(false) },
                 onStop = { scope.launch { onStopped(app.tracker.stopInApp()) } },
                 focus = slimFocus,
@@ -475,7 +480,7 @@ fun TodayScreen(
                 } else null,
                 onSinceNudge = { m -> nudgeStart(run, m) },
                 focusMinutes = if (phone.focusId == run.id) phone.focusMinutes else 0,
-                goal = remember(run.shown, s.rows, todayDay) { dayGoal(run.shown, s.rows, todayDay) },
+                goal = remember(run.shown, s.rows, todayDay, goalWeek) { dayGoal(run.shown, s.rows, todayDay, goalWeek) },
                 onOpen = { editing = draftOf(run) },
                 onOpenHold = { switchBack = true },
                 onSince = { startAt = true },
@@ -584,7 +589,7 @@ fun TodayScreen(
                     }
                 }
                 // Today's plan, counts and Rate the day (as in Hours): one card, only when there is something in it.
-                if (s.loaded && s.vault && (s.plan.isNotEmpty() || s.counts.isNotEmpty() || s.rating != null || minuteNow(usualTick.value) >= s.rateAt)) item("plan") {
+                if (s.loaded && s.vault && (s.plan.isNotEmpty() || s.counts.isNotEmpty() || s.rating != null || minuteNow(usualTick.value) >= s.rateAt || hasDayGoals(s.rows, todayDay))) item("plan") {
                     TodayPlanCard(say, minuteNow(usualTick.value))
                 }
                 if (s.loaded && days.isEmpty()) item("empty") {
@@ -600,7 +605,10 @@ fun TodayScreen(
                     )
                 }
                 items(days, key = { it.date }) { d ->
+                    // Each entry's edge fills toward its path's goal: that day's daily goal; today also the week's.
+                    val goalOf = remember(d, s.rows, goalWeek) { entryGoals(s.rows, d, if (d.date == today) goalWeek else null) }
                     DayGroup(
+                        goalOf = goalOf,
                         day = d, entries = d.entries, today = today, open = isOpen(d.date), rows = s.rows,
                         nowMs = nowMs, runningStartMs = s.runningStartMs, picked = picked,
                         onToggle = { open[d.date] = !isOpen(d.date) },
@@ -981,8 +989,13 @@ private fun SlimRunBar(
     onOpen: () -> Unit,
     onStop: () -> Unit,
     focus: FocusRequester,
+    goal: DayGoal? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // The same goal ring as the open card, so folding it loses nothing.
+    val goalDone by remember(goal, startMs, run.min) {
+        androidx.compose.runtime.derivedStateOf { goal?.let { it.done - run.min + liveMinutes(startMs, nowMs()) } }
+    }
     androidx.compose.material3.Surface(
         shape = RoundedCornerShape(Radius.group), color = scheme.surfaceContainerHigh, shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth().foldSwipe(down = false, onOpen),
@@ -998,7 +1011,7 @@ private fun SlimRunBar(
                         .padding(start = Space.l, end = Space.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PathDot(pathColour(run.shown, rows), size = 12)
+                    GoalDot(pathColour(run.shown, rows), goal, goalDone)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
                     PathText(run.shown, Modifier.weight(1f))
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
@@ -1054,24 +1067,28 @@ fun longAskFor(ctx: android.content.Context, app: ObsiTimeApp, run: DayEntry, st
     return LongAsk(LongRun.question(TimePaths.leafOf(run.shown).ifEmpty { run.shown }, usual, ran, crossed), guess, words)
 }
 
-/** Today's goal (or limit) for a path or the nearest path above it that has one: minutes done and the target. */
-data class DayGoal(val done: Int, val target: Int, val limit: Boolean, val words: String)
+/** Today's (or this week's) goal or limit for a path or the nearest path above it that has one: minutes done and the target. */
+data class DayGoal(val done: Int, val target: Int, val limit: Boolean, val words: String, val per: String = "day")
 
-/** The daily goal that counts today for [path], from it or its nearest parent with one. Week goals stay in Review. */
-fun dayGoal(path: String, rows: Map<String, app.obsi.core.time.PathRow>, today: Day?): DayGoal? {
-    val day = today ?: return null
-    var p = TimePaths.cleanPath(path)
-    while (p.isNotEmpty()) {
-        val g = rows[TimePaths.keyOf(p)]?.goal?.let(Goals::parse)
-        if (g != null) {
-            if (g.per != "day") return null
-            val (done, target) = Goals.progress(g, p, listOf(day)) ?: return null
-            return DayGoal(done, target, !g.atLeast, g.words)
-        }
-        p = TimePaths.parentOf(p)
-    }
-    return null
+/**
+ * The goal that holds now for [path], from it or its nearest parent with one: a daily goal that counts today, or
+ * a week goal over [week] (this week so far; null while it is read, and then no week goal shows).
+ */
+fun dayGoal(path: String, rows: Map<String, app.obsi.core.time.PathRow>, today: Day?, week: List<Day>? = null): DayGoal? {
+    val g = GoalNow.forPath(path, rows, today, week) ?: return null
+    return DayGoal(g.done, g.target, !g.atLeast, g.words, g.per)
 }
+
+/** A day group's entry to its goal now (see [GoalNow.forPath]), remembered per path. */
+fun entryGoals(rows: Map<String, app.obsi.core.time.PathRow>, day: Day, week: List<Day>?): (DayEntry) -> GoalNowItem? {
+    if (rows.values.none { it.goal.isNotBlank() }) return { null }
+    val memo = HashMap<String, GoalNowItem?>()
+    return { e -> memo.getOrPut(TimePaths.keyOf(e.shown)) { GoalNow.forPath(e.shown, rows, day, week) } }
+}
+
+/** True when some time goal counts today: today's card then shows it. */
+fun hasDayGoals(rows: Map<String, app.obsi.core.time.PathRow>, today: Day?): Boolean =
+    today != null && rows.values.any { r -> !r.archived && Goals.parse(r.goal)?.let { it.per == "week" || (it.per == "day" && it.countsOn(today.date)) } == true }
 
 /**
  * The running path's dot, with today's goal as a thin ring round it: it fills toward the goal, and a passed limit
@@ -1086,7 +1103,7 @@ private fun GoalDot(colour: androidx.compose.ui.graphics.Color, goal: DayGoal?, 
     val ring = if (over) scheme.error else colour
     val track = scheme.outlineVariant
     Box(
-        Modifier.size(24.dp).spoken("${TimeDates.duration(done)} of ${TimeDates.duration(goal.target)} today" + if (over) ", over the limit" else ""),
+        Modifier.size(24.dp).spoken("${TimeDates.duration(done)} of ${TimeDates.duration(goal.target)} " + (if (goal.per == "week") "this week" else "today") + if (over) ", over the limit" else ""),
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {

@@ -14,9 +14,10 @@ import app.obsi.core.time.TimePaths
  * - Only the days given are looked at, so a run can never be longer than the history read.
  */
 object Streaks {
-    fun of(g: Goal, path: String, days: List<Day>, today: String): Int = when (g.per) {
+    /** [weekStart]: the first day of a week goal's week, 1 Monday or 0 Sunday (Settings › Plan). */
+    fun of(g: Goal, path: String, days: List<Day>, today: String, weekStart: Int = 1): Int = when (g.per) {
         "day" -> daily(g, path, days, today)
-        "week" -> weekly(g, path, days, today)
+        "week" -> weekly(g, path, days, today, weekStart)
         else -> 0
     }
 
@@ -43,13 +44,13 @@ object Streaks {
         return n
     }
 
-    fun weekly(g: Goal, path: String, days: List<Day>, today: String): Int {
+    fun weekly(g: Goal, path: String, days: List<Day>, today: String, weekStart: Int = 1): Int {
         if (days.isEmpty()) return 0
         val key = TimePaths.keyOf(path)
         val by = days.associateBy { it.date }
         val first = days.minOf { it.date }
         var n = 0
-        val thisWeek = TimeDates.weekStartOf(today)
+        val thisWeek = TimeDates.weekStartOf(today, weekStart)
         var start = thisWeek
         // This week always; an earlier week only when all of it was read.
         while (start == thisWeek || start >= first) {

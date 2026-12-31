@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.GoalNow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -385,14 +386,17 @@ private fun GoalsSection(r: Range, today: String, list: List<app.obsi.core.time.
         rows.values.filter { !it.archived }.mapNotNull { row -> Goals.parse(row.goal)?.let { row.path to it } }.sortedBy { it.first.lowercase() }
     }
     if (goals.isEmpty()) return
-    // Runs are counted back from today over the last four months kept in memory.
+    // Runs are counted back from today over the last four months kept in memory; weeks start as Settings › Plan says.
     val history = rememberDays(TimeDates.addDays(today, -120), today)
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as ObsiTimeApp
+    val phone by app.phone.state.collectAsState()
+    val weekStart = GoalNow.weekStart(phone.planWeekMonday)
     Section("Goals") {
         goals.forEach { (path, g) ->
             val prog = remember(list, path, g) { Goals.progress(g, path, list) }
-            val streak = remember(history, path, g, today) { history?.let { Streaks.of(g, path, it, today) } ?: 0 }
+            val streak = remember(history, path, g, today, weekStart) { history?.let { Streaks.of(g, path, it, today, weekStart) } ?: 0 }
             // Over a month or more: how many days (or weeks) made it, the report's one line per goal.
-            val hits = remember(list, path, g, today, r.kind) { if (r.kind == "day") null else Goals.hits(g, path, list, today)?.takeIf { it.of >= 2 } }
+            val hits = remember(list, path, g, today, r.kind) { if (r.kind == "day") null else Goals.hits(g, path, list, today, weekStart)?.takeIf { it.of >= 2 } }
             val (done, target) = prog ?: (0 to 0)
             val over = prog != null && Goals.over(g, done, target)
             ListRow(

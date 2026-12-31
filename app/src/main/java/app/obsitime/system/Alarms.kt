@@ -49,5 +49,6 @@ object Alarms {
         set(context, TimeActions.ALARM_MIDNIGHT, midnight.atZone(zone).toInstant().toEpochMilli(), wake = false)
         MorningNote.arm(context)
         RateNudge.arm(context)
+        GoalNudge.arm(context)
     }
 }
