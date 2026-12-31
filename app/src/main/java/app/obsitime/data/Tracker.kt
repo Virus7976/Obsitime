@@ -115,6 +115,8 @@ data class TrackState(
     /** The last write that failed, in plain words. */
     val error: String? = null,
     val changes: List<AiChange> = emptyList(),
+    /** Today's plan from the daily note (made in Hours on the desktop). */
+    val plan: List<Plan.Item> = emptyList(),
     /** Faint one-tap path chips by "date|id". */
     val ideas: Map<String, String> = emptyMap(),
     /** Best guesses for today's gaps, by gap start minute. */
@@ -469,13 +471,15 @@ class Tracker(private val app: ObsiTimeApp) {
         val pathTags = if (recents) days.flatMap { d -> d.entries.map { it.shown } }.distinctBy { TimePaths.keyOf(it) }
             .associate { TimePaths.keyOf(it) to Tags.forPath(days, it) }.filterValues { it.isNotEmpty() } else _state.value.pathTags
         val past = if (recents) days.dropLast(1) else emptyList()
+        // The plan Hours wrote into today's note: one read of a file the day's read just touched.
+        val plan = if (linked) runCatching { Plan.parse(io.read(store.dailyPathFor(today)).orEmpty()) }.getOrDefault(emptyList()) else emptyList()
         val guesses = if (recents) day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap() else _state.value.guesses
         _state.update {
             it.copy(
                 vault = linked, loaded = true, seen = false, running = run, runningStartMs = run?.let { r -> WallClock.startMs(r.date, r.start, zone, System.currentTimeMillis()) } ?: 0L,
                 today = day, recents = rec, known = store.knownPaths(), rows = store.rowMap(), shared = if (linked) store.shared else phoneShared,
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
-                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next,
+                onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next, plan = plan,
             )
         }
         publish()
@@ -557,7 +561,9 @@ class Tracker(private val app: ObsiTimeApp) {
             // Today's minutes before this entry: they do not change while it runs, so the text never goes stale.
             val earlier = s.today?.let { d -> (d.total - d.entries.filter { it.running }.sumOf { it.min }).coerceAtLeast(0) } ?: 0
             // The two likeliest next paths go on the card as Start buttons, so a switch needs no unlock or search.
-            val next = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
+            val learned = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
+            val planned = Plan.after(s.plan, store.nowPoint().minute, run.shown)?.path
+            val next = (listOfNotNull(planned) + learned).distinctBy { TimePaths.keyOf(it) }
             RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next)
         } else TimeNotifications.cancelRunning(app)
         Widgets.readAt = System.currentTimeMillis()
@@ -598,9 +604,10 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** The alarm for the next usual time today (or none), after every change. */
     private fun armUsual() {
-        if (!app.phone.value.usual) { UsualNudge.disarm(app); return }
+        val plan = Plan.slots(_state.value.plan)
+        if (!app.phone.value.usual && plan.isEmpty()) { UsualNudge.disarm(app); return }
         val now = store.nowPoint()
-        val slots = usualSlots(now.date)
+        val slots = plan + if (app.phone.value.usual) usualSlots(now.date) else emptyList()
         val asked = askedToday(now.date)
         UsualNudge.arm(app, now.date, slots, now.minute, asked, usualRetry(now.date, now.minute, slots, asked))
     }
@@ -625,7 +632,7 @@ class Tracker(private val app: ObsiTimeApp) {
      * else runs it asks only once that has run half an hour, so it never interrupts what you just started.
      */
     suspend fun usualCheck() {
-        if (!app.phone.value.usual) { UsualNudge.disarm(app); return }
+        if (!app.phone.value.usual && _state.value.plan.isEmpty()) { UsualNudge.disarm(app); return }
         if (!_state.value.loaded) runCatching { load() }
         work {
             clearCache()
@@ -638,13 +645,17 @@ class Tracker(private val app: ObsiTimeApp) {
             val to = TimeDates.addDays(now.date, -1)
             if (cachedDays(from, to) == null) runCatching { keep(store.days(from, to)) }
             usualMemo = null
-            val slots = usualSlots(now.date)
+            // The plan comes first and works even with Suggest the usual task off; learned times only with it on.
+            val planSlots = Plan.slots(s.plan)
+            val slots = planSlots + if (p.usual) usualSlots(now.date) else emptyList()
             val asked = askedToday(now.date)
             val run = s.running
             val blocked = now.date in s.shared.daysOff || !TimeActions.isAwake(now.minute, s.shared.awake) ||
                 p.quietDate == now.date || DndPass.hidesNudge(app)
             val settled = run == null || System.currentTimeMillis() - s.runningStartMs >= 30 * 60_000L
-            val slot = if (blocked || !settled) null else UsualTimes.due(slots, now.minute, s.today, run?.shown, asked)
+            // A planned block is offered even while something runs: switching on time is the point of a plan.
+            val slot = if (blocked) null else UsualTimes.due(planSlots, now.minute, s.today, run?.shown, asked)
+                ?: if (!settled) null else UsualTimes.due(slots.filterNot { Plan.isPlanned(it) }, now.minute, s.today, run?.shown, asked)
             if (slot != null) {
                 UsualNudge.post(app, slot, now.date, switching = run != null, private = p.privateLock)
                 val mark = now.date + "|" + UsualTimes.askKey(slot)

@@ -120,6 +120,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import app.obsitime.data.LongRun
+import app.obsitime.data.Plan
 import app.obsitime.data.SmartPick
 import app.obsitime.system.RunAlarms
 import java.time.Instant
@@ -228,14 +229,22 @@ fun TodayScreen(
     val phoneSet by app.phone.state.collectAsState()
     val usualTick = rememberTickState(60_000L)
     val runShown = s.running?.shown
-    val usualNow by remember(today, todayDay, s.rows, phoneSet.usual, phoneSet.usualOff, runShown) {
+    // Today's plan (made in Hours) comes first, even with Suggest the usual task off.
+    val usualNow by remember(today, todayDay, s.rows, s.plan, phoneSet.usual, phoneSet.usualOff, runShown) {
         derivedStateOf {
-            if (!phoneSet.usual) null
-            else runCatching { SmartPick.usualNow(app.tracker.usualSlots(today), minuteNow(usualTick.value), todayDay, runShown) }.getOrNull()
+            val minute = minuteNow(usualTick.value)
+            Plan.due(s.plan, minute, todayDay, runShown)?.path
+                ?: if (!phoneSet.usual) null
+                else runCatching { SmartPick.usualNow(app.tracker.usualSlots(today), minute, todayDay, runShown) }.getOrNull()
         }
     }
-    val follows = remember(runShown, older, todayDay, s.rows) {
-        runShown?.let { r -> runCatching { SmartPick.follower(older.takeLast(42) + listOfNotNull(todayDay), r, s.rows) }.getOrNull() }
+    val follows by remember(runShown, older, todayDay, s.rows, s.plan) {
+        derivedStateOf {
+            runShown?.let { r ->
+                Plan.after(s.plan, minuteNow(usualTick.value), r)?.path
+                    ?: runCatching { SmartPick.follower(older.takeLast(42) + listOfNotNull(todayDay), r, s.rows) }.getOrNull()
+            }
+        }
     }
     // Today's untracked stretches of 15 minutes or more, between the first entry and now, shown in the list.
     // Gap starts being filled: their rows go at once, so a quick second tap cannot add the block twice.

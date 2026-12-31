@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Plan
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -57,11 +58,12 @@ object UsualNudge {
             .setTimeoutAfter(40 * 60_000L)
             .setContentIntent(TimeNotifications.activity(app, t.picker, ID + 12) { putString(TimeActions.EXTRA_FROM, FROM) })
         val b = base()
-            .setContentTitle("Usually $name now")
+            .setContentTitle(if (Plan.isPlanned(slot)) "Planned now: $name" else "Usually $name now")
             .setContentText(UsualTimes.why(slot, date))
             .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(null, if (switching) "Switch to $name" else "Start", start).build())
-            .addAction(Notification.Action.Builder(null, "Stop asking", off).build())
+        // Your own plan has no "Stop asking": change the plan instead.
+        if (!Plan.isPlanned(slot)) b.addAction(Notification.Action.Builder(null, "Stop asking", off).build())
         if (private) b.setPublicVersion(base().setContentTitle("A usual time").setContentText("Unlock to see it").build())
         // Each slot's card has its own tag: a card that replaced another under one id would keep the old card's
         // time-out and vanish early. One card at a time, so the one before goes first.
