@@ -7,8 +7,6 @@ import app.obsitime.TimeFixtures.e
 import app.obsitime.TimeFixtures.hm
 import app.obsitime.data.CountsFor
 import app.obsitime.data.DayReview
-import app.obsitime.data.OfferDay
-import app.obsitime.data.OfferDay.Decision
 import app.obsitime.data.Plan
 import app.obsitime.data.SetupOffer
 import org.junit.Assert.assertEquals
@@ -110,36 +108,5 @@ class CountsForTest {
     @Test fun theBiggestOtherPathIsOffered() {
         val mixed = day(d, listOf(e(d, "a", hm(10), hm(10, 15), "Email"), e(d, "b", hm(10, 15), hm(11), "Home/Laundry")))
         assertEquals("Home/Laundry", CountsFor.evidence(missed(mixed), mixed, emptyMap())?.path)
-    }
-
-    // ------------------------------------------------------------ Never annoying
-
-    private val seenNone = OfferDay.Seen()
-
-    @Test fun quietUntilEnoughTrackedDays() {
-        assertEquals(Decision.HIDE, OfferDay.decide(seenNone, d, "x", trackedDays = 9, lowDay = false).first)
-        assertEquals(Decision.SHOW, OfferDay.decide(seenNone, d, "x", trackedDays = 10, lowDay = false).first)
-        assertEquals(Decision.HIDE, OfferDay.decide(seenNone, d, "x", trackedDays = 20, lowDay = true).first)
-    }
-
-    @Test fun atMostOneOfferADay() {
-        val (show, seen) = OfferDay.decide(seenNone, d, "x", 20, false)
-        assertEquals(Decision.SHOW, show)
-        assertEquals(OfferDay.Seen(d, "x", 1), seen)
-        // The same one may stay all day; another waits for tomorrow.
-        assertEquals(Decision.SHOW to seen, OfferDay.decide(seen, d, "x", 20, false))
-        assertEquals(Decision.HIDE, OfferDay.decide(seen, d, "y", 20, false).first)
-        assertEquals(Decision.SHOW, OfferDay.decide(seen, "2027-01-01", "y", 20, false).first)
-    }
-
-    @Test fun unansweredOnThreeDaysCountsAsNo() {
-        var seen = seenNone
-        for (day in listOf("2027-01-01", "2027-01-02", "2027-01-03")) {
-            val (dec, next) = OfferDay.decide(seen, day, "x", 20, false)
-            assertEquals(Decision.SHOW, dec)
-            seen = next
-        }
-        assertEquals(3, seen.shows)
-        assertEquals(Decision.DECLINE, OfferDay.decide(seen, "2027-01-04", "x", 20, false).first)
     }
 }

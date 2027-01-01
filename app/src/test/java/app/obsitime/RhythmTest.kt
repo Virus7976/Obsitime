@@ -75,7 +75,7 @@ class RhythmTest {
         o!!
         assertEquals("awake-fri", o.key)
         assertEquals("06:30-01:00", o.value)
-        assertEquals("You track until 01:00 on Fridays. Move Friday's hours?", o.text)
+        assertEquals("${o.days} Fridays ran to 01:00. Move Friday's hours?", o.text)
         assertTrue(o.text.length < 60)
         // Taken: Friday ends at 01:00 and Saturday is untouched.
         val (field, next) = o.accept(TimeSettings())!!
@@ -214,7 +214,7 @@ class RhythmTest {
         Hm.h24 = false
         try {
             val o = AwakeDays.evidence(lateFridays(), TimeSettings(), LocalDate.of(2027, 2, 1), all, Locale.US)!!
-            assertTrue(o.text, o.text.startsWith("You track until 1:00 "))
+            assertTrue(o.text, o.text.contains(" ran to 1:00 "))
             assertEquals("06:30-01:00", o.value) // the setting stays 24-hour
         } finally { Hm.h24 = true }
     }

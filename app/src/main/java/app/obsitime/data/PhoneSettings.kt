@@ -238,7 +238,7 @@ data class PhoneSettings(
     val detailsSkipped: List<String> = emptyList(),
     /** [planWeekMonday] has been carried to the shared `week-start` (once; a Sunday phone wrote `week-start: sun`). */
     val weekStartMoved: Boolean = false,
-    /** The day a learned-setup offer last showed, and which one, so at most one shows a day (it may stay all day). */
+    /** Before learned setup ([learned]): the day an offer last showed and which one. Read by nothing now; kept so old files read. */
     val offerDate: String = "",
     val offerId: String = "",
     val offerShows: Int = 0,
@@ -256,6 +256,13 @@ data class PhoneSettings(
     val alongRuns: List<String> = emptyList(),
     /** Finished alongside runs waiting for the log's running entry to end before they are written ([Alongside.Done]). */
     val alongDone: List<String> = emptyList(),
+    /** Learned setup ([LearnedSetup]): the offers shown and how each was answered. Travels to a new phone. */
+    val learned: LearnedMemory = LearnedMemory(),
+    /** Settings › Paths › Setup tips: learned-setup offers on (true) or never (false). */
+    val setupTips: Boolean = true,
+    /** Fresh start: when it was set (ms, for its one-day Undo) and the `learn-from` it replaced ("" = all days). */
+    val freshAt: Long = 0L,
+    val freshBefore: String = "",
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

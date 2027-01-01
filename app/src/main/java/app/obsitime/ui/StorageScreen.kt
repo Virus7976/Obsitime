@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsi.core.time.TimeDates
 import app.obsitime.data.MinEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,9 @@ import app.obsi.core.ui.Space
 import app.obsi.core.ui.Section
 import app.obsi.core.ui.SheetHeader
 import app.obsitime.ObsiTimeApp
+import app.obsitime.data.FreshStart
 import app.obsitime.data.SettingChoices
+import app.obsi.core.ui.RowAction
 import app.obsitime.system.MorningNote
 import kotlinx.coroutines.launch
 
@@ -51,6 +54,7 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var moveFrom by remember { mutableStateOf<Pair<StorageMode, Int>?>(null) }
     var copies by remember { mutableStateOf<List<ConflictCopy>>(emptyList()) }
+    var freshPick by remember { mutableStateOf(false) }
     LaunchedEffect(st.loaded) { copies = runCatching { app.tracker.conflicts() }.getOrDefault(emptyList()) }
     val daily = app.tracker.obsidianDaily()
 
@@ -147,6 +151,21 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
                 }
             }
 
+            // Fresh start: learning starts over from a day you pick (the shared learn-from). The time log stays.
+            Section("Fresh start", footer = "Usual times, suggestions and setup tips learn only from this day on. Your time log stays as it is.") {
+                val canUndo = s.learnFrom != null && FreshStart.canUndo(phone.freshAt, System.currentTimeMillis())
+                ListRow(
+                    "Fresh start", onClick = { freshPick = true },
+                    subtitle = if (s.learnFrom == null) "Learn only from a day you pick" else FreshStart.words(s.learnFrom),
+                    trailing = if (canUndo) ({
+                        RowAction("Undo", {
+                            app.tracker.undoFreshStart()
+                            say.show(FreshStart.words(TimeDates.parseYmd(phone.freshBefore)))
+                        })
+                    }) else null,
+                )
+            }
+
             Section("This phone", footer = "Entries from this phone are kept under this name, so two devices never write the same lines.") {
                 TextRow("Device name", phone.device, "phone") { v -> app.tracker.renameDevice(v) }
             }
@@ -164,6 +183,16 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
             }
         }
     }
+
+    if (freshPick) FreshStartPicker(
+        s.learnFrom,
+        onDismiss = { freshPick = false },
+        onPick = { d ->
+            freshPick = false
+            app.tracker.freshStart(d)
+            say.show(if (d == null) "Learning from all days" else FreshStart.words(d))
+        },
+    )
 
     moveFrom?.let { (from, n) ->
         // A question about the screen's own data: a sheet with one main answer, like every Obsi sheet.
@@ -189,4 +218,33 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** Fresh start's day: today by default, never a day to come; All days takes `learn-from` away again. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun FreshStartPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPick: (java.time.LocalDate?) -> Unit) {
+    val utc = java.time.ZoneOffset.UTC
+    val today = java.time.LocalDate.now()
+    val st = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = today.atStartOfDay(utc).toInstant().toEpochMilli(),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                !java.time.Instant.ofEpochMilli(utcTimeMillis).atZone(utc).toLocalDate().isAfter(today)
+        },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                onPick(st.selectedDateMillis?.let { java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate() } ?: today)
+            }) { Text("Learn from then") }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                if (current != null) androidx.compose.material3.TextButton(onClick = { onPick(null) }) { Text("All days") }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    ) { androidx.compose.material3.DatePicker(st) }
 }
