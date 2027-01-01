@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.MinEntry
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -63,7 +64,7 @@ class EntryActivity : ComponentActivity() {
                                 is StopResult.Ended ->
                                     if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); ended = r.entry }
                                     else { toast("Stopped ${TimePaths.leafOf(r.entry.shown)}"); finish() }
-                                is StopResult.Short -> { toast("Under a minute, not kept"); finish() }
+                                is StopResult.Short -> { toast(MinEntry.words(r.min)); finish() }
                                 StopResult.NotRunning -> finish()
                             }
                         }

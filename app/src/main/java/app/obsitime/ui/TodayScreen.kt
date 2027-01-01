@@ -1,5 +1,7 @@
 package app.obsitime.ui
 
+import app.obsitime.data.MinEntry
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -288,7 +290,7 @@ fun TodayScreen(
                 app.phone.update { it.copy(lastStop = null) }
                 stopSheet = r.entry
             } else if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
-            is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
+            is StopResult.Short -> say.show(MinEntry.words(r.min), "Keep") { app.tracker.keepShort(r.run, r.minutes) }
             StopResult.NotRunning -> {}
         }
     }
@@ -309,7 +311,7 @@ fun TodayScreen(
         scope.launch {
             if (touching != null) app.tracker.moveBoundary(run.date, touching, run, m)
             else app.tracker.saveEntry(run.date, run.id, run.path, m, null, run.rating, run.note, emptyList())
-            say.show("Started ${TimeDates.hhmm(m)}", "Undo") {
+            say.show("Started ${Hm.of(m)}", "Undo") {
                 scope.launch {
                     if (touching != null) app.tracker.moveBoundary(run.date, touching, run, old)
                     else app.tracker.saveEntry(run.date, run.id, run.path, old, null, run.rating, run.note, emptyList())
@@ -1076,7 +1078,7 @@ fun longAskFor(ctx: android.content.Context, app: ObsiTimeApp, run: DayEntry, st
     val guess = RunAlarms.stopGuess(ctx, startMs, usual, ran)?.takeIf { it in (startMs + 60_000L) until nowMs }
     val words = guess?.let { ms ->
         val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
-        val clock = TimeDates.hhmm(t.hour * 60 + t.minute)
+        val clock = Hm.of(t.hour * 60 + t.minute)
         if (t.toLocalDate() == now.toLocalDate()) "Stop at $clock"
         else "Stop at " + t.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + clock
     }.orEmpty()
@@ -1165,8 +1167,8 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
             scope.launch {
                 val gone = app.tracker.saveEntry(run.date, run.id, run.path, m, null, run.rating, run.note, trims)
                 onClose()
-                if (gone.isNotEmpty()) say.show(if (gone.size == 1) "Started ${TimeDates.hhmm(m)}. 1 entry removed" else "Started ${TimeDates.hhmm(m)}. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
-                else say.show("Started ${TimeDates.hhmm(m)}")
+                if (gone.isNotEmpty()) say.show(if (gone.size == 1) "Started ${Hm.of(m)}. 1 entry removed" else "Started ${Hm.of(m)}. ${gone.size} entries removed", "Undo") { app.tracker.restoreMany(gone) }
+                else say.show("Started ${Hm.of(m)}")
             }
         }
     }

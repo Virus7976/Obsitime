@@ -52,6 +52,7 @@ import app.obsitime.system.Buzzer
 import app.obsitime.system.PlanBell
 import app.obsitime.system.AutoTag
 import app.obsitime.system.RunAlarms
+import app.obsitime.system.BreakNotice
 import app.obsitime.system.RunningNotice
 import app.obsitime.system.Shortcuts
 import app.obsitime.system.TimeTile
@@ -95,8 +96,11 @@ data class AiChange(
 sealed class StopResult {
     data class Ended(val entry: DayEntry) : StopResult()
 
-    /** Under a minute, so the store dropped it. [run] is what it was, for Keep. */
-    data class Short(val run: DayEntry) : StopResult()
+    /**
+     * Too short to keep (under a minute, or under Shortest entry to keep), so it was dropped. [run] is what it was,
+     * [minutes] how long it ran and [min] the setting, for Keep and the words ([MinEntry.words]).
+     */
+    data class Short(val run: DayEntry, val minutes: Int = 0, val min: Int = 1) : StopResult()
 
     object NotRunning : StopResult()
 }
@@ -840,8 +844,9 @@ class Tracker(private val app: ObsiTimeApp) {
             // The goal of what runs, in words that stay true while it runs ("1h goal at 10:35").
             val goal = runCatching { GoalNow.runningLine(run, s.rows, s.today, weekSoFar(), s.runningStartMs) }.getOrNull()
             val planLine = runCatching { PlanNotice.runningLine(s.plan, store.nowPoint().minute, run.shown) }.getOrNull()
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine)
+            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine, breakLine = runCatching { breakLine() }.getOrNull())
         } else TimeNotifications.cancelRunning(app)
+        runCatching { armBreak() }
         Widgets.readAt = System.currentTimeMillis()
         Widgets.refreshAll(app)
         TimeTile.ask(app)
@@ -860,6 +865,98 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     @Volatile private var lastRunId = ""
+
+    // ------------------------------------------------------------ Break reminders
+
+    private fun alongside(path: String, rows: Map<String, PathRow>): Boolean = rows[TimePaths.keyOf(path)]?.alongside == true
+
+    /**
+     * When the stretch that runs now began (ms), from today and yesterday as kept in memory (never a read), or null
+     * when nothing runs or what runs is off the clock or a break ([BreakNudge.stretchStart]).
+     */
+    private fun breakStretch(nowMs: Long = System.currentTimeMillis()): Long? {
+        val s = _state.value
+        val today = s.today ?: return null
+        val days = listOfNotNull(cache[TimeDates.addDays(today.date, -1)], today)
+        val spans = days.flatMap { d ->
+            d.entries.map { e ->
+                BreakNudge.Span(msOf(d.date, e.start), if (e.running) nowMs else msOf(d.date, e.until), e.shown, OffClock.current.isOff(e), alongside(e.shown, s.rows))
+            }
+        }
+        return BreakNudge.stretchStart(spans, nowMs)
+    }
+
+    /** The break line for the running card, while it is showing for the stretch that still runs. */
+    private fun breakLine(): String? {
+        val p = app.phone.value
+        if (!p.breakShowing || p.breakText.isBlank()) return null
+        val from = breakStretch() ?: return null
+        return p.breakText.takeIf { from == p.breakShownFor }
+    }
+
+    /** The break alarm for the stretch that runs (or Snooze 15's end), or none. After every change. */
+    private fun armBreak() {
+        val s = _state.value
+        val p = app.phone.value
+        val after = s.shared.breakAfterMinutes()
+        val from = if (s.running == null || after == null) null else breakStretch()
+        // A new stretch (or none): the line and the snooze belonged to the old one.
+        if ((p.breakShowing || p.breakSnooze > 0L) && from != p.breakShownFor) app.phone.update { it.copy(breakShowing = false, breakSnooze = 0L) }
+        val q = app.phone.value
+        val due = BreakNudge.dueAt(from, after)
+        val at = when {
+            due == null -> null
+            q.breakShownFor == from && q.breakSnooze > 0L -> q.breakSnooze
+            q.breakShownFor == from -> null
+            else -> due
+        }
+        BreakNotice.arm(app, at)
+    }
+
+    /** The break alarm: "2h without a break" goes on the running card, when nothing stands in the way. */
+    suspend fun breakCheck() {
+        if (!_state.value.loaded) runCatching { load() }
+        work {
+            clearCache()
+            refreshNow()
+            val s = _state.value
+            val run = s.running ?: return@work
+            val p = app.phone.value
+            val now = System.currentTimeMillis()
+            val from = breakStretch(now)
+            val np = store.nowPoint()
+            val why = BreakNudge.block(
+                s.shared.breakAfterMinutes(), from, now, awake = s.shared.isAwakeAt(np.date, np.minute), dnd = DndPass.hidesNudge(app),
+                critical = PlanBells.inCritical(s.plan, np.minute), shownFor = p.breakShownFor, snooze = p.breakSnooze,
+            )
+            if (why == null && from != null) {
+                val long = BreakNudge.long(((now - from) / 60_000L).toInt())
+                val w = Notices.say(app, NoticeWords.BREAK, mapOf("long" to long, "task" to NoticeWords.name(run.shown)), Phrase("$long without a break"))
+                app.phone.update { it.copy(breakShownFor = from, breakSnooze = 0L, breakShowing = true, breakText = w.title) }
+                publish()
+                // The running card is quiet by design; the line gets the phone's task-change buzz, when that is on.
+                if (Buzz.clean(p.buzz) != Buzz.OFF) Buzzer.play(app, Buzz.Event.BLOCK, p.buzz)
+            } else if (BreakNudge.retries(why)) BreakNotice.arm(app, now + BreakNudge.RETRY_MIN * 60_000L)
+        }
+    }
+
+    /** Break 10 min: starts your Break path (with a ping when the 10 minutes are up), or pauses when there is none. */
+    suspend fun takeBreak() {
+        app.phone.update { it.copy(breakShowing = false, breakSnooze = 0L) }
+        val path = BreakNudge.breakPath(_state.value.known)
+        if (path == null) { stopNow(); return }
+        startNow(path)
+        _state.value.running?.takeIf { TimePaths.keyOf(it.shown) == TimePaths.keyOf(path) }?.let { r ->
+            RunAlarms.focus(app, r.id, BreakNudge.BREAK_MIN)
+            app.phone.update { it.copy(focusId = r.id, focusMinutes = BreakNudge.BREAK_MIN) }
+        }
+    }
+
+    /** Snooze 15: the line goes, and comes back once in 15 minutes if the stretch still runs. */
+    fun snoozeBreak() {
+        app.phone.update { it.copy(breakShowing = false, breakSnooze = System.currentTimeMillis() + BreakNudge.SNOOZE_MIN * 60_000L) }
+        refresh()
+    }
 
     // ------------------------------------------------------------ Usual times
 
@@ -927,7 +1024,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val slots = planSlots + if (p.usual) usualSlots(now.date) else emptyList()
             val asked = askedToday(now.date)
             val run = s.running
-            val blocked = now.date in s.shared.daysOff || !TimeActions.isAwake(now.minute, s.shared.awake) ||
+            val blocked = now.date in s.shared.daysOff || !s.shared.isAwakeAt(now.date, now.minute) ||
                 p.quietDate == now.date || DndPass.hidesNudge(app) ||
                 // The wake alarm is ringing for this block: it says it already.
                 WakeRingService.ringing.value != null
@@ -994,7 +1091,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val fresh = autoColour(p)
         val started = store.start(p, tap)
         Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
-        started.ended?.let { ended(it, inApp) }
+        started.ended?.takeUnless { dropShort(it) }?.let { ended(it, inApp) }
         if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         refreshNow(recents = true)
     }
@@ -1020,7 +1117,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // The notification goes at once; the write follows.
         TimeNotifications.cancelRunning(app)
         val was = store.running()
-        val ended = store.stop(LocalDateTime.now())
+        val ended = store.stop(LocalDateTime.now())?.takeUnless { dropShort(it) }
         if (was != null) Buzzer.play(app, Buzz.Event.STOP)
         if (ended != null) ended(ended)
         // Watch the gap: the first nudge in 20 minutes, if nothing starts.
@@ -1075,7 +1172,8 @@ class Tracker(private val app: ObsiTimeApp) {
     private suspend fun stopCore(at: LocalDateTime, inApp: Boolean): StopResult {
         val run = store.running()
         TimeNotifications.cancelRunning(app)
-        val done = store.stop(at)
+        val stopped = store.stop(at)
+        val done = stopped?.takeUnless { dropShort(it) }
         if (run != null) Buzzer.play(app, Buzz.Event.STOP)
         if (done != null) ended(done, inApp)
         val now = System.currentTimeMillis()
@@ -1084,15 +1182,25 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
         return when {
             done != null -> StopResult.Ended(done)
-            run != null -> StopResult.Short(run)
+            run != null -> StopResult.Short(run, stopped?.min ?: 0, MinEntry.of(store.shared))
             else -> StopResult.NotRunning
         }
     }
 
-    /** Keep on the "Under a minute" notice: the run comes back as one minute, with its id and note. */
-    fun keepShort(run: DayEntry) = launch {
-        sAdd(run.date, run.entry.copy(end = EntryMath.keptEnd(run.start), device = "", date = "", line = -1), run.id)
+    /** Keep on the "Under a minute" notice: the run comes back as long as it ran (at least a minute), with its id and note. */
+    fun keepShort(run: DayEntry, minutes: Int = 0) = launch {
+        sAdd(run.date, run.entry.copy(end = MinEntry.keptEnd(run.start, minutes), device = "", date = "", line = -1), run.id)
         refreshNow()
+    }
+
+    /**
+     * Shortest entry to keep (Settings › Storage, core `min-entry`): a stop of at least a minute but under the
+     * setting goes, as core's store already drops one under a minute. True when [e] was dropped.
+     * CORE: TimeStore.finish could do this itself from shared.minEntry; until then it is done here, right after.
+     */
+    private fun dropShort(e: DayEntry): Boolean {
+        if (!MinEntry.drops(e.min, MinEntry.of(store.shared))) return false
+        return runCatching { sRemove(e.date, e.id) }.isSuccess
     }
 
     /** True when the Stop sheet should open after a stop in the app ("How was it" is not Never, or it asks for details). */
@@ -1452,6 +1560,8 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun removeNow(date: String, id: String): Entry? = work {
         val e = find(date, id) ?: return@work null
         sRemove(date, id)
+        // A one- or two-minute entry deleted by hand: evidence for the Shortest entry setup tip.
+        e.end?.let { end -> if (end - e.start in 0..MinEntry.SHORT) app.phone.update { it.copy(shortGone = MinEntry.remember(it.shortGone, date)) } }
         refreshNow()
         e
     }
@@ -1796,7 +1906,7 @@ class Tracker(private val app: ObsiTimeApp) {
         )
         val block = NotTracking.block(
             mode, running = false, everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty(),
-            dayOff = nowPoint.date in s.shared.daysOff, awake = TimeActions.isAwake(nowPoint.minute, s.shared.awake), dnd = dnd,
+            dayOff = nowPoint.date in s.shared.daysOff, awake = s.shared.isAwakeAt(nowPoint.date, nowPoint.minute), dnd = dnd,
             quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep, sleeping = sleeping,
         )
         // "Not now": its own alarm brings this back when the hour is up; this step is not used up.
@@ -1866,7 +1976,9 @@ class Tracker(private val app: ObsiTimeApp) {
         val alarm = runCatching { WakeAlarm.evening(app, tomorrow) }.getOrNull()
         val c = card.copy(alarm = alarm)
         if (c.empty) return
-        EveningCard.post(app, c, heard = EveningDigest.heard(c))
+        // Outside this weekday's awake hours (a late evening time on an early night) it comes, but quietly.
+        val awake = runCatching { store.shared.isAwake(LocalDateTime.now()) }.getOrDefault(true)
+        EveningCard.post(app, c, heard = EveningDigest.heard(c) && awake)
         app.phone.update { it.copy(eveningSent = c.date) }
     }
 

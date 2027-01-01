@@ -73,7 +73,9 @@ object PlanBell {
                 if (p.planEnds) PlanNotice.ended(s.plan, hit, run)?.let { told = runCatching { RunAlarms.blockEnded(app, it) }.getOrDefault(false) }
                 if (!told && Plan.due(s.plan, minute, s.today, run)?.start == hit) told = runCatching { app.tracker.usualCheck() }.getOrDefault(false)
                 // The plan's buzz has its own shape; Off for tasks still lets it through at Light.
-                if (p.planBuzz && !told) Buzzer.play(context, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
+                // Never outside the day's awake hours (core isAwake, per weekday): a night block stays silent.
+                val awake = runCatching { s.shared.isAwake(now) }.getOrDefault(true)
+                if (p.planBuzz && !told && awake) Buzzer.play(context, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
             }
             dnd(context, PlanBells.inCritical(s.plan, minute))
         }

@@ -2,6 +2,10 @@
 
 ## Next version (unreleased)
 
+- Reminder hours per weekday: Settings › Notifications › Awake hours › Different on some days. Give any day its own hours (later on Fridays, a lie-in on Sunday), even past midnight. Reminders, the evening notice and the plan's buzz all follow them. Hours on the computer reads the same setting.
+- Break reminders, in Settings › Notifications: after 1h, 1h 30m or 2h of tracking with no gap, the running notification says "2h without a break" with Break 10 min and Snooze 15. Break starts your Break path when you have one (with a ping after 10 min), else it pauses. Once per stretch, never at night, in Do Not Disturb or in a critical block. Sleep and other off-the-clock time, a Break path or a 5-minute gap starts a new stretch; something running alongside does not.
+- Shortest entry to keep, in Settings › Storage: 1, 2 or 5 min. A shorter stop is not kept, with Keep right there to bring it back at its real length.
+- Times follow your phone's 12 or 24-hour setting everywhere ObsiTime shows one: the time log, the plan, notifications, widgets, the wallpaper, the screen saver and the alarm screen. Your notes stay 24-hour.
 - Off the clock: a path can fill the day without counting. Sleep and Nap are off the clock until you switch them (Paths › a path, or hold an entry). Off-the-clock time still shows on the time log, strip, plan and wallpaper in a quieter colour and still covers the day, but it stays out of totals, Review, goals, plan kept and the report. Tag one entry #off to do the same for just that entry.
 - While something off the clock runs there is no "Still Sleep?", no goal card and no "How was it?" when it ends; suggestions only offer it near its usual time or at night.
 - The wake alarm rings even when Sleep is running, and stopping it ends Sleep and starts the block it woke you for, with one buzz.

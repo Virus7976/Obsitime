@@ -1,5 +1,10 @@
 package app.obsitime.ui
 
+import app.obsitime.data.BreakNudge
+import app.obsitime.data.AwakeDays
+import app.obsi.core.ui.RowDivider
+import app.obsi.core.time.TimeSettings
+import app.obsitime.data.Hm
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -48,6 +53,7 @@ import app.obsitime.data.UsualTimes
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.RowAction
+import app.obsi.core.ui.groupGap
 
 /**
  * Notifications (design §5): when "How was it?" comes, how to rate, the gentle nudges, the evening check, the
@@ -119,8 +125,15 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                         app.phone.update { it.copy(notTrackingAfter = v.toInt()) }
                     }
                 }
-                TextRow("Awake hours", s.awake, "06:30-22:30", subtitle = "Reminders only in these hours") { v ->
+                TextRow("Awake hours", s.awake, "06:30-22:30", subtitle = "Reminders only in these hours", shown = Hm.span(s.awake)) { v ->
                     SettingChoices.awakeOrNull(v)?.let { a -> set("awake") { it.copy(awake = a) } }
+                }
+                AwakeDaysRows(s) { days -> set("awakeDays") { it.copy(awakeDays = days) } }
+                // core break-after: the running card says "2h without a break" after this long with no gap.
+                ChoiceRow("Break reminders", BreakNudge.ROWS, if (s.breakAfter > 0) s.breakAfter.toString() else "off",
+                    subtitle = "A line on the running card, with Break 10 min") { v ->
+                    set("breakAfter") { it.copy(breakAfter = v.toIntOrNull() ?: 0) }
+                    if (v != "off") notifyAsk.forReminder()
                 }
                 ListRow(
                     "Show during Do Not Disturb", subtitle = "Lets reminders and the evening notice through Do Not Disturb.",
@@ -153,7 +166,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                     slots.forEach { u ->
                         ListRow(
                             TimePaths.leafOf(u.path).ifEmpty { u.path }, subtitle = UsualTimes.why(u, today),
-                            value = TimeDates.hhmm(u.minute),
+                            value = Hm.of(u.minute),
                             trailing = { RowAction("Stop", { app.phone.update { p -> p.copy(usualOff = p.usualOff + u.path) }; app.tracker.refresh() }) },
                         )
                     }
@@ -209,6 +222,35 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                 if (phone.wakeOn) {
                     ListRow("Alarm ringing", onClick = { WakeAlarm.channels(ctx); TimeChannels.openChannel(ctx, WakeAlarm.CH_RING) })
                     ListRow("Alarm off or quiet", subtitle = "Alarms not allowed, away, already going, or it stopped by itself", onClick = { WakeAlarm.channels(ctx); TimeChannels.openChannel(ctx, WakeAlarm.CH_AWAY) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Awake hours › Different on some days: the row shows which days differ ("Fri, Sat"); a tap opens the seven days
+ * out of the row itself, each "Same as usual" or its own hours (which may run past midnight, like 08:00-01:00).
+ */
+@Composable
+private fun AwakeDaysRows(s: TimeSettings, onSet: (Map<java.time.DayOfWeek, String>) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column(Modifier.groupGap()) {
+        ListRow("Different on some days", subtitle = "Like later on Fridays", value = AwakeDays.summary(s), onClick = { open = !open })
+        androidx.compose.animation.AnimatedVisibility(
+            open,
+            enter = androidx.compose.animation.expandVertically(expandFrom = androidx.compose.ui.Alignment.Top) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically(shrinkTowards = androidx.compose.ui.Alignment.Top) + androidx.compose.animation.fadeOut(),
+        ) {
+            androidx.compose.foundation.layout.Column {
+                RowDivider()
+                AwakeDays.order(s.weekStart).forEach { day ->
+                    val own = s.awakeDays[day].orEmpty()
+                    // Blank saves "Same as usual"; a bad value is ignored, like the usual hours.
+                    TextRow(AwakeDays.name(day), own, s.awake, shown = if (own.isEmpty()) "Same as usual" else Hm.span(own)) { v ->
+                        if (v.isBlank()) onSet(AwakeDays.with(s.awakeDays, day, null))
+                        else SettingChoices.awakeOrNull(v)?.let { a -> onSet(AwakeDays.with(s.awakeDays, day, a)) }
+                    }
                 }
             }
         }

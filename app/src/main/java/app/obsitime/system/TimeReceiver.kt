@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,6 +37,10 @@ class TimeReceiver : BroadcastReceiver() {
             UsualNudge.OFF -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOff(app, it) }; return }
             UsualNudge.ON -> { intent.getStringExtra(TimeActions.EXTRA_PATH)?.let { UsualNudge.turnOn(app, it) }; return }
             Notices.NOT_NOW -> { app.tracker.notNow(); return }
+            // Break reminders: the alarm, and Break 10 min / Snooze 15 on the running card.
+            BreakNotice.ALARM -> { BreakNotice.fired(); hold(app) { app.tracker.breakCheck() }; return }
+            BreakNotice.TAKE -> { hold(app) { app.tracker.takeBreak() }; return }
+            BreakNotice.SNOOZE -> { app.tracker.snoozeBreak(); return }
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)
@@ -180,6 +185,8 @@ class SystemReceiver : BroadcastReceiver() {
             val nm = androidx.core.app.NotificationManagerCompat.from(app)
             TimeIds.OLD.forEach { runCatching { nm.cancel(it) } }
         }
+        // The phone's 24-hour setting changes come as TIME_SET: every time shown follows it.
+        Hm.sync(app)
         val done = goAsync()
         app.tracker.scope.launch {
             try {
