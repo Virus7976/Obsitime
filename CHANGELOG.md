@@ -1,10 +1,12 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.3 (1 Jan 2027)
 
 - Widget suggestions learn from you. The Now widget's buttons and the top of the Tasks list now lead with what you usually start at this time and weekday, and with what usually follows what you just stopped, and they move with the clock (drawn again every half hour, without waking the phone). Before, they showed your favourites first whatever the time. New in Settings › Widgets: Widget suggestions, with Learn from me, My pinned paths (your favourites in your order, as before) or Recent.
 - Settings › Alarm › Test opens the alarm screen at once. Before, it only rang with a notice while you were in the app. New: Test with the phone locked, which rings in 30 sec through the real alarm. With the app closed, the alarm screen can open by itself only with Allow full screen or Open over other apps, both in Settings › Alarm.
 - The wake alarm says when it would not be heard. When the alarm is set and the alarm volume is under 30%, one notice a day says "Alarm volume is low" with Turn it up, and Settings › Alarm shows the same fix. Do Not Disturb on Total silence is said the same way. New in Settings › Alarm: Lowest ring volume, which turns the alarm volume up for the ring and puts it back after.
+
+- Try next on the Today card can be tapped for the full line, and Kept it or Drop it right on the row puts it away. Before, it just sat there.
 
 ## 2.1.2 (1 Jan 2027)
 
