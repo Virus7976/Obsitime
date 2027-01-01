@@ -310,7 +310,20 @@ fun OneThingRows(say: Say, nowMinute: Int) {
     ) else if (Pyramid.asksOneThing(nowMinute, s.aims.size, s.tasks.size, s.yesterdayThing.isSet, false)) ListRow(
         "The one thing", subtitle = "What would make today a good day?", icon = Icons.Rounded.StarBorder, onClick = { open = true },
     )
-    if (s.tryNext.isNotBlank() && one.tried == null) ListRow("Try next: ${s.tryNext}", subtitle = "From yesterday's review", icon = Icons.Rounded.Lightbulb)
+    // Tap for the full line in the one-thing sheet; Kept it or Drop it right here, and either one puts the row away.
+    if (s.tryNext.isNotBlank() && one.tried == null) {
+        val date = s.today?.date ?: todayYmd()
+        fun mark(id: String) = app.tracker.scope.launch {
+            runCatching { app.tracker.setOneThing(date, one.copy(tried = Tried.of(id))) }.onFailure { say.show(short(it, "Not saved")) }
+        }
+        ListRow(
+            "Try next: ${s.tryNext}", subtitle = "From yesterday's review", icon = Icons.Rounded.Lightbulb, onClick = { open = true },
+            trailing = {
+                RowAction("Kept it", { mark("kept") })
+                RowAction("Drop it", { mark("drop") })
+            },
+        )
+    }
     if ((s.rating?.rating ?: 5) <= 2) {
         s.aims.filter { it.becoming.isNotBlank() }.minByOrNull { it.byDate ?: LocalDate.MAX }?.let { a ->
             ListRow(a.becoming, subtitle = "Who ${a.name} makes you")
