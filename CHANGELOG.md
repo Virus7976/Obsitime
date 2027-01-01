@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.5 (1 Jan 2027)
 
 - Switching task now asks what Stop asks. Start something else while a path runs (Start, Switch task, Then, a path's Start) and the one that ended gets "How was it?" and Add details, when your settings ask for them after a stop. One question at a time in one sheet: tap a rating and the next slides in, Skip on each, and it closes after the last. Stop uses the same sheet. The new task runs from the tap; Off the clock paths are never asked. Before, a switch in the app skipped the note and tags, and the rating only showed as a small card.
 
