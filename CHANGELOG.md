@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.4 (1 Jan 2027)
 
 - Ask for details moved to Settings › Notifications › After you stop, next to Ask how it went. Set it to When it stops and Stop asks for a note and your tags right away: a sheet in the app, a card in the shade after a stop from a widget or the notification. Before, it sat at the top of Paths, where it was hard to find.
 - When most entries across your paths get a note anyway, Setup tips offers once: "Ask when you stop?"
