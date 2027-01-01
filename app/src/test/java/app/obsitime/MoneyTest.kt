@@ -124,7 +124,7 @@ class MoneyTest {
         assertEquals(130.0, TimeReport.amountOf(s, "Work", area = true)!!, 0.001)
         assertEquals(50.0, TimeReport.amountOf(s, "Work")!!, 0.001)
         assertEquals(80.0, TimeReport.amountOf(s, "Work/Acme")!!, 0.001)
-        assertTrue(TimeReport.markdown(s, Locale.US).contains("| Work | 2h | 2.00 | 100% | $130 |"))
+        TimeReport.markdown(s, Locale.US).let { md -> assertTrue(md, md.contains("| Work | 2h | 2.00 | 100% | $130 |")) }
     }
 
     @Test fun aReportRoundsByPathAndAddsUp() {

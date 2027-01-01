@@ -239,11 +239,11 @@ object TimeReport {
             append("| --- | ---: | ---: | ---: |").append(if (money) " ---: |" else "").append('\n')
             for (r in rows) {
                 append("| ").append(name(r.name)).append(" | ").append(TimeDates.duration(r.minutes)).append(" | ").append(hours(r.minutes)).append(" | ").append(r.share).append("% |")
-                if (money) append(' ').append(amountOf(s, r.name, area)?.let { Money.format(it) }.orEmpty()).append(" |")
+                if (money) append(' ').append(amountOf(s, r.name, area)?.let { Money.format(it, locale) }.orEmpty()).append(" |")
                 append('\n')
             }
             append("| **Total** | **").append(TimeDates.duration(s.total)).append("** | **").append(hours(s.total)).append("** | |")
-            if (money) append(" **").append(Money.format(s.amount!!)).append("** |")
+            if (money) append(" **").append(Money.format(s.amount!!, locale)).append("** |")
             append('\n')
         }
         table("By area", "Area", s.byArea, area = true)
@@ -283,7 +283,7 @@ object TimeReport {
             if (rows.isEmpty()) return
             blocks += ExportDoc.Block.Heading(heading)
             for (r in rows) blocks += ExportDoc.Block.Bullet("${name(r.name)}:  ${TimeDates.duration(r.minutes)}  (${r.share}%, ${hours(r.minutes)} h)" +
-                (amountOf(s, r.name, area)?.takeIf { money }?.let { "  ${Money.format(it)}" } ?: ""))
+                (amountOf(s, r.name, area)?.takeIf { money }?.let { "  ${Money.format(it, locale)}" } ?: ""))
         }
         if (!s.isEmpty) {
             list("By area", s.byArea, area = true)
