@@ -97,7 +97,7 @@ private fun open(ctx: Context, wid: Int) {
 internal fun summary(c: TasksConfig): String = listOfNotNull(
     if (c.pinned.isNotEmpty()) "Your list of ${c.pinned.size}" else null,
     c.folder.ifEmpty { null }?.let { "Under $it" },
-    when (c.order) { "last" -> "Last used"; "recent" -> "Most likely now"; "name" -> "A to Z"; else -> "Favourites first" },
+    when (c.order) { "last" -> "Last used"; "recent" -> "Most likely now"; "name" -> "A to Z"; else -> "Suggestions, then favourites" },
     if (!c.showStart) "No Start bar" else null,
     if (!c.showStrip) "No line" else null,
     if (!c.showFooter) "No Refresh" else null,

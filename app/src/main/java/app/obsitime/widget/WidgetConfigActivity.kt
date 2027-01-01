@@ -135,7 +135,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                     ) { c = c.copy(withRecents = it) }
                                 }
                                 Section(if (c.pinned.isEmpty()) "Order" else "Order after your list") {
-                                    listOf("favourites" to "Favourites first", "last" to "Last used", "recent" to "Most likely now", "name" to "A to Z").forEach { (id, label) ->
+                                    listOf("favourites" to "Suggestions, then favourites", "last" to "Last used", "recent" to "Most likely now", "name" to "A to Z").forEach { (id, label) ->
                                         ListRow(label, value = if (c.order == id) "✓" else null, onClick = { c = c.copy(order = id) })
                                     }
                                 }
