@@ -25,6 +25,7 @@ import app.obsitime.data.Plan
 import app.obsitime.data.WakeHome
 import app.obsitime.data.WakeNext
 import app.obsitime.data.WakePlan
+import app.obsitime.data.WakeVolume
 import app.obsitime.ui.MainActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -51,6 +52,7 @@ object WakeAlarm {
     const val SKIP = "app.obsitime.wake.SKIP"
     const val UNSKIP = "app.obsitime.wake.UNSKIP"
     const val TURN_ON = "app.obsitime.wake.TURN_ON"
+    const val VOLUME_UP = "app.obsitime.wake.VOLUME_UP"
     const val EXTRA_DATE = "wakeDate"
     const val EXTRA_SNOOZE = "wakeSnooze"
     const val EXTRA_TEST = "wakeTest"
@@ -191,6 +193,7 @@ object WakeAlarm {
         if (!p.wakeOn) {
             cancel(app, RC_RING); cancel(app, RC_NOTICE)
             if (p.wakeNext != null) app.phone.update { it.copy(wakeNext = null) }
+            sayVolume(app, set = false)
             return
         }
         val now = LocalDateTime.now()
@@ -226,12 +229,14 @@ object WakeAlarm {
         if (next == null) {
             cancel(app, RC_RING); cancel(app, RC_NOTICE)
             if (p.wakeNext != null) app.phone.update { it.copy(wakeNext = null) }
+            sayVolume(app, set = false)
             Log.i(TAG, "no alarm to set")
             return
         }
         schedule(app, next)
         app.phone.update { it.copy(wakeNext = next) }
         sayRingScreen(app)
+        sayVolume(app, set = true)
 
         Log.i(TAG, "alarm ${next.date} at ${java.time.Instant.ofEpochMilli(next.at)} for '${next.path}' exact=${next.exact}")
     }
@@ -380,6 +385,89 @@ object WakeAlarm {
         runCatching { if (canNotify(context)) NotificationManagerCompat.from(context).notify(ID_NO_SCREEN_TAG, ID_MISSED, b.build()) }
     }
 
+    // ------------------------------------------------------------ Volume
+
+    private const val ID_VOLUME_TAG = "volume"
+
+    /** The alarm volume now and its full, or null when the phone gives none. */
+    fun alarmVolume(context: Context): Pair<Int, Int>? = runCatching {
+        val am = context.getSystemService(android.media.AudioManager::class.java) ?: return null
+        am.getStreamVolume(android.media.AudioManager.STREAM_ALARM) to am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)
+    }.getOrNull()
+
+    /** Do Not Disturb on Total silence: the one setting that silences alarms too (DeskClock's check). */
+    fun totalSilence(context: Context): Boolean = runCatching {
+        context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
+    }.getOrDefault(false)
+
+    /** What would keep the alarm from being heard ([WakeVolume.problem]), or null. */
+    fun volumeProblem(context: Context): WakeVolume.Problem? {
+        val p = (context.applicationContext as? ObsiTimeApp)?.phone?.value ?: return null
+        val (v, max) = alarmVolume(context) ?: return null
+        return WakeVolume.problem(v, max, p.wakeVolumeMin, totalSilence(context), buzzOnly = p.wakeSound == app.obsitime.data.WAKE_SILENT)
+    }
+
+    /** "It's at 14%. Tap to turn it up to 71%". */
+    fun volumeLine(context: Context): String {
+        val (v, max) = alarmVolume(context) ?: return ""
+        return "It's at ${WakeVolume.percent(v, max)}%. Tap to turn it up to ${WakeVolume.percent(WakeVolume.fixVolume(v, max), max)}%"
+    }
+
+    /** "Turn it up": the alarm volume to DeskClock's Unmute level, and the notice about it goes. [show] shows the slider. */
+    fun turnUp(context: Context, show: Boolean) {
+        val am = context.getSystemService(android.media.AudioManager::class.java) ?: return
+        runCatching {
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)
+            val v = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)
+            am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, WakeVolume.fixVolume(v, max), if (show) android.media.AudioManager.FLAG_SHOW_UI else 0)
+        }.onFailure { Log.w(TAG, "volume not set: ${it.message}") }
+        (context.applicationContext as? ObsiTimeApp)?.let { sayVolume(it, set = true) }
+    }
+
+    fun openDnd(context: Context) = open(context, Intent("android.settings.ZEN_MODE_SETTINGS"))
+
+    /**
+     * The alarm is set and would not be heard (volume low, or Total silence): one notice with the fix, once a day,
+     * taken away when fixed. [set] false: no alarm is set, so any such notice goes.
+     */
+    private fun sayVolume(app: ObsiTimeApp, set: Boolean) {
+        val problem = if (set) volumeProblem(app) else null
+        val said = app.phone.value.wakeVolSaid
+        when (WakeVolume.say(problem, said, LocalDate.now().toString())) {
+            WakeVolume.Say.CLEAR -> {
+                app.phone.update { it.copy(wakeVolSaid = "") }
+                runCatching { NotificationManagerCompat.from(app).cancel(ID_VOLUME_TAG, ID_MISSED) }
+            }
+            WakeVolume.Say.POST -> {
+                postVolume(app, problem ?: return)
+                app.phone.update { it.copy(wakeVolSaid = LocalDate.now().toString()) }
+            }
+            WakeVolume.Say.NONE -> Unit
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    internal fun postVolume(context: Context, problem: WakeVolume.Problem) {
+        channels(context)
+        val b = NotificationCompat.Builder(context, CH_AWAY).setSmallIcon(R.drawable.ic_stat_time_alarm)
+            .setCategory(NotificationCompat.CATEGORY_ERROR).setAutoCancel(true).setContentIntent(showIntent(context))
+        if (problem == WakeVolume.Problem.SILENCE) {
+            val pi = PendingIntent.getActivity(context, 7318, Intent("android.settings.ZEN_MODE_SETTINGS"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.setContentTitle("Do Not Disturb silences the alarm")
+                .setContentText("It's on Total silence, so the alarm won't make a sound.")
+                .addAction(0, "Change it", pi)
+        } else {
+            val pct = alarmVolume(context)?.let { (v, max) -> WakeVolume.percent(v, max) } ?: 0
+            b.setContentTitle("Alarm volume is low")
+                .setContentText("It's at $pct%, so the alarm may not wake you.")
+                .addAction(0, "Turn it up", PendingIntent.getBroadcast(
+                    context, 7319, Intent(context, WakeReceiver::class.java).setAction(VOLUME_UP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ))
+        }
+        runCatching { if (canNotify(context)) NotificationManagerCompat.from(context).notify(ID_VOLUME_TAG, ID_MISSED, b.build()) }
+    }
+
     fun cancelNotice(context: Context) = runCatching { NotificationManagerCompat.from(context).cancel(ID_NOTICE) }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -501,6 +589,7 @@ class WakeReceiver : BroadcastReceiver() {
                         WakeAlarm.SKIP -> WakeAlarm.skip(app, date)
                         WakeAlarm.UNSKIP -> WakeAlarm.unskip(app)
                         WakeAlarm.TURN_ON -> WakeAlarm.turnOn(app, date)
+                        WakeAlarm.VOLUME_UP -> WakeAlarm.turnUp(app, show = false)
                     }
                 }
             } finally { done.finish() }

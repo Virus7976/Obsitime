@@ -35,6 +35,7 @@ import app.obsitime.data.Buzz
 import app.obsitime.data.WAKE_SILENT
 import app.obsitime.data.WakeMission
 import app.obsitime.data.WakePlan
+import app.obsitime.data.WakeVolume
 import app.obsitime.ui.WakeRingActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +47,7 @@ import kotlinx.coroutines.launch
  *
  * Gentle start: it buzzes alone for a few seconds, then the sound grows from quiet to full over the time set. The
  * sound plays as an alarm (USAGE_ALARM), so Do Not Disturb's alarm rule applies, and it takes audio focus so music
- * pauses. A muted alarm volume is raised to half for the ring and put back after. It stops on its own after the
+ * pauses. A muted alarm volume is raised to half for the ring (or to Lowest ring volume, when set) and put back after. It stops on its own after the
  * limit set, and says so. A wake lock is held only while it rings, with a timeout.
  *
  * Foreground service type: mediaPlayback, since what it does in the background is play the alarm sound; that
@@ -195,10 +196,12 @@ class WakeRingService : Service() {
         val am = getSystemService(AudioManager::class.java)
         runCatching {
             if (am != null) {
+                // Read again right at the ring: a volume turned down since the evening is lifted too.
                 val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                if (cur == 0) {
-                    volumeBefore = 0
-                    am.setStreamVolume(AudioManager.STREAM_ALARM, (am.getStreamMaxVolume(AudioManager.STREAM_ALARM) + 1) / 2, 0)
+                val want = WakeVolume.ringVolume(cur, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), app().phone.value.wakeVolumeMin)
+                if (want > cur) {
+                    volumeBefore = cur
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, want, 0)
                 }
                 if (Build.VERSION.SDK_INT >= 26) {
                     focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(alarmAttrs()).build().also { am.requestAudioFocus(it) }

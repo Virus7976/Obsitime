@@ -68,6 +68,7 @@ import app.obsitime.data.WAKE_SILENT
 import app.obsitime.data.WakeHome
 import app.obsitime.data.WakeMission
 import app.obsitime.data.WakePlan
+import app.obsitime.data.WakeVolume
 import app.obsitime.system.WakeAlarm
 import app.obsitime.system.WakeNet
 import kotlinx.coroutines.launch
@@ -154,6 +155,19 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                         )
                         else -> Unit
                     }
+                    // Would it be heard? Read again on each return to the screen, and after Turn it up.
+                    val vol = remember(tick, phone.wakeSound, phone.wakeVolumeMin) { WakeAlarm.volumeProblem(ctx) }
+                    when (vol) {
+                        WakeVolume.Problem.SILENCE -> ListRow(
+                            "Do Not Disturb silences the alarm", subtitle = "It's on Total silence. Tap to change it",
+                            titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openDnd(ctx) },
+                        )
+                        WakeVolume.Problem.LOW -> ListRow(
+                            "Alarm volume is low", subtitle = remember(tick) { WakeAlarm.volumeLine(ctx) },
+                            titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.turnUp(ctx, show = true); tick++ },
+                        )
+                        null -> Unit
+                    }
                 }
             }
             if (!phone.wakeOn) return@Column
@@ -178,7 +192,7 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 }
             }
 
-            Section("Ringing", footer = "It buzzes first, then the sound grows. A muted alarm volume is turned up for the ring and put back after.") {
+            Section("Ringing", footer = "It buzzes first, then the sound grows. A volume turned up for the ring is put back after.") {
                 ListRow("Sound", value = soundName, onClick = {
                     val cur = phone.wakeSound.takeIf { it.isNotEmpty() && it != WAKE_SILENT }?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                     val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
@@ -190,6 +204,10 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                     runCatching { pickSound.launch(i) }.onFailure { say?.show("No sound picker on this phone") }
                 })
                 SwitchRow("Vibrate", null, phone.wakeVibrate) { on -> set { it.copy(wakeVibrate = on) } }
+                ChoiceRow(
+                    "Lowest ring volume", WakeVolume.LIFTS.map { "$it" to if (it == 0) "Only if muted" else if (it == 100) "Full" else "$it%" },
+                    WakeVolume.cleanLift(phone.wakeVolumeMin).toString(), subtitle = "Turns the alarm volume up to this for the ring",
+                ) { v -> set { it.copy(wakeVolumeMin = v.toInt()) } }
                 ChoiceRow("Gentle start", RAMPS.map { "$it" to if (it == 0) "Off" else seconds(it) }, phone.wakeRamp.toString(), subtitle = "How long the sound takes to reach full") { v ->
                     set { it.copy(wakeRamp = v.toInt()) }
                 }
