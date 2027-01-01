@@ -109,7 +109,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
                 GroupCard(Modifier.padding(bottom = Space.s)) {
                     ChoiceRow(
                         "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
-                        subtitle = "A note and tags for each entry. Off-the-clock paths are never asked",
+                        subtitle = "A note and tags for each entry",
                     ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
                 }
             }

@@ -29,8 +29,9 @@ import app.obsitime.data.Tags
  * Every change is an edit of the note text: tags stay `#words` in the note.
  */
 @Composable
-fun TagChips(note: String, recent: List<String>, onNote: (String) -> Unit, onAddTag: () -> Unit, modifier: Modifier = Modifier, offer: Int = 5, known: List<String> = recent, usual: String? = null) {
-    val have = Tags.inNote(note)
+fun TagChips(note: String, recent: List<String>, onNote: (String) -> Unit, onAddTag: () -> Unit, modifier: Modifier = Modifier, offer: Int = 5, known: List<String> = recent, usual: String? = null, typing: String? = null) {
+    // A tag still being typed in the note ("#f" on the way to #food) is not a chip yet.
+    val have = Tags.inNote(note).filterNot { typing != null && it.equals(typing, ignoreCase = true) }
     // The tag this path usually has comes first while the note has none ("Math" is nearly always #algebra);
     // then the ones the note's own words name, faint; then tags used lately.
     val usualFirst = usual?.takeIf { have.isEmpty() }?.let { listOf(it) }.orEmpty()

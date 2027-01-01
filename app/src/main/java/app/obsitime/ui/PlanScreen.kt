@@ -666,8 +666,10 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                     }
                 }
                 if (dates.all { it in plans }) {
-                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans + ghost, if (today in dates) nowToday else -1)
-                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans + ghost, first)
+                    // What you tracked counts too, so the grid reaches your morning's entries on a day with no plan.
+                    val doneItems = if (phone.planTracked) tracked.values.flatMap { d -> d.entries.filter { it.min > 0 }.map { Plan.Item(it.start, minOf(it.until, DAY), it.shown, false, false) } } else emptyList()
+                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans + ghost + doneItems, if (today in dates) nowToday else -1)
+                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans + ghost + doneItems, first)
                     PlanGridView(
                         dates = dates, plans = plans, today = today, todayDay = s.today, nowToday = nowToday, rows = s.rows,
                         slot = slot, first = first, last = last, showNow = phone.planNowLine, showTracked = phone.planTracked,
@@ -908,7 +910,18 @@ private class GridInputs(
     val bottomZonePx: Float,
     val toolbar: Rect?,
     val dayView: Boolean,
+    /** The tracked lane's entries by date (start until end, minutes), and the share of a column the lane takes. */
+    val lanes: Map<String, List<IntRange>> = emptyMap(),
+    val laneShare: Float = 0f,
 ) {
+    /** True when [x], [y] fall on a tracked entry in the lane: its own tap opens it, the grid keeps out. */
+    fun inLane(x: Float, y: Float): Boolean {
+        val c = col(x) ?: return false
+        val ranges = lanes[dates[c]] ?: return false
+        if (ranges.isEmpty() || x < gutterPx + colPx * (c + 1 - laneShare)) return false
+        val m = exactMinute(y).toInt()
+        return ranges.any { m in it }
+    }
     fun y(m: Int) = (m - first) / slot.toFloat() * slotPx
     fun minute(y: Float) = (first + y / slotPx * slot).roundToInt().coerceIn(0, DAY)
     fun exactMinute(y: Float) = (first + y / slotPx * slot).coerceIn(0f, DAY.toFloat())
@@ -998,6 +1011,8 @@ private fun PlanGridView(
             GridInputs(
                 dates, plans, selected, first, slot, slotH.toPx(), HourGutter.toPx(), colW.toPx(), top ?: 0f, viewportHeight,
                 120.dp.toPx(), toolbarRect, dayView,
+                lanes = tracked.mapValues { (_, d) -> d.entries.filter { it.min > 0 }.map { it.start until it.until } }.filterValues { it.isNotEmpty() },
+                laneShare = if (dayView) 0.34f else 0.3f,
             )
         }
         val latest = rememberUpdatedState(inputs)
@@ -1270,6 +1285,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val p0 = down.position
         if (g.toolbar?.contains(p0) == true) return@awaitEachGesture
+        if (g.inLane(p0.x, p0.y)) return@awaitEachGesture
         val col = g.col(p0.x) ?: return@awaitEachGesture
         val d = g.dates[col]
         val m0 = g.minute(p0.y)

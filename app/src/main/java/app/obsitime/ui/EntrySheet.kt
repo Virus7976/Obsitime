@@ -93,6 +93,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     var rating by remember { mutableStateOf(draft.rating) }
     var note by remember { mutableStateOf(draft.note) }
     var step by remember { mutableStateOf<String?>(null) }
+    var typing by remember { mutableStateOf<String?>(null) }
     // A new entry can go on another day (yesterday's forgotten hour): the Day row picks it.
     var date by remember { mutableStateOf(draft.date) }
 
@@ -185,8 +186,8 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     // An entry you tapped (on the Plan page, the strip or the list) opens on its details: the note, then
                     // your tags for this path, one tap each. The times are below.
                     if (src != null) {
-                        NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = { if (valid) save() })
-                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
+                        NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = { if (valid) save() }, onTyping = { typing = it })
+                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path), typing = typing)
                     }
                     GroupCard {
                         if (src == null) ListRow("Day", value = dayTitle(date, s.today?.date ?: todayYmd()), icon = Icons.Rounded.Today, onClick = { step = "day" })
@@ -215,8 +216,8 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     if (s.shared.rating != "off") { CapsLabel("How was it"); RatingRow(rating, { rating = it }) }
                     if (src == null) {
                         CapsLabel("Details")
-                        NoteField(note, { note = it }, tags = s.allTagsFor(path))
-                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
+                        NoteField(note, { note = it }, tags = s.allTagsFor(path), onTyping = { typing = it })
+                        TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path), typing = typing)
                     }
                     PillButton(if (src == null) "Add" else "Save", ::save, Modifier.padding(top = Space.s), enabled = valid)
                     if (src != null) GroupCard(Modifier.padding(top = Space.s)) {

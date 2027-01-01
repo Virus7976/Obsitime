@@ -73,12 +73,15 @@ fun NoteField(
     tags: List<String> = emptyList(),
     onDone: (() -> Unit)? = null,
     focus: FocusRequester? = null,
+    onTyping: (String?) -> Unit = {},
 ) {
     // A value with a cursor, so a finished tag puts the cursor after it. Text from outside (a chip) moves it to the end.
     var value by remember { mutableStateOf(TextFieldValue(note, TextRange(note.length))) }
     if (value.text != note) value = TextFieldValue(note, TextRange(note.length))
     val typing = remember(value) { if (value.selection.collapsed) Details.tagAt(value.text, value.selection.start) else null }
     val matches = remember(typing, tags) { typing?.let { (_, t) -> Details.matchTags(t, tags) }.orEmpty() }
+    val typed = typing?.second?.takeIf { it.isNotEmpty() }
+    androidx.compose.runtime.LaunchedEffect(typed) { onTyping(typed) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         // Core's one text box, the same as every Obsi sheet's.
         ObsiField(
@@ -119,6 +122,7 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
     // Stopped the wrong one ("school" when it was Math): change it right here.
     var path by remember { mutableStateOf(e.shown) }
     var step by remember { mutableStateOf<String?>(null) }
+    var typing by remember { mutableStateOf<String?>(null) }
     val rates = s.shared.rating != "off"
     fun save() {
         val moved = TimePaths.keyOf(path) != TimePaths.keyOf(e.shown)
@@ -154,8 +158,8 @@ fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
                         )
                     }
                     if (rates) RatingRow(rating, { rating = it })
-                    NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = ::save)
-                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path))
+                    NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = ::save, onTyping = { typing = it })
+                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path), typing = typing)
                     PillButton("Save", ::save, Modifier.padding(top = Space.s))
                     Caption("The time is already saved.")
                 }
