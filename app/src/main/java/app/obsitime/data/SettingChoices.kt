@@ -41,4 +41,18 @@ object SettingChoices {
 
     /** A device name safe for a region heading: lower case, letters, digits and dashes. */
     fun deviceName(v: String): String = v.trim().lowercase().replace(Regex("""[^a-z0-9-]+"""), "-").trim('-').ifEmpty { "phone" }
+
+    /** Settings › Storage › Round times (shared `rounding`). */
+    val ROUNDING = listOf("1" to "Off", "5" to "5 min", "15" to "15 min")
+
+    /** Settings › Storage › Round in (shared `rounding-scope`), shown when rounding is on. */
+    val ROUNDING_SCOPE = listOf("totals" to "Note totals", "review" to "Review", "export" to "Exports", "all" to "Everywhere")
+
+    /** The one line under Round in: what that choice rounds. */
+    fun roundingScopeWords(scope: String): String = when (scope) {
+        "review" -> "Review and path pages"
+        "export" -> "Reports, spreadsheets and money"
+        "all" -> "Note totals, Review, reports and money"
+        else -> "The totals in your daily notes"
+    }
 }

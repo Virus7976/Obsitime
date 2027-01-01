@@ -263,7 +263,7 @@ private fun rememberGuess(date: String, seg: Seg): String? {
  * when it has one (the ring fills toward the goal; a passed limit shows in the error colour).
  */
 @Composable
-fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null, change: String? = null, onGoal: (() -> Unit)? = null) {
+fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map<String, PathRow>, onClick: (() -> Unit)? = null, onColour: (() -> Unit)? = null, change: String? = null, onGoal: (() -> Unit)? = null, valueText: String? = null) {
     val goal = rows[TimePaths.keyOf(path)]?.goal?.let(Goals::parse)
     val prog = goal?.let { Goals.progress(it, path, days) }
     // A hold opens the path's few actions (colour, goal) in a menu that grows from the row, as Android's own
@@ -284,7 +284,8 @@ fun PathShareRow(path: String, minutes: Int, of: Int, days: List<Day>, rows: Map
             // What share of the time it was, so a row with no goal still says something.
             // and against the range before when it moved ("+2h vs last week").
             subtitle = listOfNotNull(goal?.words, "${ReviewMath.percent(minutes, of)}% of the time".takeIf { of > 0 && minutes < of }, change).joinToString(" · ").ifEmpty { null },
-            value = TimeDates.duration(minutes),
+            // Review hands its own value when it rounds or shows money ("$340 · 8h 30m").
+            value = valueText ?: TimeDates.duration(minutes),
             onClick = if (hasMenu) null else onClick,
             trailing = {
                 ShareBar(minutes.toFloat() / of.coerceAtLeast(1), pathColour(path, rows), Modifier.width(48.dp).padding(start = Space.m))

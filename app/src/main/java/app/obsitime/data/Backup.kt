@@ -105,6 +105,10 @@ object Backup {
             keywords = strings(o["keywords"]),
             aliases = strings(o["aliases"]),
             archived = (o["archived"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            alongside = (o["alongside"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            rate = (o["rate"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.let { Money.parse(it) }?.takeIf { it.first }?.second,
+            ask = (o["ask"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            countsFor = strings(o["countsFor"]).map { TimePaths.cleanPath(it) }.filter { it.isNotEmpty() },
         )
     }
 
@@ -183,6 +187,10 @@ object Backup {
             goal = here.goal.ifEmpty { from.goal },
             keywords = (here.keywords + from.keywords).distinctBy { it.lowercase() },
             aliases = (here.aliases + from.aliases).distinctBy { it.lowercase() },
+            rate = here.rate ?: from.rate,
+            alongside = here.alongside || from.alongside,
+            ask = here.ask || from.ask,
+            countsFor = (here.countsFor + from.countsFor).distinctBy { it.lowercase() },
         )
         return next.takeIf { it != here }
     }

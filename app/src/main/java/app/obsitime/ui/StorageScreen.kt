@@ -132,9 +132,18 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
                         }
                     }
                     if (KeyName.Paths in s.keys) ChoiceRow("Path depth", listOf("1" to "Top level", "2" to "Two levels", "3" to "Three levels"), s.keyDepth.toString()) { v -> set("keyDepth") { it.copy(keyDepth = v.toInt()) } }
-                    ChoiceRow("Round to", listOf("1" to "1 min", "5" to "5 min", "15" to "15 min"), s.rounding.toString()) { v -> set("rounding") { it.copy(rounding = v.toInt()) } }
                     ChoiceRow("Who writes totals", (listOf(phone.device, s.totalsWriter) + s.devices.keys + "desktop").filter { it.isNotBlank() }.distinct().map { it to if (it == phone.device) "This phone" else it }, s.totalsWriter,
                         subtitle = "One writer avoids sync conflicts") { v -> set("totalsWriter") { it.copy(totalsWriter = v) } }
+                }
+            }
+
+            // Round times: in every storage mode, since Review and exports round too. Entries keep the exact minute.
+            Section("Round times", footer = if (s.rounding > 1) "Entries keep the exact minute. Only what is shown or sent rounds." else null) {
+                ChoiceRow("Round times", SettingChoices.ROUNDING, s.rounding.toString(), subtitle = if (s.rounding > 1) null else "Exact minutes") { v ->
+                    set("rounding") { it.copy(rounding = v.toInt()) }
+                }
+                if (s.rounding > 1) ChoiceRow("Round in", SettingChoices.ROUNDING_SCOPE, s.roundingScope, subtitle = SettingChoices.roundingScopeWords(s.roundingScope)) { v ->
+                    set("roundingScope") { it.copy(roundingScope = v) }
                 }
             }
 

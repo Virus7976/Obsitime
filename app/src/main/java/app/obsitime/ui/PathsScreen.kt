@@ -77,6 +77,9 @@ import app.obsi.core.ui.TextStep
 import app.obsi.core.ui.pathColour
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Ranges
+import app.obsitime.data.Money
+import app.obsitime.data.Rounding
+import androidx.compose.material.icons.rounded.Payments
 import app.obsitime.system.Shortcuts
 
 /** The colours offered for a path. The same set the plugin offers. */
@@ -145,7 +148,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     open?.let { p -> PathSheet(p, s.rows[TimePaths.keyOf(p)] ?: PathRow.empty(p), say, onClose = { open = null }) }
 }
 
-private enum class PPage { Main, Rename, Keywords, Colour, Goal }
+private enum class PPage { Main, Rename, Keywords, Colour, Goal, Rate }
 
 /**
  * A path's details on its page: Always ask for details (this path asks as it stops, whatever Settings › Paths
@@ -158,14 +161,20 @@ private fun PathDetails(path: String, asks: Boolean, offClock: Boolean, onAsk: (
     val today = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
     val days = rememberDays(TimeDates.addDays(today, -27), today).orEmpty()
     val total = remember(days, path) { days.sumOf { it.rolled[TimePaths.keyOf(path)] ?: 0 } }
+    // Round times (when it covers Review and path pages) and money, when this path or one under it has a rate.
+    val step = Rounding.step(s.shared, Rounding.REVIEW)
+    val earned = remember(days, path, s.rows) {
+        if (!Money.any(s.rows)) null else Money.under(Money.byPath(days), path).takeIf { u -> u.keys.any { Money.rateOf(it, s.rows) != null } }?.let { Money.amount(it, s.rows, step) }
+    }
     val tags = remember(days, path) { Details.tagTotals(days, path) }
     val notes = remember(days, path) { Details.recentNotes(days, path) }
     GroupLabel("Details", trailing = if (total > 0) "4 weeks" else null)
     GroupCard {
         if (!offClock) SwitchRow("Always ask for details", "Ask for a note and tags each time it stops", asks, onAsk)
+        if (earned != null && total > 0) ListRow(Money.format(earned) + " · " + Rounding.duration(total, step), subtitle = "In the last 4 weeks, at your rates")
         if (tags.isEmpty()) ListRow("By tag", subtitle = "Add #tags to entries to see where this time went")
         else {
-            ListRow(TimeDates.duration(total), subtitle = "of which " + tags.take(3).joinToString(", ") { (t, m) -> "#$t ${TimeDates.duration(m)}" })
+            ListRow(Rounding.duration(total, step), subtitle = "of which " + tags.take(3).joinToString(", ") { (t, m) -> "#$t ${TimeDates.duration(m)}" })
             tags.drop(3).take(5).forEach { (t, m) -> ListRow("#$t", value = TimeDates.duration(m)) }
         }
         notes.forEach { n -> ListRow(n, icon = Icons.AutoMirrored.Rounded.Notes) }
@@ -231,6 +240,17 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             app.tracker.setOffClock(path, s.clock.switchFor(path, on))
                             say.show(if (on) "${TimePaths.leafOf(path)} is off the clock" else "${TimePaths.leafOf(path)} counts again")
                         }
+                        // Rate: money per hour, passed down to the paths under it. Never guessed.
+                        val from = if (row.rate == null) Money.rateFor(path, s.rows) else null
+                        ListRow(
+                            "Rate", icon = Icons.Rounded.Payments, onClick = { page = PPage.Rate },
+                            subtitle = when {
+                                row.rate != null -> null
+                                from != null -> "From ${TimePaths.leafOf(from.first)}"
+                                else -> "Money per hour, for billing"
+                            },
+                            value = (row.rate ?: from?.second)?.let { Money.rateWords(it) },
+                        )
                     }
                     // Details pay off here: this path's time by tag, and what you wrote lately.
                     PathDetails(path, s.asks(path), s.offClock(path), onAsk = { on -> app.tracker.setAsk(path, on) })
@@ -249,6 +269,10 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                 }
                 PPage.Goal -> GoalCell.parse(row.goal).let { before ->
                     GoalEditor(path, before, onBack = { page = PPage.Main }) { c -> saveGoal(app, say, path, before, c); page = PPage.Main }
+                }
+                PPage.Rate -> RateStep(path, row.rate, Money.rateFor(TimePaths.parentOf(path), s.rows)?.takeIf { TimePaths.parentOf(path).isNotEmpty() }, onBack = { page = PPage.Main }) { r ->
+                    app.tracker.saveRow(row.copy(path = path, rate = r)); page = PPage.Main
+                    say.show(if (r == null) "No rate on ${TimePaths.leafOf(path)}" else "${TimePaths.leafOf(path)}: ${Money.rateWords(r)}")
                 }
                 PPage.Colour -> ColourStep(path, row.colour, onBack = { page = PPage.Main }) { hex ->
                     app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main

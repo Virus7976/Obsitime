@@ -27,6 +27,11 @@
 - Hold Day off (hold Start) to pick a date: every day until then is off, with no reminders. Start says how long ("Off until Sun"), and turning one of those days back on keeps the rest.
 - Counts for, on a path's page: plan blocks this path also fills. With Cleaning counting for Daily tasks, cleaning in a Daily tasks block keeps it, in Review the day, plan kept and Hours.
 - Review the day offers it once when a missed block was mostly filled by something else: "Cleaning filled Daily tasks. Count it?" Yes sets it with Undo; Not now never asks again, here or in Hours. At most one offer a day, none in your first days.
+- Round times now has its own place in Settings › Storage, in every storage mode. Pick 5 or 15 min, then where it rounds: note totals, Review, exports or everywhere. Entries always keep the exact minute.
+- Rate per path, for freelancers: set a path's Rate on its page (money per hour, in your phone's currency). Paths under it get the same rate unless they have their own. Money then shows in Review ("$340 · 8h 30m"), on the path's page, in the report and in the spreadsheet. With no rate anywhere, no money shows at all, and the app never guesses one.
+- Export everything: Settings › Export and import › Everything saves one folder with your entries (CSV and JSON), each day's plan and rating, goals, the settings note and this phone's settings.
+- Import everything: on a new phone, pick that folder and your vault. Missing notes are made from your template; notes that are there are added to, never replaced. The summary says what it did.
+- A new phone on the same vault asks once on Today: "Use the settings from your other phone?" Your phone's own settings are kept in the vault (Obsi/ObsiTime/Phone settings.json) a little after you change one; the phone's name and its widgets stay on each phone.
 
 ## 2.0.1 (31 Dec 2026)
 
