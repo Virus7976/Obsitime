@@ -1,5 +1,7 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Everything
+import app.obsitime.system.EverythingFolder
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DriveFolderUpload
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Nfc
@@ -157,6 +160,34 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
             r.onSuccess { restoreFile = it }.onFailure { e -> say.show((e as? Backup.NotOurs)?.message ?: "Could not read that file") }
         }
     }
+    // Export everything: one folder with entries, plans, goals and settings, made inside the folder you pick.
+    var everythingIn by remember { mutableStateOf<Everything.Read?>(null) }
+    val saveEverything = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        busy = "Saving everything…"
+        scope.launch {
+            val r = runCatching {
+                val b = tools.everything()
+                val files = withContext(Dispatchers.Default) { Everything.files(b) }
+                withContext(Dispatchers.IO) { EverythingFolder.write(ctx, tree, "ObsiTime ${LocalDate.now()}", files) }
+            }
+            busy = null
+            say.show(r.fold({ "Saved to $it" }, { "Could not save there. Try another folder." }))
+        }
+    }
+    val openEverything = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        busy = "Reading the export…"
+        scope.launch {
+            val r = runCatching {
+                withContext(Dispatchers.IO) { Everything.read(EverythingFolder.reader(ctx, tree)) }
+            }
+            busy = null
+            r.onSuccess { everythingIn = it }.onFailure { e ->
+                say.show((e as? Everything.NotOurs)?.message ?: (e as? Backup.NotOurs)?.message ?: "Could not read that folder")
+            }
+        }
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
         if (tree == null) return@rememberLauncherForActivityResult
         AutoBackup.setFolder(ctx, tree)
@@ -169,6 +200,9 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.xxl)) {
             Section("Export") {
                 ListRow("Export", subtitle = "Report, spreadsheet, calendar, files", icon = Icons.Rounded.FileDownload, onClick = { exporting = true })
+                ListRow("Everything", subtitle = "One folder: entries, plans, goals and settings", icon = Icons.Rounded.DriveFolderUpload, onClick = {
+                    if (busy == null) runCatching { saveEverything.launch(null) }
+                })
             }
 
             val last = remember(tick) { AutoBackup.lastAt(ctx) }
@@ -200,6 +234,9 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
             val canUndoImport = remember(tick) { tools.canUndo(DataTools.Kind.Import) }
             Section("Import") {
                 ListRow("Import from another app", icon = Icons.Rounded.UploadFile, value = "CSV, JSON", onClick = openImport)
+                ListRow("Import everything", subtitle = "A folder from Everything, for a new phone", icon = Icons.Rounded.DriveFolderUpload, onClick = {
+                    if (busy == null) runCatching { openEverything.launch(null) }
+                })
                 androidx.compose.foundation.layout.Box(Modifier.sheetOrigin(calendarOrigin)) {
                     ListRow("Fill gaps from your calendar", subtitle = "Events in time you did not track", icon = Icons.Rounded.Event, value = "2 weeks", onClick = { calendarFill = true })
                 }
@@ -284,6 +321,10 @@ fun DataScreen(say: Say, onBack: () -> Unit, openImport: () -> Unit) {
                 Caption(Backup.summaryText(sum) + ". Entries already here stay as they are.")
             }
         }
+    }
+
+    everythingIn?.let { r ->
+        EverythingSheet(r, tools, say, onDone = { everythingIn = null; tick++ })
     }
 
     if (weekly) {

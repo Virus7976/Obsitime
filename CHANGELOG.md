@@ -18,6 +18,11 @@
 - Always ask for details, on a path's page: that path asks every time it stops (Reading can ask which book), whatever the setting says.
 - A path's page now shows its last four weeks by tag ("3h, of which #algebra 1h 40m") and the notes you wrote lately.
 - A reply typed into a notification no longer adds a tag the note already has.
+- Round times now has its own place in Settings › Storage, in every storage mode. Pick 5 or 15 min, then where it rounds: note totals, Review, exports or everywhere. Entries always keep the exact minute.
+- Rate per path, for freelancers: set a path's Rate on its page (money per hour, in your phone's currency). Paths under it get the same rate unless they have their own. Money then shows in Review ("$340 · 8h 30m"), on the path's page, in the report and in the spreadsheet. With no rate anywhere, no money shows at all, and the app never guesses one.
+- Export everything: Settings › Export and import › Everything saves one folder with your entries (CSV and JSON), each day's plan and rating, goals, the settings note and this phone's settings.
+- Import everything: on a new phone, pick that folder and your vault. Missing notes are made from your template; notes that are there are added to, never replaced. The summary says what it did.
+- A new phone on the same vault asks once on Today: "Use the settings from your other phone?" Your phone's own settings are kept in the vault (Obsi/ObsiTime/Phone settings.json) a little after you change one; the phone's name and its widgets stay on each phone.
 
 ## 2.0.1 (31 Dec 2026)
 

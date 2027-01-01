@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsitime.system.PhoneBackupSync
 import app.obsi.core.export.ExportNames
 import app.obsi.core.time.BuildInput
 import app.obsi.core.time.DayBuild
@@ -67,7 +68,11 @@ class DataTools(private val app: ObsiTimeApp) {
         return done.await()
     }
 
-    fun options(): ExportOptions = ExportOptions(ZoneId.systemDefault(), store.shared.devices, store.aliases::resolve)
+    /** How exports write: zones, old names, and Round times and rates (Settings › Storage, a path's Rate). */
+    fun options(): ExportOptions = ExportOptions(
+        ZoneId.systemDefault(), store.shared.devices, store.aliases::resolve,
+        step = Rounding.step(chosenSettings(), Rounding.EXPORT), rows = store.rowMap(),
+    )
 
     /** Each goal over [from]..[to] for the report: the path, the goal in words, and "Hit 18 of 22 days". */
     suspend fun goalLines(from: String, to: String): List<TimeReport.GoalLine> {
@@ -155,6 +160,46 @@ class DataTools(private val app: ObsiTimeApp) {
 
     /** The full backup: settings, paths and every entry, as one JSON file. */
     suspend fun backup(): Made = export(ExportFormat.Json, DateSpan.ALL).let { it.copy(name = "ObsiTime backup ${java.time.LocalDate.now()}.json") }
+
+    // ------------------------------------------------------------ Everything
+
+    /** All of it for Export everything: entries, settings, paths, each day's plan and rating, this phone's settings. */
+    suspend fun everything(): Everything.Bundle = serial {
+        val io = io()
+        Everything.Bundle(
+            entries = readAll(),
+            settings = chosenSettings(),
+            rows = store.rows,
+            sharedText = io.readOrNull(TimeShared.SHARED_PATH),
+            // Plans and ratings live in daily notes, so only a vault has them.
+            days = if (linked) Everything.daysIn(store, io) else emptyMap(),
+            phoneText = PhoneBackup.text(app.phone.value, PhoneBackupSync.id(app), now()),
+            exported = now(),
+            options = options(),
+        )
+    }
+
+    /** What Import everything did, and whether this phone took the export's phone settings. */
+    data class EverythingDone(val done: Everything.Done, val phoneSettings: Boolean)
+
+    /**
+     * Imports an Export everything folder into the linked vault ([Everything.importInto]). This phone takes the
+     * export's phone settings only while its own are still as new.
+     */
+    suspend fun importEverything(r: Everything.Read): EverythingDone {
+        check(linked) { "Link a vault first." }
+        val done = serial { Everything.importInto(store, io(), r) }
+        var phone = false
+        val p = r.phone
+        if (p != null && PhoneBackup.isDefault(app.phone.value)) {
+            PhoneBackupSync.accept(app, p)
+            phone = true
+        }
+        app.tracker.load()
+        runCatching { store.updateTotals(r.backup.entries.map { it.date }.distinct()) }
+        app.tracker.refreshSync(recents = true)
+        return EverythingDone(done, phone)
+    }
 
     // ------------------------------------------------------------ Writing
 

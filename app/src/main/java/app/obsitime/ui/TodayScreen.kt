@@ -588,6 +588,8 @@ fun TodayScreen(
                         onAction = { GitSync.openAndSync(ctx) },
                     )
                 }
+                // A new phone on a vault with another phone's settings: one line, asked once.
+                if (s.loaded && s.vault) item("new-phone") { NewPhoneOffer(say) }
                 // What the background changed, with Undo: only while there is something to undo.
                 if (s.changes.isNotEmpty()) item("changes") {
                     Column {
