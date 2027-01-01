@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Pyramid
 import app.obsitime.data.Hm
 import android.content.Intent
 import android.os.Build
@@ -127,6 +128,11 @@ private fun RingScreen(onGone: () -> Unit) {
             if (block != null && r.blockStart >= 0) "$block at ${Hm.of(r.blockStart)}" else "Time to get up",
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
         )
+        // The one thing set last night, so the day starts with it.
+        val track by app.tracker.state.collectAsState()
+        Pyramid.screenLine(track.oneThing, track.oneThingAuto, phone.screensOneThing)?.let { t ->
+            Text(t, style = MaterialTheme.typography.titleMedium, color = scheme.primary, textAlign = TextAlign.Center)
+        }
         if (r.test) Text("Test ring. It stops on its own in a minute.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         val wrongShown = wrong > 0

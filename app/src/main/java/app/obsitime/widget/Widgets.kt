@@ -1,5 +1,7 @@
 package app.obsitime.widget
 
+import app.obsitime.data.Pyramid
+import app.obsitime.system.PyramidNotice
 import app.obsi.core.time.Now
 import app.obsitime.data.DayStart
 import app.obsitime.data.Hm
@@ -158,6 +160,15 @@ object Widgets {
             v.setOnClickPendingIntent(R.id.ot_running_stop, send(app, WidgetState.code(wid, 1), TimeActions.STOP))
             v.setOnClickPendingIntent(R.id.ot_running, entry(app, WidgetState.code(wid, 2), EntryActivity.MODE_EDIT))
             v.setContentDescription(R.id.ot_running, "Tracking $run. Tap to add tags or a note.")
+            // A daily task on what runs: ticked right here, like Stop.
+            val task = runCatching { Pyramid.forRunning(s.todayTasks, run)?.task?.name }.getOrNull()
+            v.setViewVisibility(R.id.ot_running_task, if (task != null) View.VISIBLE else View.GONE)
+            if (task != null) {
+                val label = PyramidNotice.doneLabel(task)
+                v.setTextViewText(R.id.ot_running_task, label)
+                v.setContentDescription(R.id.ot_running_task, label)
+                v.setOnClickPendingIntent(R.id.ot_running_task, PyramidNotice.taskDone(app, TimeReceiver::class.java, task))
+            }
         }
         v.setOnClickPendingIntent(R.id.ot_start, picker(app, WidgetState.code(wid, 3)))
         // An empty part of the widget and the "Updated" line open the app; Refresh reads the day note again.

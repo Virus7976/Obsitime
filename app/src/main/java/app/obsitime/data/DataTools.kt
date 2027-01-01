@@ -1,5 +1,7 @@
 package app.obsitime.data
 
+import app.obsi.core.time.DailyTasks
+import app.obsi.core.time.TaskFormat
 import app.obsitime.system.PhoneBackupSync
 import app.obsi.core.export.ExportNames
 import app.obsi.core.time.BuildInput
@@ -166,13 +168,18 @@ class DataTools(private val app: ObsiTimeApp) {
     /** All of it for Export everything: entries, settings, paths, each day's plan and rating, this phone's settings. */
     suspend fun everything(): Everything.Bundle = serial {
         val io = io()
+        val shared = io.readOrNull(TimeShared.SHARED_PATH)
         Everything.Bundle(
             entries = readAll(),
             settings = chosenSettings(),
             rows = store.rows,
-            sharedText = io.readOrNull(TimeShared.SHARED_PATH),
-            // Plans and ratings live in daily notes, so only a vault has them.
-            days = if (linked) Everything.daysIn(store, io) else emptyMap(),
+            sharedText = shared,
+            // Plans, ratings, ticked daily tasks and the one thing live in daily notes, so only a vault has them.
+            days = if (linked) Everything.daysIn(
+                store, io,
+                runCatching { DailyTasks.parse(shared.orEmpty()) }.getOrDefault(emptyList()),
+                runCatching { TaskFormat.fromTasksPlugin(io.readOrNull(Pyramid.TASKS_PLUGIN_JSON)) }.getOrDefault(TaskFormat.EMOJI),
+            ) else emptyMap(),
             phoneText = PhoneBackup.text(app.phone.value, PhoneBackupSync.id(app), now()),
             exported = now(),
             options = options(),

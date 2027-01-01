@@ -124,8 +124,19 @@ object EveningCard {
             if (lead == EveningDigest.Lead.ALARM && a.state == EveningDigest.Alarm.State.SET) b.addAction(0, "Change", WakeAlarm.showIntent(app))
         }
         if (lead != EveningDigest.Lead.GOALS) goalStart?.let { (label, pi) -> b.addAction(0, label, pi) }
+        // The one thing for tomorrow, typed right on the card, when there is room and none is set yet.
+        val tomorrow = TimeDates.addDays(c.date, 1)
+        @android.annotation.SuppressLint("RestrictedApi")
+        val room = b.mActions.size < 3
+        if (room && app.tracker.state.value.vault && app.phone.value.oneThingFor != tomorrow) {
+            val (pi, input) = PyramidNotice.oneThingReply(app, t.receiver, tomorrow)
+            b.addAction(NotificationCompat.Action.Builder(0, "One thing for tomorrow", pi).addRemoteInput(androidx.core.app.RemoteInput.Builder(input.resultKey).setLabel(input.label).build()).setAllowGeneratedReplies(false).build())
+        }
         runCatching { nm.notify(ID, b.build()) }
     }
+
+    /** Tomorrow's one thing was set from the card: it redraws without the reply. */
+    fun oneThingSet(app: ObsiTimeApp) = redraw(app) { it }
 
     fun cancel(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(ID) }

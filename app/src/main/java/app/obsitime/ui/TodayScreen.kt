@@ -3,6 +3,7 @@ package app.obsitime.ui
 import app.obsitime.data.MinEntry
 import app.obsitime.data.Alongside
 import app.obsitime.data.Hm
+import app.obsitime.data.Pyramid
 import app.obsitime.data.OffClock
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -622,7 +623,7 @@ fun TodayScreen(
                     }
                 }
                 // Today's plan, counts and Rate the day (as in Hours): one card, only when there is something in it.
-                if (s.loaded && s.vault && (s.plan.isNotEmpty() || s.counts.isNotEmpty() || s.rating != null || minuteNow(usualTick.value) >= s.rateAt || hasDayGoals(s.rows, todayDay))) item("plan") {
+                if (s.loaded && s.vault && (s.plan.isNotEmpty() || s.counts.isNotEmpty() || s.rating != null || minuteNow(usualTick.value) >= s.rateAt || hasDayGoals(s.rows, todayDay) || s.todayTasks.isNotEmpty() || s.oneThing.isSet || s.funnels.isNotEmpty() || s.tryNext.isNotBlank() || Pyramid.asksOneThing(minuteNow(usualTick.value), s.aims.size, s.tasks.size, s.yesterdayThing.isSet, false))) item("plan") {
                     TodayPlanCard(say, minuteNow(usualTick.value))
                 }
                 if (s.loaded && days.isEmpty()) item("empty") {

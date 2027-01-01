@@ -1,5 +1,7 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.Pyramid
+
 import app.obsitime.data.Hm
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -258,9 +260,11 @@ class SaverView(context: Context) : View(context) {
         c.drawText(clock, textX, clockY, clockPaint)
         c.drawText(date, textX, clockY + datePaint.textSize * 2.0f, datePaint)
         renderer.ring(c, model, show, fg, bg, colour, ring)
-        if (next != null) {
-            val y = if (landscape) clockY + datePaint.textSize * 2.0f + nextPaint.textSize * 2.4f else ring.cy + ring.r * WallLayout.RING_REACH + nextPaint.textSize * 2.6f
-            c.drawText(next, textX, y, nextPaint)
+        val y = if (landscape) clockY + datePaint.textSize * 2.0f + nextPaint.textSize * 2.4f else ring.cy + ring.r * WallLayout.RING_REACH + nextPaint.textSize * 2.6f
+        if (next != null) c.drawText(next, textX, y, nextPaint)
+        // The one thing, under the next block (or in its place), so a glance at the charging phone says it.
+        Pyramid.screenLine(s.oneThing, s.oneThingAuto, p.screensOneThing)?.let { t ->
+            c.drawText(t, textX, if (next != null) y + nextPaint.textSize * 1.9f else y, nextPaint)
         }
         c.restore()
     }

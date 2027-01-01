@@ -41,6 +41,8 @@ class TimeReceiver : BroadcastReceiver() {
             BreakNotice.ALARM -> { BreakNotice.fired(); hold(app) { app.tracker.breakCheck() }; return }
             BreakNotice.TAKE -> { hold(app) { app.tracker.takeBreak() }; return }
             BreakNotice.SNOOZE -> { app.tracker.snoozeBreak(); return }
+            // The pyramid: Done: Read and +1 Dials on the running card, the evening card's one thing for tomorrow.
+            in PyramidNotice.ACTIONS -> { hold(app) { PyramidNotice.handle(app, intent) }; return }
         }
         val extras = intent.extras?.let { b -> b.keySet().associateWith { k -> b.get(k)?.toString() } }.orEmpty()
         if (extras[TimeActions.EXTRA_FROM] == UsualNudge.FROM) UsualNudge.cancel(app)
