@@ -27,6 +27,7 @@ data class SetupOffer(
         return when (key) {
             "min-entry" -> value.toIntOrNull()?.takeIf { it in MinEntry.CHOICES }?.let { "minEntry" to s.copy(minEntry = it) }
             "break-after" -> value.toIntOrNull()?.takeIf { it in BreakNudge.CHOICES }?.let { "breakAfter" to s.copy(breakAfter = it) }
+            DayStart.KIND -> DayStart.clean(value)?.let { "dayStarts" to s.copy(dayStarts = it) }
             else -> null
         }
     }

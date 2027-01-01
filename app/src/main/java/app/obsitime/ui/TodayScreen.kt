@@ -1,6 +1,7 @@
 package app.obsitime.ui
 
 import app.obsitime.data.MinEntry
+import app.obsitime.data.Alongside
 import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import androidx.compose.foundation.rememberScrollState
@@ -280,6 +281,12 @@ fun TodayScreen(
     val nowMs = remember(tick) { { tick.value } }
     val view = LocalView.current
 
+    /** Stops one alongside run; one too short to keep says so, as a normal stop does. */
+    fun stopAlong(p: String) {
+        Haptics.taskStop(view)
+        scope.launch { if (app.tracker.stopAlongside(p) == null) say.show(MinEntry.words(MinEntry.of(s.shared))) }
+    }
+
     fun onStopped(r: StopResult) {
         // A light tick on stop, from wherever it was stopped on this screen; a refusal when nothing ran.
         if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.taskStop(view)
@@ -338,7 +345,7 @@ fun TodayScreen(
     LaunchedEffect(focus, todayDay) {
         val f = focus ?: return@LaunchedEffect
         val e = todayDay?.entries?.firstOrNull { it.id == f.second && it.date == f.first }
-            ?: runCatching { app.tracker.days(f.first, f.first).firstOrNull()?.entries?.firstOrNull { it.id == f.second } }.getOrNull()
+            ?: runCatching { app.tracker.entry(f.first, f.second) }.getOrNull()
         if (e != null) editing = draftOf(e)
         onFocused()
     }
@@ -463,6 +470,8 @@ fun TodayScreen(
                     },
                 )
             }
+            // Alongside paths running with nothing else: their own small card, each with its Stop.
+            if (run == null && s.alongside.isNotEmpty()) AlongCard(s.alongside, s.rows, nowMs) { p -> stopAlong(p) }
             // A long run's question always shows the whole card, folded or not: it needs an answer.
             if (run != null) AnimatedContent(
                 phone.cardFolded && longAsk == null,
@@ -517,6 +526,8 @@ fun TodayScreen(
                 },
                 onFold = if (longAsk == null) ({ setFolded(true) }) else null,
                 foldFocus = fullFocus,
+                alongside = s.alongside,
+                onStopAlong = { p -> stopAlong(p) },
             ) }
             } else if (ready) {
                 val r = resume
@@ -846,6 +857,9 @@ private fun RunningPanel(
     /** Folds the card to its slim line (the handle on top, or a swipe down); null: no handle (a question is up). */
     onFold: (() -> Unit)? = null,
     foldFocus: FocusRequester? = null,
+    /** Alongside paths running with it ([Alongside]): a line each under Since, with its own Stop. */
+    alongside: List<Alongside.Run> = emptyList(),
+    onStopAlong: (String) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -944,6 +958,7 @@ private fun RunningPanel(
                     RowAction("Then ${TimePaths.leafOf(next).ifEmpty { next }}", { onThen(next) })
                 }
             }
+            alongside.forEach { a -> AlongLine(a, rows, nowMs) { onStopAlong(a.path) } }
             // "Longer than usual. Still on School?" with Keep going beside it; the buttons under it answer.
             if (ask != null) Row(Modifier.fillMaxWidth().padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Text(ask.question, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = scheme.primary)
@@ -965,6 +980,38 @@ private fun RunningPanel(
                 }
             }
         }
+    }
+}
+
+/** One alongside run on the running card: its colour, its path, how long so far, and its own Stop. */
+@Composable
+private fun AlongLine(a: Alongside.Run, rows: Map<String, app.obsi.core.time.PathRow>, nowMs: () -> Long, onStop: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val name = TimePaths.leafOf(a.path).ifEmpty { a.path }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) { contentDescription = "$name, running alongside" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(pathColour(a.path, rows)))
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = Space.s))
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(
+            liveDuration(nowMs() - a.startMs), style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = Tabular),
+            color = scheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.s),
+        )
+        RowAction("Stop", onStop)
+    }
+}
+
+/** Alongside paths running while nothing else does: the same lines, on a card of their own. */
+@Composable
+private fun AlongCard(runs: List<Alongside.Run>, rows: Map<String, app.obsi.core.time.PathRow>, nowMs: () -> Long, onStop: (String) -> Unit) {
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.group),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth().padding(bottom = Space.s),
+    ) {
+        Column(Modifier.padding(horizontal = Space.l, vertical = Space.s)) { runs.forEach { a -> AlongLine(a, rows, nowMs) { onStop(a.path) } } }
     }
 }
 

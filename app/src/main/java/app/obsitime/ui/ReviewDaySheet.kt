@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Alongside
 import app.obsitime.data.Hm
 import app.obsitime.data.Details
 import app.obsi.core.time.DayEntry
@@ -231,6 +232,8 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                 if (isToday) "Review the day" else "Review $name",
                 subtitle = listOfNotNull(
                     day?.takeIf { it.total > 0 }?.let { TimeDates.duration(it.total) + " tracked" } ?: "Nothing tracked",
+                    // Alongside time is in the total in full; said on its own so the total reads right.
+                    day?.let { d -> Alongside.line(listOf(d)) { p -> Alongside.isOn(p, s.rows) } },
                     score.percent?.let { "$it% of the plan kept" },
                 ).joinToString(" · "),
             )

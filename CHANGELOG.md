@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+- Day starts at, in Settings › Plan: midnight, 03:00, 04:00, 05:00 or any time before noon. Tracking after midnight then counts for the day before until that time, on Today, the time log, the day view, Review the day, goals and streaks, the plan, the evening notice, widgets, the wallpaper and the screen saver. An evening from 23:00 to 02:00 is one day. Your notes keep each entry under the date it started. Hours reads the same setting.
+- The grid rows in Settings › Plan are now Grid starts at and Grid ends at, so they are not mixed up with Day starts at.
+- Runs alongside, on a path's page: a podcast or a drive runs at the same time as other paths. Starting it keeps what runs, and starting something else keeps it running. The timer card shows it on its own line with its own Stop. Both count in full, the overlap is not flagged, and Review shows alongside time on its own line. Shortest entry to keep applies to it too.
 - Reminder hours per weekday: Settings › Notifications › Awake hours › Different on some days. Give any day its own hours (later on Fridays, a lie-in on Sunday), even past midnight. Reminders, the evening notice and the plan's buzz all follow them. Hours on the computer reads the same setting.
 - Break reminders, in Settings › Notifications: after 1h, 1h 30m or 2h of tracking with no gap, the running notification says "2h without a break" with Break 10 min and Snooze 15. Break starts your Break path when you have one (with a ping after 10 min), else it pauses. Once per stretch, never at night, in Do Not Disturb or in a critical block. Sleep and other off-the-clock time, a Break path or a 5-minute gap starts a new stretch; something running alongside does not.
 - Shortest entry to keep, in Settings › Storage: 1, 2 or 5 min. A shorter stop is not kept, with Keep right there to bring it back at its real length.

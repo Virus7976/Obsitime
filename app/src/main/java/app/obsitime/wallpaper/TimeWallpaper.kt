@@ -1,5 +1,6 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.DayStart
 import android.app.KeyguardManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
@@ -73,7 +74,7 @@ class TimeWallpaper : WallpaperService() {
                 val bg = WallSource.background(this@TimeWallpaper, app.phone.value)
                 if (bg != toldBg) { toldBg = bg; notifyColorsChanged() }
                 // Past midnight with the app closed: ask for the new day (at most once a minute; cheap when nothing changed).
-                if (app.tracker.state.value.today?.date != java.time.LocalDate.now().toString()) app.tracker.refreshIfOld(60_000L)
+                if (app.tracker.state.value.today?.date != DayStart.today(java.time.LocalDateTime.now())) app.tracker.refreshIfOld(60_000L)
                 draw()
             } else stopTicking()
         }

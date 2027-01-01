@@ -78,6 +78,7 @@ import app.obsi.core.ui.pathColour
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Ranges
 import app.obsitime.data.Money
+import app.obsitime.data.Alongside
 import app.obsitime.data.Rounding
 import androidx.compose.material.icons.rounded.Payments
 import app.obsitime.system.Shortcuts
@@ -239,6 +240,19 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                         SwitchRow("Off the clock", "Fills the day but never counts in totals, goals or reviews", on = off) { on ->
                             app.tracker.setOffClock(path, s.clock.switchFor(path, on))
                             say.show(if (on) "${TimePaths.leafOf(path)} is off the clock" else "${TimePaths.leafOf(path)} counts again")
+                        }
+                        // A podcast or a commute: runs at the same time as other paths instead of stopping them.
+                        val along = Alongside.isOn(path, s.rows)
+                        val byParent = along && !row.alongside
+                        SwitchRow(
+                            "Runs alongside",
+                            if (byParent) "From the path above it" else "Starts without stopping what runs; both count",
+                            on = along,
+                        ) { on ->
+                            if (!byParent) {
+                                app.tracker.setAlongside(path, on)
+                                say.show(if (on) "${TimePaths.leafOf(path)} runs alongside" else "${TimePaths.leafOf(path)} stops what runs again")
+                            }
                         }
                         // Rate: money per hour, passed down to the paths under it. Never guessed.
                         val from = if (row.rate == null) Money.rateFor(path, s.rows) else null

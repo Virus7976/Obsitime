@@ -162,6 +162,8 @@ data class TrackState(
     val askPaths: Set<String> = emptySet(),
     /** The tag each path usually has (last two weeks, [Details.usualTag]), by path key. */
     val usualTags: Map<String, String> = emptyMap(),
+    /** Alongside paths running now, beside [running] or alone ([Alongside]). */
+    val alongside: List<Alongside.Run> = emptyList(),
 ) {
     /** The tag chips for an entry on [path]: the tags most used with it first, then the recent ones. */
     fun tagsFor(path: String): List<String> =
@@ -269,8 +271,36 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Bumps whenever a kept day changes. Read days with [cachedDays]. */
     val history: StateFlow<History> = _history.asStateFlow()
 
-    /** Days from..to straight from memory, or null when one of them has not been read yet. Never blocks. */
+    /**
+     * Days from..to straight from memory, or null when one of them has not been read yet. Never blocks. These are
+     * the days as you see them: with Day starts at (04:00) each holds its small hours from the next date ([DayStart]).
+     */
     fun cachedDays(from: String, to: String): List<Day>? {
+        val start = DayStart.current
+        if (start == 0) return cachedCal(from, to)
+        if (to < from) return emptyList()
+        val (a, b) = calSpan(from, to)
+        val cal = cachedCal(a, b) ?: return null
+        return counted(DayStart.days(cal, from, to, start, store.nowPoint()))
+    }
+
+    /** The calendar dates the days from..to are built from: the day before (its night spills in) to the day after. */
+    private fun calSpan(from: String, to: String): Pair<String, String> {
+        val calToday = store.nowPoint().date
+        return TimeDates.addDays(from, -1) to maxOf(from, minOf(TimeDates.addDays(to, 1), calToday))
+    }
+
+    /** An entry by its note's date and id, from memory: it may sit in the day before as you see it. */
+    fun cachedEntry(date: String, id: String): DayEntry? =
+        cachedDays(TimeDates.addDays(date, -1), date)?.flatMap { it.entries }?.firstOrNull { it.date == date && it.id == id }
+            ?: cache[date]?.entries?.firstOrNull { it.id == id }
+
+    /** An entry by its note's date and id, read when it is not in memory. */
+    suspend fun entry(date: String, id: String): DayEntry? =
+        cachedEntry(date, id) ?: work { counted(store.days(date, date)).firstOrNull()?.entries?.firstOrNull { it.id == id } }
+
+    /** Calendar days from..to straight from memory (as core builds them), or null when one is not read yet. */
+    private fun cachedCal(from: String, to: String): List<Day>? {
         if (to < from) return emptyList()
         val n = TimeDates.daysBetween(from, to)
         val out = ArrayList<Day>(n + 1)
@@ -299,7 +329,15 @@ class Tracker(private val app: ObsiTimeApp) {
 
     private fun sEdit(date: String, id: String, change: Edit) { touch(date); store.edit(date, id, change) }
     private fun sRemove(date: String, id: String) { touch(date); store.remove(date, id) }
-    private fun sAdd(date: String, e: Entry, id: String = ""): Entry { touch(date); return store.add(date, e, id) }
+    private fun sAdd(date: String, e: Entry, id: String = ""): Entry {
+        // A day as you see it (Day starts at) counts its small hours past 1440: an entry there goes in the next
+        // date's note at its clock time, where core and Hours expect it.
+        val at = DayStart.calendar(date, e.start)
+        val shift = TimeDates.daysBetween(date, at.date) * TimeDates.DAY
+        val fixed = if (shift == 0) e else e.copy(start = at.minute, end = e.end?.let { it - shift })
+        touch(at.date)
+        return store.add(at.date, fixed, id)
+    }
 
     private fun keep(days: List<Day>) {
         if (days.isEmpty()) return
@@ -449,6 +487,11 @@ class Tracker(private val app: ObsiTimeApp) {
     /** The week start, days off and Counts for in force, for the goals, streaks and plan math that read them. */
     private fun useSetup(s: TimeSettings, rows: Map<String, PathRow>) {
         WeekRules.use(s)
+        if (Alongside.rows != rows) Alongside.rows = rows
+        // A new day start regroups every kept day: the screens read them again.
+        val was = DayStart.current
+        DayStart.use(s)
+        if (DayStart.current != was) _history.update { it.copy(version = it.version + 1) }
         if (CountsFor.rows != rows) CountsFor.rows = rows
     }
 
@@ -550,11 +593,24 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Reads today (and the last two weeks, for recents) again. Call after any change. */
     private suspend fun refreshNow(recents: Boolean = false) {
         readMs = System.currentTimeMillis()
-        val today = store.nowPoint().date
-        val days = counted(if (recents) store.days(TimeDates.addDays(today, -13), today) else listOf(store.day(today)))
-        val day = days.last()
+        // An alongside run that was waiting for the log's running entry to end (ended here or on the desktop).
+        runCatching { flushAlong() }
+        // Day starts at: the settings as read now decide which day it is, before anything reads "today".
+        DayStart.use(if (linked) store.shared else phoneShared)
+        val start = DayStart.current
+        val calNow = store.nowPoint()
+        // The day as you see it: with a 04:00 start, 01:30 is still yesterday, and it holds the small hours of today.
+        val today = DayStart.point(calNow, start).date
+        val days = counted(
+            if (recents) store.days(TimeDates.addDays(today, -13), calNow.date)
+            else if (start == 0) listOf(store.day(today))
+            else store.days(TimeDates.addDays(today, -1), calNow.date),
+        )
+        val day = if (start == 0) days.last() else counted(DayStart.days(days, today, today, start, calNow)).first()
         val run = store.running()
         val nowP = store.nowPoint()
+        // The minute of today as you see it (past 1440 in the small hours with a day start), for the plan.
+        val lmin = DayStart.point(nowP, start).minute
         if (recents) recentDays = days
         // An entry that ran past midnight changes the day it started on too.
         _state.value.running?.date?.let { if (it != today) touch(it) }
@@ -568,17 +624,17 @@ class Tracker(private val app: ObsiTimeApp) {
         val lastDate = if (recents) buildMap { days.forEach { d -> d.entries.forEach { put(TimePaths.keyOf(it.shown), d.date) } } } else _state.value.lastDate
         val pathTags = if (recents) days.flatMap { d -> d.entries.map { it.shown } }.distinctBy { TimePaths.keyOf(it) }
             .associate { TimePaths.keyOf(it) to Tags.forPath(days, it) }.filterValues { it.isNotEmpty() } else _state.value.pathTags
-        val past = if (recents) days.dropLast(1) else emptyList()
+        val past = if (recents) days.filter { it.date < today } else emptyList()
         // The plan, rating and counts in today's note: one read of a file the day's read just touched.
         val note = if (linked) runCatching { io.read(store.dailyPathFor(today)) }.getOrNull() else null
-        val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty().let { p -> runCatching { autoFillToday(today, nowP.minute, p) }.getOrDefault(p) }
+        val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty().let { p -> runCatching { autoFillToday(today, lmin, p) }.getOrDefault(p) }
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
         val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(days, k)?.let { k to it } }.toMap() else _state.value.usualTags
         if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
         // The plan first, then goals still open, the usual task for now, then habit: one order for every suggestion.
-        val next = suggestions(plan, nowP.minute, day, run?.shown, counts, learnedNext, recents = rec)
+        val next = suggestions(plan, lmin, day, run?.shown, counts, learnedNext, recents = rec)
         // A gap the plan had a block in is offered as that block; else what you usually did then.
         val guesses = day.gaps.mapNotNull { g ->
             val learned = learnedGuesses[g.start]
@@ -592,7 +648,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next, plan = plan,
                 rating = rating, counts = counts, rateAt = rateAt,
                 askDetails = Details.Mode.of(it.shared.askDetails), askPaths = it.rows.values.filter { r -> r.ask }.map { r -> TimePaths.keyOf(r.path) }.toSet(),
-                usualTags = usualTags,
+                usualTags = usualTags, alongside = Alongside.runs(app.phone.value.alongRuns),
             )
         }
         useSetup(_state.value.shared, _state.value.rows)
@@ -602,7 +658,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // A plan synced in from another device: the wake alarm looks again (at most every 10 minutes from here).
         runCatching { WakeAlarm.soon(app, force = false) }
         keep(days)
-        runCatching { keepLastSeen(today) }
+        runCatching { keepLastSeen(calNow.date) }
         // The days a change touched, and the whole window when it is stale, after the screens have the new today.
         if (stale || dirty.isNotEmpty()) scope.launch { runCatching { work { syncHistory() } } }
     }
@@ -729,7 +785,7 @@ class Tracker(private val app: ObsiTimeApp) {
     /** Adds [by] (1 or -1) to a count in today's daily note (Hours' addCount). */
     suspend fun addCount(key: String, by: Int) = work {
         require(linked) { "Link your vault to count." }
-        val date = store.nowPoint().date
+        val date = todayDate()
         val path = store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make today's note first.")
         noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(key)) }) { t -> DayNote.addCount(t, key, by) }
         io.clear()
@@ -741,7 +797,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val n = store.nowPoint()
         val learned = NextPaths.rank(recentDays, n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
         val s = _state.value
-        return suggestions(s.plan, n.minute, s.today, path, s.counts, learned, limit = 4, usual = false)
+        return suggestions(s.plan, DayStart.point(n).minute, s.today, path, s.counts, learned, limit = 4, usual = false)
     }
 
     @Volatile private var learnedNext: List<String> = emptyList()
@@ -832,7 +888,17 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** The days from..to, for Log and Review. */
     suspend fun days(from: String, to: String): List<Day> =
-        cachedDays(from, to) ?: work { cachedDays(from, to) ?: counted(store.days(from, to)).also { keep(it) } }
+        cachedDays(from, to) ?: work {
+            cachedDays(from, to) ?: run {
+                val start = DayStart.current
+                if (start == 0) counted(store.days(from, to)).also { keep(it) }
+                else {
+                    val (a, b) = calSpan(from, to)
+                    val cal = counted(store.days(a, b)).also { keep(it) }
+                    counted(DayStart.days(cal, from, to, start, store.nowPoint()))
+                }
+            }
+        }
 
     /** The days read fresh from the store (today refreshed first), never from the cache: for planning writes. */
     suspend fun freshDays(from: String, to: String): List<Day> = work {
@@ -860,11 +926,14 @@ class Tracker(private val app: ObsiTimeApp) {
             val earlier = s.today?.let { d -> (d.total - OffClock.counted(d.entries.filter { it.running }).sumOf { it.min }).coerceAtLeast(0) } ?: 0
             // The two likeliest next paths go on the card as Start buttons, so a switch needs no unlock or search.
             val learned = runCatching { nextAfter(run.shown) }.getOrDefault(emptyList()).ifEmpty { s.next }
-            val planned = Plan.after(s.plan, store.nowPoint().minute, run.shown)?.path
+            val planned = Plan.after(s.plan, nowMinute(), run.shown)?.path
             val next = (listOfNotNull(planned) + learned).distinctBy { TimePaths.keyOf(it) }
             // The goal of what runs, in words that stay true while it runs ("1h goal at 10:35").
             val goal = runCatching { GoalNow.runningLine(run, s.rows, s.today, weekSoFar(), s.runningStartMs) }.getOrNull()
-            val planLine = runCatching { PlanNotice.runningLine(s.plan, store.nowPoint().minute, run.shown) }.getOrNull()
+            // Alongside paths running with it go on the same line: "Podcast alongside".
+            val along = s.alongside.joinToString(", ") { TimePaths.leafOf(it.path).ifEmpty { it.path } }.ifEmpty { null }?.let { "$it alongside" }
+            val planLine = listOfNotNull(runCatching { PlanNotice.runningLine(s.plan, nowMinute(), run.shown) }.getOrNull(), along)
+                .joinToString(" · ").ifBlank { null }
             RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine, breakLine = runCatching { breakLine() }.getOrNull())
         } else TimeNotifications.cancelRunning(app)
         runCatching { armBreak() }
@@ -948,7 +1017,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val np = store.nowPoint()
             val why = BreakNudge.block(
                 s.shared.breakAfterMinutes(), from, now, awake = s.shared.isAwakeAt(np.date, np.minute), dnd = DndPass.hidesNudge(app),
-                critical = PlanBells.inCritical(s.plan, np.minute), shownFor = p.breakShownFor, snooze = p.breakSnooze,
+                critical = PlanBells.inCritical(s.plan, DayStart.point(np).minute), shownFor = p.breakShownFor, snooze = p.breakSnooze,
             )
             if (why == null && from != null) {
                 val long = BreakNudge.long(((now - from) / 60_000L).toInt())
@@ -1001,7 +1070,7 @@ class Tracker(private val app: ObsiTimeApp) {
     private fun armUsual() {
         val plan = Plan.slots(_state.value.plan)
         if (!app.phone.value.usual && plan.isEmpty()) { UsualNudge.disarm(app); return }
-        val now = store.nowPoint()
+        val now = DayStart.point(store.nowPoint())
         val slots = plan + if (app.phone.value.usual) usualSlots(now.date) else emptyList()
         val asked = askedToday(now.date)
         UsualNudge.arm(app, now.date, slots, now.minute, asked, usualRetry(now.date, now.minute, slots, asked))
@@ -1034,7 +1103,8 @@ class Tracker(private val app: ObsiTimeApp) {
             refreshNow()
             val p = app.phone.value
             val s = _state.value
-            val now = store.nowPoint()
+            val cal = store.nowPoint()
+            val now = DayStart.point(cal)
             // Six weeks before today, read once when a cold start has not warmed them yet.
             val from = TimeDates.addDays(now.date, -UsualTimes.WEEKS * 7)
             val to = TimeDates.addDays(now.date, -1)
@@ -1045,7 +1115,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val slots = planSlots + if (p.usual) usualSlots(now.date) else emptyList()
             val asked = askedToday(now.date)
             val run = s.running
-            val blocked = s.shared.isDayOff(now.date) || !s.shared.isAwakeAt(now.date, now.minute) ||
+            val blocked = s.shared.isDayOff(now.date) || !s.shared.isAwakeAt(cal.date, cal.minute) ||
                 p.quietDate == now.date || DndPass.hidesNudge(app) ||
                 // The wake alarm is ringing for this block: it says it already.
                 WakeRingService.ringing.value != null
@@ -1079,9 +1149,60 @@ class Tracker(private val app: ObsiTimeApp) {
     fun streakFor(path: String): Int = runCatching {
         val today = _state.value.today ?: return 0
         val (at, g) = GoalNow.goalFor(path, _state.value.rows) ?: return 0
-        val days = (1..42).mapNotNull { cache[TimeDates.addDays(today.date, -it)] } + today
+        // The days as you see them (Day starts at), else the calendar days kept.
+        val days = (cachedDays(TimeDates.addDays(today.date, -42), TimeDates.addDays(today.date, -1))
+            ?: (1..42).mapNotNull { cache[TimeDates.addDays(today.date, -it)] }.reversed()) + today
         Streaks.of(g, at, days, today.date)
     }.getOrDefault(0)
+
+    // ------------------------------------------------------------ Alongside
+
+    /** True when [path] runs alongside ([Alongside]): it starts beside what runs instead of ending it. */
+    fun runsAlongside(path: String): Boolean = Alongside.isOn(path, _state.value.rows.ifEmpty { store.rowMap() })
+
+    private fun alongStart(p: String, tap: LocalDateTime) {
+        if (Alongside.find(Alongside.runs(app.phone.value.alongRuns), p) != null) return
+        val r = Alongside.Run(p, TimeDates.ymd(tap), TimeDates.minuteOf(tap), tap.atZone(zone).toInstant().toEpochMilli())
+        app.phone.update { it.copy(alongRuns = it.alongRuns + Alongside.encodeRun(r)) }
+        Buzzer.play(app, Buzz.Event.START)
+    }
+
+    /**
+     * Stops the alongside run of [path] at [at]. Returns what it keeps, or null when it was too short to keep (under
+     * Shortest entry to keep, as a normal stop) or did not run.
+     */
+    suspend fun stopAlongside(path: String, at: LocalDateTime = LocalDateTime.now()): Alongside.Done? = work {
+        alongStop(path, at).also { refreshNow() }
+    }
+
+    private fun alongStop(path: String, at: LocalDateTime): Alongside.Done? {
+        val r = Alongside.find(Alongside.runs(app.phone.value.alongRuns), path) ?: return null
+        val key = TimePaths.keyOf(r.path)
+        app.phone.update { p -> p.copy(alongRuns = p.alongRuns.filter { s -> Alongside.decodeRun(s)?.let { TimePaths.keyOf(it.path) != key } ?: false }) }
+        Buzzer.play(app, Buzz.Event.STOP)
+        val d = Alongside.stop(r, TimeDates.ymd(at), TimeDates.minuteOf(at), MinEntry.of(store.shared)) ?: return null
+        app.phone.update { it.copy(alongDone = it.alongDone + Alongside.encodeDone(d)) }
+        flushAlong()
+        return d
+    }
+
+    /** Writes the finished alongside runs that no open entry in the log would be cut by; the rest wait. */
+    private fun flushAlong() {
+        val waiting = app.phone.value.alongDone
+        if (waiting.isEmpty()) return
+        val run = runCatching { store.running() }.getOrNull()
+        val left = waiting.filter { s ->
+            val d = Alongside.decodeDone(s) ?: return@filter false
+            !(Alongside.writable(d, run?.date, run?.start) && runCatching { sAdd(d.date, Entry("", d.start, d.end, d.path, null, "")) }.isSuccess)
+        }
+        app.phone.update { it.copy(alongDone = left) }
+    }
+
+    /** Today as you see it (Day starts at): with a 04:00 start, 01:30 is still yesterday. */
+    fun todayDate(): String = DayStart.point(store.nowPoint()).date
+
+    /** The minute of today as you see it: past 1440 in the small hours with a day start. For the plan. */
+    private fun nowMinute(): Int = DayStart.point(store.nowPoint()).minute
 
     // ------------------------------------------------------------ Changes
 
@@ -1098,6 +1219,12 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun startNow(path: String, tap: LocalDateTime = LocalDateTime.now(), inApp: Boolean = false) = work {
         val p = TimePaths.cleanPath(path)
         if (p.isEmpty()) return@work
+        // An alongside path runs beside what runs (kept on the phone until it stops): nothing else changes.
+        if (runsAlongside(p)) {
+            alongStart(p, tap)
+            refreshNow()
+            return@work
+        }
         val run = store.running()
         if (run != null && TimePaths.keyOf(run.shown) == TimePaths.keyOf(p) && java.time.Duration.between(tap, LocalDateTime.now()).abs().toMinutes() < 1) {
             refreshNow()
@@ -1113,6 +1240,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val started = store.start(p, tap)
         Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
         started.ended?.takeUnless { dropShort(it) }?.let { ended(it, inApp) }
+        runCatching { flushAlong() }
         if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         refreshNow(recents = true)
     }
@@ -1138,7 +1266,10 @@ class Tracker(private val app: ObsiTimeApp) {
         // The notification goes at once; the write follows.
         TimeNotifications.cancelRunning(app)
         val was = store.running()
+        // Stop with only alongside paths running (the card's or widget's Stop): they stop.
+        if (was == null) Alongside.runs(app.phone.value.alongRuns).forEach { runCatching { alongStop(it.path, LocalDateTime.now()) } }
         val ended = store.stop(LocalDateTime.now())?.takeUnless { dropShort(it) }
+        runCatching { flushAlong() }
         if (was != null) Buzzer.play(app, Buzz.Event.STOP)
         if (ended != null) ended(ended)
         // Watch the gap: the first nudge in 20 minutes, if nothing starts.
@@ -1171,6 +1302,12 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** The 1×1 widget: stop when this path runs, else start it. */
     fun toggle(path: String) = launch {
+        // An alongside path toggles on its own, whatever else runs.
+        if (runsAlongside(path)) {
+            if (Alongside.find(Alongside.runs(app.phone.value.alongRuns), path) != null) work { alongStop(path, LocalDateTime.now()); refreshNow() }
+            else startNow(path)
+            return@launch
+        }
         when (val a = TimeActions.resolveToggle(path, _state.value.running?.shown)) {
             is TimeActions.Act.Stop -> stopNow()
             is TimeActions.Act.Start -> startNow(a.path)
@@ -1195,6 +1332,7 @@ class Tracker(private val app: ObsiTimeApp) {
         TimeNotifications.cancelRunning(app)
         val stopped = store.stop(at)
         val done = stopped?.takeUnless { dropShort(it) }
+        runCatching { flushAlong() }
         if (run != null) Buzzer.play(app, Buzz.Event.STOP)
         if (done != null) ended(done, inApp)
         val now = System.currentTimeMillis()
@@ -1262,6 +1400,12 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Settings › Paths › Ask for details (the shared `ask-details`). */
     fun setAskDetails(mode: Details.Mode) = setShared("askDetails") { it.copy(askDetails = mode.id) }
+
+    /** A path's own "Runs alongside" (the path table's Alongside column, [Alongside]). */
+    fun setAlongside(path: String, on: Boolean) = launch {
+        editSettings { st -> st.row(path).let { r -> if (r.alongside != on) st.saveRow(r.copy(alongside = on)) } }
+        afterShared()
+    }
 
     /** A path's own "Always ask for details" (the path table's Ask column). */
     fun setAsk(path: String, on: Boolean) = launch {
@@ -1810,14 +1954,14 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** "Quiet today" from a card: this phone stops nudging until tomorrow. Goals and Review do not change. */
     fun quietToday() = launch {
-        val today = store.nowPoint().date
+        val today = todayDate()
         app.phone.update { it.copy(quietDate = today, gapSince = 0L) }
         TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
         // The evening notice keeps only tomorrow's alarm.
         EveningCard.redraw(app) { EveningDigest.quiet(it) }
     }
 
-    fun dayOff(date: String = store.nowPoint().date, off: Boolean = true) = launch {
+    fun dayOff(date: String = todayDate(), off: Boolean = true) = launch {
         editSettings { it.setDayOff(date, off) }
         if (off) {
             TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
@@ -1832,7 +1976,7 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     fun dayOffUntil(from: String, to: String) = launch {
         editSettings { st -> st.setSetting("daysOff") { it.copy(daysOff = WeekRules.addRange(it.daysOff, from, to)) } }
-        val today = store.nowPoint().date
+        val today = todayDate()
         if (today >= minOf(from, to) && today <= maxOf(from, to)) {
             TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
             EveningCard.redraw(app) { EveningDigest.quiet(it) }
@@ -1939,12 +2083,14 @@ class Tracker(private val app: ObsiTimeApp) {
     suspend fun nudge() = work {
         val p = app.phone.value
         if (p.gapSince == 0L) return@work
-        if (p.quietDate == store.nowPoint().date) return@work
+        if (p.quietDate == todayDate()) return@work
         // One quick read first: a timer started on the computer (synced into the vault) means no reminder.
         clearCache()
         refreshNow()
         val s = _state.value
         val nowPoint = store.nowPoint()
+        // Which day it is as you see it (Day starts at): the evening notice, days off and the plan go by it.
+        val lnow = DayStart.point(nowPoint)
         if (s.running != null) { app.phone.update { it.copy(gapSince = 0L) }; return@work }
         // Do Not Disturb holds a nudge back only when the phone would hide it: not when its channel may override
         // DND, nor when DND lets reminders through.
@@ -1953,14 +2099,14 @@ class Tracker(private val app: ObsiTimeApp) {
         val now = System.currentTimeMillis()
         // The wake alarm's night: after the evening notice, before today's alarm, while it rings, an hour after it.
         val sleeping = NotTracking.sleeping(
-            now, eveningDone = p.eveningSent == nowPoint.date,
+            now, eveningDone = p.eveningSent == lnow.date,
             alarmTodayAt = p.wakeNext?.takeIf { p.wakeOn && it.date == nowPoint.date && it.date != p.wakeSkip }?.at,
             ringing = WakeRingService.ringing.value != null, wokeAtMs = p.wakeWokeAt,
-            blockDue = PlanNotice.holding(s.plan, nowPoint.minute) != null,
+            blockDue = PlanNotice.holding(s.plan, lnow.minute) != null,
         )
         val block = NotTracking.block(
             mode, running = false, everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty(),
-            dayOff = s.shared.isDayOff(nowPoint.date), awake = s.shared.isAwakeAt(nowPoint.date, nowPoint.minute), dnd = dnd,
+            dayOff = s.shared.isDayOff(lnow.date), awake = s.shared.isAwakeAt(nowPoint.date, nowPoint.minute), dnd = dnd,
             quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep, sleeping = sleeping,
         )
         // "Not now": its own alarm brings this back when the hour is up; this step is not used up.
@@ -1968,7 +2114,7 @@ class Tracker(private val app: ObsiTimeApp) {
         if (block == null) {
             val minutes = ((now - p.gapSince) / 60_000L).toInt()
             val last = s.today?.entries?.filter { !it.running }?.maxByOrNull { it.start }?.shown
-            Notices.nudge(app, minutes, s.next.ifEmpty { TimeActions.nudgePaths(s.recents) }.take(2), s.plan, nowPoint.minute, last, p.privateLock)
+            Notices.nudge(app, minutes, s.next.ifEmpty { TimeActions.nudgePaths(s.recents) }.take(2), s.plan, lnow.minute, last, p.privateLock)
             when (NotTracking.level(mode, p.nudgeStep)) {
                 NotTracking.Level.BUZZ -> Buzzer.play(app, Buzz.Event.BLOCK, if (Buzz.clean(p.buzz) == Buzz.OFF) Buzz.LIGHT else p.buzz)
                 NotTracking.Level.RAMP -> Ramp.play(app)
@@ -2005,7 +2151,7 @@ class Tracker(private val app: ObsiTimeApp) {
             if (p.eveningSent == day.date) return@work null
             val quiet = p.quietDate == day.date || s.shared.isDayOff(day.date)
             val everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty()
-            val minute = store.nowPoint().minute
+            val minute = DayStart.point(store.nowPoint()).minute
             val score = Plan.score(s.plan, day)
             val review = if (!quiet && p.reviewNudge && linked && s.rating == null && (s.plan.isNotEmpty() || day.total > 0))
                 score.percent?.let { "${TimeDates.duration(score.done)} of ${TimeDates.duration(score.planned)} of the plan kept ($it%)" } ?: ""
@@ -2017,7 +2163,7 @@ class Tracker(private val app: ObsiTimeApp) {
             // Varied words for the lead when it is the untracked time or goals (Review keeps its plain name).
             when (EveningDigest.lead(c)) {
                 EveningDigest.Lead.UNTRACKED -> {
-                    val vars = mapOf("untracked" to TimeDates.duration(day.untracked), "part" to NoticeWords.partOf(minute), "kept" to PlanNotice.keptSoFar(s.plan, day, minute).orEmpty())
+                    val vars = mapOf("untracked" to TimeDates.duration(day.untracked), "part" to NoticeWords.partOf(Math.floorMod(minute, TimeDates.DAY)), "kept" to PlanNotice.keptSoFar(s.plan, day, minute).orEmpty())
                     val w = Notices.say(app, NoticeWords.EVENING, vars, Phrase(untracked!!, "Fill in what you remember"))
                     c = c.copy(leadTitle = w.title, leadText = w.text)
                 }

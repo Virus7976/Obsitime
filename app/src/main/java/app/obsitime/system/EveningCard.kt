@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.DayStart
 import app.obsitime.data.Hm
 import app.obsitime.data.WakePlan
 import app.obsitime.R
@@ -49,6 +50,12 @@ object EveningCard {
         return at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
+    /** When the next day begins after [now] with the day starting at [start] minutes. */
+    fun nextDayStart(now: LocalDateTime, start: Int): LocalDateTime {
+        val at = now.toLocalDate().atStartOfDay().plusMinutes(start.toLong())
+        return if (at.isAfter(now)) at else at.plusDays(1)
+    }
+
     fun showing(context: Context): Boolean = runCatching {
         context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == ID } == true
     }.getOrDefault(false)
@@ -81,8 +88,8 @@ object EveningCard {
             EveningDigest.Lead.GOALS -> today
             else -> WakeAlarm.showIntent(app)
         }
-        // Gone at midnight: "today" means nothing tomorrow. An alarm card stays until the alarm's day begins too.
-        val untilMidnight = java.time.Duration.between(LocalDateTime.now(), LocalDate.now().plusDays(1).atStartOfDay()).toMillis()
+        // Gone when the day ends (midnight, or the day start with Day starts at): "today" means nothing tomorrow.
+        val untilMidnight = java.time.Duration.between(LocalDateTime.now(), nextDayStart(LocalDateTime.now(), DayStart.current)).toMillis()
         val b = NotificationCompat.Builder(app, TimeChannels.EVENING)
             .setSmallIcon(if (lead == EveningDigest.Lead.ALARM) R.drawable.ic_stat_time_alarm else t.smallIcon)
             .setColor(TimeNotifications.accent(app))
@@ -128,7 +135,7 @@ object EveningCard {
     fun redraw(app: ObsiTimeApp, change: (EveningDigest.Card) -> EveningDigest.Card) {
         val c = app.phone.value.eveningCard ?: return
         val next = change(c)
-        if (!showing(app) || c.date != LocalDate.now().toString()) { app.phone.update { it.copy(eveningCard = next) }; return }
+        if (!showing(app) || c.date != DayStart.today(LocalDateTime.now())) { app.phone.update { it.copy(eveningCard = next) }; return }
         if (next.empty) { app.phone.update { it.copy(eveningCard = next) }; cancel(app); return }
         post(app, next, heard = false)
     }

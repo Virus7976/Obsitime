@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.DayStart
 import app.obsitime.data.Hm
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import app.obsi.core.ui.Section
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Buzz
 import app.obsitime.data.DayTemplates
+import app.obsi.core.ui.TextStep
 import kotlinx.coroutines.launch
 import app.obsitime.data.PhoneSettings
 import app.obsitime.system.Buzzer
@@ -67,10 +69,11 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                     val day = TimeShared.WEEK_START_OF[v] ?: return@ChoiceRow
                     app.tracker.setShared("weekStart") { it.copy(weekStart = day) }
                 }
+                DayStartRow(st.shared.dayStarts) { v -> app.tracker.setShared("dayStarts") { it.copy(dayStarts = v) } }
             }
             Section("Grid", footer = "The grid still stretches to show a block outside these hours.") {
-                ChoiceRow("Day starts at", (0..12).map { "$it" to hour(it) }, phone.planDayStart.toString()) { v -> set { it.copy(planDayStart = v.toInt()) } }
-                ChoiceRow("Day ends at", (16..24).map { "$it" to hour(it) }, phone.planDayEnd.toString()) { v -> set { it.copy(planDayEnd = v.toInt()) } }
+                ChoiceRow("Grid starts at", (0..12).map { "$it" to hour(it) }, phone.planDayStart.toString()) { v -> set { it.copy(planDayStart = v.toInt()) } }
+                ChoiceRow("Grid ends at", (16..24).map { "$it" to hour(it) }, phone.planDayEnd.toString()) { v -> set { it.copy(planDayEnd = v.toInt()) } }
                 ChoiceRow(
                     "Slot size", PlanGrid.SLOTS.map { "$it" to TimeDates.duration(it) }, phone.planSlot.toString(),
                     subtitle = "Taps and drags snap to it",
@@ -110,6 +113,28 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                         )
                     }
                 })
+            }
+        }
+    }
+}
+
+/**
+ * Day starts at (shared `day-starts`, as Hours reads it): midnight, 03:00, 04:00, 05:00 or any time before noon.
+ * Tracking after midnight then still counts for the day before, everywhere the app decides which day it is.
+ */
+@Composable
+private fun DayStartRow(current: String, onSet: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
+    ChoiceRow("Day starts at", DayStart.choices(current), current, subtitle = "Time after midnight counts for the day before until then") { v ->
+        if (v == DayStart.OTHER) typing = true else onSet(v)
+    }
+    if (typing) {
+        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        app.obsi.core.ui.SmoothSheet(onDismissRequest = { typing = false }, sheetState = sheet) {
+            androidx.compose.foundation.layout.Box(Modifier.navigationBarsPadding()) {
+                TextStep("Day starts at", initial = current, placeholder = "04:30", onBack = { typing = false }) { t ->
+                    DayStart.clean(t)?.let { typing = false; onSet(it) }
+                }
             }
         }
     }

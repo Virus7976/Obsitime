@@ -188,7 +188,7 @@ fun DayView(
                             }
                         })
                         Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
-                            listOf("00", "06", "12", "18", "24").forEachIndexed { i, t ->
+                            DayStrip.labels().forEachIndexed { i, t ->
                                 Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (i < 4) Spacer(Modifier.weight(1f))
                             }

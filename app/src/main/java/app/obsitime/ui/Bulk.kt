@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsi.core.time.TimeDates
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -119,8 +120,9 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
                         row.forEach { by ->
                             PillButton(BulkShift.label(by), {
                                 val n = keys.size
-                                val today = todayYmd()
-                                val nowMin = minuteNow(System.currentTimeMillis())
+                                // The calendar day and minute: shifting works on the entries as they are in the notes.
+                                val today = TimeDates.ymd(java.time.LocalDate.now())
+                                val nowMin = clockNow()
                                 scope.launch {
                                     val (was, closed) = app.tracker.shiftMany(keys, by, today, nowMin)
                                     say.show(BulkShift.words(was.size, by, n - was.size), if (was.isNotEmpty()) "Undo" else null) { app.tracker.revertMany(was, closed) }
@@ -135,7 +137,7 @@ fun EntryPickBar(picked: Set<String>, onPicked: (Set<String>) -> Unit, all: () -
             "untag" -> {
                 // The tags the picked entries have, most common first.
                 val tags = remember(picked, s.today) {
-                    keys.mapNotNull { (d, id) -> app.tracker.cachedDays(d, d)?.firstOrNull()?.entries?.firstOrNull { it.id == id } }
+                    keys.mapNotNull { (d, id) -> app.tracker.cachedEntry(d, id) }
                         .flatMap { Tags.inNote(it.note) }.groupingBy { it.lowercase() }.eachCount().entries
                         .sortedByDescending { it.value }.map { it.key }
                 }

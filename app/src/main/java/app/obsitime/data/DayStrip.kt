@@ -31,22 +31,27 @@ object DayStrip {
      * day, the part after on the next (from [Day.spill]). A running entry on this day reaches [nowMin] when given,
      * so the strip grows while you look. Gaps come from [Day.gaps] when [gaps] is true.
      */
-    fun segments(day: Day, nowMin: Int? = null, gaps: Boolean = false): List<Seg> {
+    fun segments(day: Day, nowMin: Int? = null, gaps: Boolean = false, from: Int = DayStart.current): List<Seg> {
+        // The day's window: midnight to midnight, or from the day start (Day starts at) to the same time next day.
+        // Minutes are counted from the day's own midnight, so an entry of the next calendar date sits past 1440.
+        val lo = from
+        val hi = from + DAY
         val out = ArrayList<Seg>()
         for (e in day.spill) {
-            val off = TimeDates.daysBetween(e.date, day.date) * DAY
-            val end = minOf(DAY, untilOf(e, nowMin, off) - off)
-            if (end > 0) out += Seg(0, end, e, spill = true, continues = e.until - off > DAY)
+            val off = TimeDates.daysBetween(day.date, e.date) * DAY
+            val end = minOf(hi, untilOf(e, nowMin, -off) + off)
+            if (end > lo) out += Seg(lo, end, e, spill = true, continues = e.until + off > hi)
         }
         for (e in day.entries) {
-            val s = e.start.coerceIn(0, DAY)
-            val until = untilOf(e, nowMin, 0)
-            val end = minOf(DAY, until)
-            if (end > s || e.running) out += Seg(s, maxOf(s, end), e, continues = until > DAY)
+            val off = TimeDates.daysBetween(day.date, e.date) * DAY
+            val s = (e.start + off).coerceIn(lo, hi)
+            val until = untilOf(e, nowMin, -off) + off
+            val end = minOf(hi, until)
+            if (end > s || e.running) out += Seg(s, maxOf(s, end), e, continues = until > hi)
         }
         if (gaps) for (g in day.gaps) {
-            val s = g.start.coerceIn(0, DAY)
-            val t = g.end.coerceIn(0, DAY)
+            val s = g.start.coerceIn(lo, hi)
+            val t = g.end.coerceIn(lo, hi)
             if (t > s) out += Seg(s, t, null)
         }
         return out.sortedWith(compareBy<Seg> { it.start }.thenBy { if (it.entry == null) 1 else 0 })
@@ -57,7 +62,10 @@ object DayStrip {
         if (e.running && nowMin != null) maxOf(e.until, nowMin + off) else e.until
 
     /** A line between two entries that touch: [left] ends at [minute] exactly where [right] starts. */
-    data class Join(val left: DayEntry, val right: DayEntry, val minute: Int)
+    data class Join(val left: DayEntry, val right: DayEntry, val minute: Int, val off: Int = 0) {
+        /** [minute] on the strip: an entry of the next calendar date sits [off] (1440) further on. */
+        val at: Int get() = minute + off
+    }
 
     /**
      * The lines that can be dragged: where an ended entry of this day meets the next one at the same minute.
@@ -70,7 +78,7 @@ object DayStrip {
             val a = es[i]; val b = es[i + 1]
             val l = a.entry!!; val r = b.entry!!
             if (l.running || l.date != r.date) continue
-            if (l.until == r.start && a.end == b.start) out += Join(l, r, r.start)
+            if (l.until == r.start && a.end == b.start) out += Join(l, r, r.start, b.start - r.start)
         }
         return out
     }
@@ -86,14 +94,21 @@ object DayStrip {
     /** The segments as they look while a line is dragged to [minute]. */
     fun moved(segs: List<Seg>, j: Join, minute: Int): List<Seg> = segs.map { s ->
         when (s.entry?.id) {
-            j.left.id -> if (s.entry.date == j.left.date) s.copy(end = minute) else s
-            j.right.id -> if (s.entry.date == j.right.date) s.copy(start = minute) else s
+            j.left.id -> if (s.entry.date == j.left.date) s.copy(end = minute + j.off) else s
+            j.right.id -> if (s.entry.date == j.right.date) s.copy(start = minute + j.off) else s
             else -> s
         }
     }
 
     /** Where [minute] sits on a strip [width] wide, 0..width. */
-    fun x(minute: Int, width: Float): Float = width * minute.coerceIn(0, DAY) / DAY
+    fun x(minute: Int, width: Float, from: Int = DayStart.current): Float = width * (minute - from).coerceIn(0, DAY) / DAY
+
+    /** The minute (of the day's window from [from]) at [x] on a strip [width] wide. */
+    fun minuteAt(x: Float, width: Float, from: Int = DayStart.current): Int = from + (x / width * DAY).toInt()
+
+    /** The hour labels under a strip: "00 06 12 18 24", or from the day start ("04 10 16 22 04"). */
+    fun labels(from: Int = DayStart.current): List<String> =
+        (0..4).map { i -> (((from / 60) + i * 6) % 24).let { h -> if (from == 0 && i == 4) "24" else h.toString().padStart(2, '0') } }
 
     /**
      * The stretch under a tap at [minute]. Entries win over gaps; a tap within [slop] minutes of a very short

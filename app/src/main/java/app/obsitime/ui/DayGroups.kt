@@ -109,8 +109,14 @@ fun liveTotal(day: Day, nowMs: Long, startMs: Long): Int {
     return day.total - run.min + liveMinutes(startMs, nowMs)
 }
 
-/** The minute of today it is now, for strips that grow. */
-fun minuteNow(nowMs: Long): Int = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+/**
+ * The minute of today it is now, for strips that grow. With a day start (Day starts at 04:00) the small hours are
+ * still the day before, so 01:30 is minute 1530 of it.
+ */
+fun minuteNow(nowMs: Long): Int = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).let {
+    val m = it.hour * 60 + it.minute
+    if (m < app.obsitime.data.DayStart.current) m + DayStrip.DAY else m
+}
 
 /**
  * The thin 24-hour strip under a day (the reference's day strip): each entry a segment in its path colour at its
@@ -155,13 +161,13 @@ fun DayStripBar(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val reach = 16.dp.toPx()
-                        val j = joins.minByOrNull { kotlin.math.abs(DayStrip.x(it.minute, size.width.toFloat()) - down.position.x) }
-                            ?.takeIf { kotlin.math.abs(DayStrip.x(it.minute, size.width.toFloat()) - down.position.x) <= reach } ?: return@awaitEachGesture
+                        val j = joins.minByOrNull { kotlin.math.abs(DayStrip.x(it.at, size.width.toFloat()) - down.position.x) }
+                            ?.takeIf { kotlin.math.abs(DayStrip.x(it.at, size.width.toFloat()) - down.position.x) <= reach } ?: return@awaitEachGesture
                         var startX = down.position.x
                         val first = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
                         startX = first.position.x
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        fun minuteAt(x: Float) = DayStrip.snap(j, (x / size.width * DayStrip.DAY).toInt())
+                        fun minuteAt(x: Float) = DayStrip.snap(j, DayStrip.minuteAt(x, size.width.toFloat()) - j.off)
                         drag = j to minuteAt(startX)
                         var last = drag!!.second
                         // finally: a restart mid-drag (the entries changed) must not leave the preview on screen.
@@ -179,7 +185,7 @@ fun DayStripBar(
             .then(
                 if (onTap == null) Modifier else Modifier.pointerInput(segs) {
                     detectTapGestures { o ->
-                        val minute = (o.x / size.width * DayStrip.DAY).toInt()
+                        val minute = DayStrip.minuteAt(o.x, size.width.toFloat())
                         // A finger is about 24dp: that many minutes either side still finds a short entry.
                         val slop = (24.dp.toPx() / size.width * DayStrip.DAY).toInt()
                         DayStrip.hit(segs, minute, slop)?.let(onTap)
@@ -205,7 +211,7 @@ fun DayStripBar(
         val d = drag
         for (j in joins) {
             val m = if (d != null && d.first == j) d.second else j.minute
-            val x = DayStrip.x(m, w)
+            val x = DayStrip.x(m + j.off, w)
             val live = d?.first == j
             drawLine(handle, Offset(x, h * (if (live) 0.1f else 0.3f)), Offset(x, h * (if (live) 0.9f else 0.7f)), (if (live) 3.dp else 2.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
@@ -214,7 +220,7 @@ fun DayStripBar(
             val pad = 6.dp.toPx()
             val bw = label.size.width + pad * 2
             val bh = label.size.height + pad
-            val x = (DayStrip.x(d.second, w) - bw / 2).coerceIn(0f, w - bw)
+            val x = (DayStrip.x(d.second + d.first.off, w) - bw / 2).coerceIn(0f, w - bw)
             val y = (h - bh) / 2
             drawRoundRect(bubbleBg, Offset(x, y), Size(bw, bh), CornerRadius(bh / 2))
             drawText(label, topLeft = Offset(x + pad, y + pad / 2))
@@ -468,8 +474,11 @@ fun GapRow(s: Seg, guess: String?, onFill: () -> Unit, onGuess: (() -> Unit)?) {
 
 private fun dashColour(c: Color) = c.copy(alpha = 0.8f)
 
-/** Today's date in the form the store uses. */
-fun todayYmd(): String = TimeDates.ymd(LocalDate.now())
+/** The wall clock's minute of its own calendar day, for times picked on a clock (Stop at, Switched at). */
+fun clockNow(nowMs: Long = System.currentTimeMillis()): Int = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+
+/** Today's date in the form the store uses: the day as you see it (Day starts at). */
+fun todayYmd(): String = app.obsitime.data.DayStart.today(java.time.LocalDateTime.now())
 
 /**
  * "22:04" for a start today, "yesterday 22:04" or "Mon 22:04" for an earlier day, so a timer left running

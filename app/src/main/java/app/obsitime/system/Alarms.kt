@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.DayStart
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -49,8 +50,11 @@ object Alarms {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val zone = ZoneId.systemDefault()
         armEvening(context)
-        // A minute past midnight, so "today" has turned over everywhere. It need not wake the phone.
-        val midnight = LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(1)
+        // A minute past midnight, so "today" has turned over everywhere. It need not wake the phone. With Day starts
+        // at (04:00) the day turns over then instead; midnight still comes first, for the daily note of the new date.
+        val now = java.time.LocalDateTime.now()
+        val midnight = listOf(LocalDate.now().plusDays(1).atStartOfDay(), EveningCard.nextDayStart(now, DayStart.current))
+            .filter { it.isAfter(now) }.min().plusMinutes(1)
         set(context, TimeActions.ALARM_MIDNIGHT, midnight.atZone(zone).toInstant().toEpochMilli(), wake = false)
         MorningNote.arm(context)
         RateNudge.arm(context)

@@ -61,12 +61,21 @@ object WallLayout {
      */
     fun model(day: Day?, plan: List<Plan.Item>, today: String, nowMin: Int, running: DayEntry?, runningStartMs: Long, nowMs: Long): Model {
         val fresh = day != null && day.date == today
-        val tracked = if (fresh) WidgetStrip.parts(day!!, nowMin).map { Part(it.start, it.end, it.path) } else emptyList()
+        // The ring is a clock face: a day that starts at 04:00 wraps round midnight, so its parts go back onto the clock.
+        val tracked = if (fresh) WidgetStrip.parts(day!!, nowMin).flatMap { clockParts(it.start, it.end, it.path) } else emptyList()
         val planned = if (fresh) plan.filter { it.end > it.start }.map { Part(it.start.coerceIn(0, DAY), it.end.coerceIn(0, DAY), it.path, plan = true, done = it.done) }
             .filter { it.end > it.start }.sortedBy { it.start } else emptyList()
         val run = running?.shown?.takeIf { runningStartMs > 0 }
         val mins = if (run == null) 0 else ((nowMs - runningStartMs).coerceAtLeast(0) / 60_000L).toInt()
-        return Model(tracked, planned, nowMin.coerceIn(0, DAY), run, mins)
+        return Model(tracked, planned, Math.floorMod(nowMin, DAY), run, mins)
+    }
+
+    /** A stretch of a day (minutes from its midnight, maybe past 1440) on the 24-hour ring, cut where it passes midnight. */
+    fun clockParts(start: Int, end: Int, path: String): List<Part> {
+        if (start >= 0 && end <= DAY) return listOf(Part(start, end, path))
+        val s = Math.floorMod(start, DAY)
+        val len = (end - start).coerceIn(0, DAY)
+        return if (s + len <= DAY) listOf(Part(s, s + len, path)) else listOf(Part(s, DAY, path), Part(0, s + len - DAY, path))
     }
 
     /**

@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.DayStart
 import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import android.app.AlarmManager
@@ -310,7 +311,7 @@ class RunAlarms : BroadcastReceiver() {
             val mark = "${run.id}@${ping.atMs / 60_000L}"
             if (prefs(app).getString(GOAL_DONE, null) == mark) return false
             channel(app)
-            val clock = LocalDateTime.now().let { it.hour * 60 + it.minute }
+            val clock = DayStart.minuteOf(LocalDateTime.now())
             val holding = PlanNotice.holding(s.plan, clock)?.takeIf { PlanNotice.covers(it, run.shown) }
             val next = Plan.after(s.plan, clock, run.shown)
             val vars = buildMap {
@@ -374,7 +375,7 @@ class RunAlarms : BroadcastReceiver() {
             if (prefs(app).getString(END_DONE, null) == key) return false
             if (goalUp(app, earlyMs = 3 * 60_000L)) return true
             channel(app)
-            val clock = LocalDateTime.now().let { it.hour * 60 + it.minute }
+            val clock = DayStart.minuteOf(LocalDateTime.now())
             val minutes = ((System.currentTimeMillis() - s.runningStartMs) / 60_000L).toInt()
             val name = Notices.leaf(ended.block.path)
             val next = ended.next
@@ -431,7 +432,7 @@ class RunAlarms : BroadcastReceiver() {
                 Intent(app, RunAlarms::class.java).setAction(ACTION_DISMISS_FOCUS),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val clock = LocalDateTime.now().let { it.hour * 60 + it.minute }
+            val clock = DayStart.minuteOf(LocalDateTime.now())
             val next = Plan.after(app.tracker.state.value.plan, clock, run.shown)
             val vars = buildMap {
                 put("task", name)

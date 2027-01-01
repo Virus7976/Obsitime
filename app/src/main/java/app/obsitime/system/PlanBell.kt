@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.DayStart
 import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
@@ -31,9 +32,10 @@ object PlanBell {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val p = app.phone.value
         val now = LocalDateTime.now()
-        val minute = now.hour * 60 + now.minute
+        // Minutes from the plan's own midnight: with Day starts at, the plan of the day before runs on past 1440.
+        val minute = minuteOf(date, now)
         // A critical block ticked done or taken out leaves no alarm to end its Do Not Disturb, so end it here.
-        if (PlanBells.dndOver(plan, minute, p.dndByUs, date == now.toLocalDate().toString())) dnd(context, false)
+        if (PlanBells.dndOver(plan, minute, p.dndByUs, isToday(date, now))) dnd(context, false)
         // Block ends also post a card while their task runs, and each block time renews the running card's plan line.
         val next = if (p.planBuzz || p.criticalDnd || p.planEnds) PlanBells.next(plan, minute) else null
         val key = if (next == null) "" else "$date|$next"
@@ -56,9 +58,9 @@ object PlanBell {
         val s = app.tracker.state.value
         val date = s.today?.date ?: return
         val now = LocalDateTime.now()
-        val minute = now.hour * 60 + now.minute
+        val minute = minuteOf(date, now)
         val p = app.phone.value
-        if (date == now.toLocalDate().toString()) {
+        if (isToday(date, now)) {
             val hit = PlanBells.rangAt(s.plan, minute)
             // The block the wake alarm is waking you for (ringing now, or stopped in the last 10 min): the alarm
             // already said it, and stopping it starts the block, so no card or buzz on top.
@@ -83,13 +85,21 @@ object PlanBell {
         arm(context, date, s.plan)
     }
 
+    /** [date] is today as you see it (Day starts at). */
+    private fun isToday(date: String, now: LocalDateTime): Boolean = date == DayStart.today(now)
+
+    /** Minutes from [date]'s midnight to [now]: past 1440 in the small hours of the day after. */
+    private fun minuteOf(date: String, now: LocalDateTime): Int =
+        runCatching { java.time.Duration.between(java.time.LocalDate.parse(date).atStartOfDay(), now).toMinutes().toInt() }
+            .getOrDefault(now.hour * 60 + now.minute).coerceIn(0, 2 * 24 * 60)
+
     /** A setting changed: Do Not Disturb follows at once (on mid-block, or off), and the alarm is set again. */
     fun changed(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val s = app.tracker.state.value
         val date = s.today?.date ?: return
         val now = LocalDateTime.now()
-        dnd(context, date == now.toLocalDate().toString() && PlanBells.inCritical(s.plan, now.hour * 60 + now.minute))
+        dnd(context, isToday(date, now) && PlanBells.inCritical(s.plan, minuteOf(date, now)))
         armed = ""
         arm(context, date, s.plan)
     }

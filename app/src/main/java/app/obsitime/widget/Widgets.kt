@@ -1,5 +1,7 @@
 package app.obsitime.widget
 
+import app.obsi.core.time.Now
+import app.obsitime.data.DayStart
 import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import app.obsitime.data.GoalNow
@@ -219,7 +221,7 @@ object Widgets {
         val wDp = (opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0).takeIf { it > 0 } ?: 250
         val wPx = ((wDp - 20) * dm.density).toInt().coerceIn(40, 1600)
         val hPx = (6 * dm.density).toInt().coerceAtLeast(3)
-        val nowMin = TimeDates.minuteOf(java.time.LocalDateTime.now())
+        val nowMin = DayStart.point(Now(day.date, TimeDates.minuteOf(java.time.LocalDateTime.now()))).minute
         val bmp = WidgetStrip.draw(WidgetStrip.parts(day, nowMin), wPx, hPx, app.getColor(R.color.ot_widget_pill)) { colour(app, it, s.rows).let { c -> if (s.clock.isOff(it)) OffClock.quiet(c) else c } }
         v.setImageViewBitmap(R.id.ot_strip, bmp)
         v.setContentDescription(R.id.ot_strip, "Today, ${TimeDates.duration(day.total)} tracked")

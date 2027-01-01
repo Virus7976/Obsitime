@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Alongside
 import app.obsitime.data.GoalNow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -313,6 +314,9 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
                 Text(Rounding.duration(total, step), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
                 val earned = moneyUnder("")?.let { Money.format(it) + " · " }.orEmpty()
                 Text(earned + if (cmpWords != null) "tracked · " + cmpWords.replaceFirstChar { it.lowercase() } else "tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Alongside paths count in full, beside what ran with them: their time on its own line.
+                val along = remember(list, s.rows) { Alongside.line(list) { p -> Alongside.isOn(p, s.rows) } }
+                if (along != null) Text(along, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The ring says what it counts: the share of rated time that was good.
             if (rated > 0) Column(horizontalAlignment = Alignment.CenterHorizontally) {

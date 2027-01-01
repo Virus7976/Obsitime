@@ -24,18 +24,26 @@ object Overlaps {
 
     /**
      * Every pair of the day's own entries (not the ones spilling in from the night before) that share at least
-     * [min] minutes, earliest first. [nowMin] lets a running entry count up to now.
+     * [min] minutes, earliest first. [nowMin] lets a running entry count up to now. Minutes are from the day's
+     * midnight: with Day starts at, the day's small hours are in the next date's note and sit past 1440 here.
+     * Two different paths where one runs alongside ([alongside], the path table's Alongside) are meant to overlap,
+     * so they are not listed; the same path twice still is.
      */
-    fun find(day: Day, min: Int = MIN_MINUTES, nowMin: Int? = null): List<Overlap> {
-        fun until(e: DayEntry) = if (e.running && nowMin != null) maxOf(e.until, nowMin) else e.until
-        val es = day.entries.filter { until(it) > it.start }.sortedWith(compareBy<DayEntry> { it.start }.thenBy { it.id })
+    fun find(day: Day, min: Int = MIN_MINUTES, nowMin: Int? = null, alongside: (String) -> Boolean = Alongside::isOn): List<Overlap> {
+        fun off(e: DayEntry) = TimeDates.daysBetween(day.date, e.date) * TimeDates.DAY
+        fun start(e: DayEntry) = e.start + off(e)
+        fun until(e: DayEntry) = (if (e.running && nowMin != null) maxOf(e.until, nowMin - off(e)) else e.until) + off(e)
+        val es = day.entries.filter { until(it) > start(it) }.sortedWith(compareBy<DayEntry> { start(it) }.thenBy { it.id })
         val out = ArrayList<Overlap>()
         for (i in es.indices) for (j in i + 1 until es.size) {
             val a = es[i]; val b = es[j]
-            if (b.start >= until(a)) break
-            val from = maxOf(a.start, b.start)
+            if (start(b) >= until(a)) break
+            val from = maxOf(start(a), start(b))
             val to = minOf(until(a), until(b))
-            if (to - from >= min) out += Overlap(a, b, from, to)
+            if (to - from < min) continue
+            val o = Overlap(a, b, from, to)
+            if (!o.samePath && (alongside(a.shown) || alongside(b.shown))) continue
+            out += o
         }
         return out
     }

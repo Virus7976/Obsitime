@@ -1,5 +1,7 @@
 package app.obsitime.wallpaper
 
+import app.obsi.core.time.Now
+import app.obsitime.data.DayStart
 import app.obsitime.data.OffClock
 import android.content.ComponentName
 import android.content.Context
@@ -18,7 +20,9 @@ import java.time.LocalDateTime
 object WallSource {
     fun model(s: TrackState, nowMs: Long = System.currentTimeMillis()): WallLayout.Model {
         val now = LocalDateTime.now()
-        return WallLayout.model(s.today, s.plan, LocalDate.now().toString(), TimeDates.minuteOf(now), s.running, s.runningStartMs, nowMs)
+        // The day as you see it (Day starts at): at 01:30 with a 04:00 start it is still the day before, minute 1530.
+        val p = DayStart.point(Now(TimeDates.ymd(now), TimeDates.minuteOf(now)))
+        return WallLayout.model(s.today, s.plan, p.date, p.minute, s.running, s.runningStartMs, nowMs)
     }
 
     fun night(context: Context): Boolean =

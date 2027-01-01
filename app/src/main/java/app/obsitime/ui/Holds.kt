@@ -153,7 +153,7 @@ fun EntryHoldSheet(
                     val at = EntryMath.splitAt(e.start, e.until, m)
                     if (at == null) say.show("Pick a time inside the entry") else { app.tracker.split(e.date, e, at); close(); say.show("Split at ${Hm.of(m)}") }
                 }
-                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(e.start)}") { m, _ ->
+                "stopAt" -> ClockStep("Stop at", clockNow(), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(e.start)}") { m, _ ->
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(e, m))) }
                 }
@@ -215,7 +215,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
         onDismiss = onDismiss,
         steps = { step, back, close ->
             when (step) {
-                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(run.start)}") { m, _ ->
+                "stopAt" -> ClockStep("Stop at", clockNow(), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(run.start)}") { m, _ ->
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(run, m))) }
                 }
@@ -302,8 +302,8 @@ fun SwitchBackSheet(onDismiss: () -> Unit, onPick: (minutesAgo: Int) -> Unit) {
         rows = listOf(HoldRow("At a time…", Icons.Rounded.Schedule, step = "at")),
         onDismiss = onDismiss,
         steps = { step, back, close ->
-            if (step == "at") ClockStep("Switched at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Next") { m, _ ->
-                val ago = minuteNow(System.currentTimeMillis()) - m
+            if (step == "at") ClockStep("Switched at", clockNow(), onBack = back, saveLabel = "Next") { m, _ ->
+                val ago = clockNow() - m
                 if (ago <= 0 || ago > 24 * 60) return@ClockStep
                 close(); onPick(ago)
             }

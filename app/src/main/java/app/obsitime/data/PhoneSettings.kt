@@ -252,6 +252,10 @@ data class PhoneSettings(
     val breakText: String = "",
     /** Dates of very short entries you deleted or did not keep (last 60), for the "Shortest entry" setup tip ([MinEntry]). */
     val shortGone: List<String> = emptyList(),
+    /** Alongside paths running now ([Alongside.Run], encoded): the time log holds one running entry, so these wait here. */
+    val alongRuns: List<String> = emptyList(),
+    /** Finished alongside runs waiting for the log's running entry to end before they are written ([Alongside.Done]). */
+    val alongDone: List<String> = emptyList(),
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */
