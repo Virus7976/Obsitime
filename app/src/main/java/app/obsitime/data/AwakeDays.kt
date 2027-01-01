@@ -36,12 +36,12 @@ object AwakeDays {
     // ------------------------------------------------------------ Learned setup
 
     const val KIND = "awake-day"
-    /** Look back this many days (the learned-setup window). */
-    const val WINDOW_DAYS = 28
+    /** Look back this many days: six of each weekday, so a rotating shift (late on a weekday for 3 weeks, then not) is not a weekday rule. */
+    const val WINDOW_DAYS = 42
     /** This weekday must have run late on at least this many of its days in the window… */
     const val MIN_DAYS = 3
     /** …and on at least this share of the days of that weekday that were tracked at all. */
-    const val MIN_SHARE = 0.6
+    const val MIN_SHARE = 0.75
     /** "Late" is at least this many minutes past the day's awake end. */
     const val LATE_BY = 30
     /** Entries starting this early on the next day still belong to the night before. */
@@ -59,7 +59,7 @@ object AwakeDays {
     }
 
     /**
-     * "You track until 01:00 on Fridays. Move Friday's hours?": one weekday where tracking keeps going well past its
+     * "4 Fridays ran to 01:00. Move Friday's hours?": one weekday where tracking keeps going well past its
      * awake end on most of the last four of it, so reminders stop too early there. Yes sets that day's hours to end
      * at the usual latest time, rounded up to the half hour. Null without strong evidence, when that day already
      * ends that late, or when declined.
@@ -87,7 +87,7 @@ object AwakeDays {
             val shown = Hm.of(until)
             val dayName = dow.getDisplayName(TextStyle.FULL, locale)
             best = SetupOffer(
-                id, KIND, "You track until $shown on ${dayName}s. Move $dayName's hours?",
+                id, KIND, "${lates.size} ${dayName}s ran to $shown. Move $dayName's hours?",
                 key = app.obsi.core.time.TimeShared.AWAKE_KEY_OF.getValue(dow), value = "${TimeDates.hhmm(start)}-$clock", days = lates.size,
             )
             bestDays = lates.size

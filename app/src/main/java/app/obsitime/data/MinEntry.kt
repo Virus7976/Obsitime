@@ -54,6 +54,6 @@ object MinEntry {
             .filter { it.isAfter(from) && !it.isAfter(today) && s.learnsFrom(it) }
         val days = recent.toSet().size
         if (recent.size < MIN_COUNT || days < MIN_DAYS) return null
-        return SetupOffer(id, KIND, "You deleted ${recent.size} very short entries lately. Keep only 2 min and up?", key = "min-entry", value = "2", days = days)
+        return SetupOffer(id, KIND, "You deleted ${recent.size} very short entries. Keep 2 min and up?", key = "min-entry", value = "2", days = days)
     }
 }
