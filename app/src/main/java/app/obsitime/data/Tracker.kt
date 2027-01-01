@@ -176,8 +176,7 @@ data class TrackState(
      * An off-the-clock path (sleep) is never asked for details. The flag itself comes with the "Off the clock" path
      * setting; until it lands here nothing is off the clock. One place to wire it.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun offClock(path: String): Boolean = false
+    fun offClock(path: String): Boolean = clock.isOff(path)
 }
 
 /**
