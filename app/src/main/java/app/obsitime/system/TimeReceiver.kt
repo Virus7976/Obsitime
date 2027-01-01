@@ -31,6 +31,8 @@ class TimeReceiver : BroadcastReceiver() {
         // Usual times: the alarm, and Stop asking / Undo on its card. Not core actions, so they are handled here.
         when (intent.action) {
             UsualNudge.ALARM -> { hold(app) { app.tracker.usualCheck() }; return }
+            // Widget suggestions follow the clock: draw again (this sets the next half hour).
+            Widgets.TICK -> { hold(app) { app.tracker.ensureLoaded(); Widgets.refreshAll(app) }; return }
             PlanBell.ALARM -> { hold(app) { app.tracker.ensureLoaded(); app.tracker.refreshSync(); PlanBell.ring(app) }; return }
             // An older version's own Review alarm: Review the day comes in the evening notice now.
             RateNudge.ALARM -> { RateNudge.arm(app); return }

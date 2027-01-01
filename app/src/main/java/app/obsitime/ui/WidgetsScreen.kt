@@ -31,6 +31,9 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.Section
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.TasksConfig
+import app.obsitime.data.WidgetPicks
+import app.obsitime.widget.Widgets
+import kotlinx.coroutines.launch
 import app.obsitime.widget.TasksWidget
 import app.obsitime.widget.WidgetConfigActivity
 
@@ -53,6 +56,13 @@ fun WidgetsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         DataPageTop("Widgets", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+            // What the Now widget's buttons and the top of each Tasks list offer. Learned on this phone, no AI.
+            Section("Suggestions", footer = WidgetPicks.words(phone.widgetPicks)) {
+                ChoiceRow("Widget suggestions", WidgetPicks.CHOICES, WidgetPicks.of(phone.widgetPicks)) { v ->
+                    app.phone.update { it.copy(widgetPicks = v) }
+                    app.tracker.scope.launch { Widgets.refreshAll(app) }
+                }
+            }
             Section(
                 "Tasks widgets",
                 footer = if (tasks.isEmpty()) "None on your home screen yet."

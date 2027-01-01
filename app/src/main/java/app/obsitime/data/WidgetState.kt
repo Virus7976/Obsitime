@@ -23,11 +23,14 @@ object WidgetState {
 
     /**
      * The Tasks list: favourites, then recents (or as [TasksConfig.order] says), only under the chosen folder,
-     * without archived paths, never one path twice.
+     * without archived paths, never one path twice. [top] is what Widget suggestions puts first ([WidgetPicks]):
+     * up to [WidgetPicks.TOP] of it go after the widget's own list and before the rest, with the favourites-first
+     * and most-likely orders (A to Z and Last used keep their own order). A widget of favourites only takes from
+     * [top] only its favourites, so learning reorders them and adds nothing.
      */
     fun tasks(
         c: TasksConfig, favourites: List<String>, recents: List<String>, known: List<String>, running: String?,
-        archived: Set<String> = emptySet(), lastUsed: List<String> = emptyList(),
+        archived: Set<String> = emptySet(), lastUsed: List<String> = emptyList(), top: List<String> = emptyList(),
     ): List<TaskRow> {
         val inFolder = { p: String -> c.folder.isBlank() || TimePaths.isUnder(p, c.folder) }
         val favKeys = favourites.map { TimePaths.keyOf(it) }.toSet()
@@ -51,7 +54,9 @@ object WidgetState {
         }
         // Your own list goes first, in your order. Archived paths and paths outside the folder stay out.
         val mine = c.pinned.filter(ok)
-        val paths = (if (mine.isEmpty()) ordered else mine + if (c.withRecents) ordered else emptyList())
+        val lead = if (c.order != "favourites" && c.order != "recent") emptyList()
+        else top.filter(ok).filter { c.withRecents || TimePaths.keyOf(it) in favKeys }.take(WidgetPicks.TOP)
+        val paths = (if (mine.isEmpty()) lead + ordered else mine + if (c.withRecents) lead + ordered else emptyList())
             .distinctBy { TimePaths.keyOf(it) }.take(MAX_ROWS)
         return paths.map { p ->
             TaskRow(
@@ -87,18 +92,23 @@ object WidgetState {
     /** A name that fits a 1×1 cell: up to 10 characters, cut with "…". */
     fun short(name: String, max: Int = 10): String = if (name.length <= max) name else name.take(max - 1).trimEnd() + "…"
 
-    /** The widget id's own request codes, so no two buttons share a PendingIntent. */
     /**
-     * The Now widget's quick starts, at most [n]: your favourites first, then what you likely do at this hour
-     * ([next]), then recents. Never what runs, never archived, each path once.
+     * The Now widget's quick starts, at most [n], as Widget suggestions says ([mode], [WidgetPicks]):
+     * Learn from me and Recent put [top] first, then favourites, then recents; My pinned paths puts your favourites
+     * first, then what you likely do at this hour ([next]), then recents. Never what runs, never archived, each once.
      */
-    fun quick(favourites: List<String>, next: List<String>, recents: List<String>, running: String?, archived: Set<String> = emptySet(), n: Int = 4): List<String> {
+    fun quick(
+        favourites: List<String>, next: List<String>, recents: List<String>, running: String?, archived: Set<String> = emptySet(), n: Int = 4,
+        mode: String = WidgetPicks.PINNED, top: List<String> = emptyList(),
+    ): List<String> {
         val runKey = running?.let { TimePaths.keyOf(it) }
-        return (favourites + next + recents)
+        val order = if (WidgetPicks.of(mode) == WidgetPicks.PINNED) favourites + next + recents else top + favourites + recents
+        return order
             .filter { TimePaths.keyOf(it).let { k -> k.isNotEmpty() && k != runKey && k !in archived } }
             .distinctBy { TimePaths.keyOf(it) }
             .take(n)
     }
 
+    /** The widget id's own request codes, so no two buttons share a PendingIntent. */
     fun code(widgetId: Int, slot: Int): Int = 50_000 + (widgetId and 0xffff) * 16 + (slot and 15)
 }

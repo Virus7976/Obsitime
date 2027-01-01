@@ -27,6 +27,7 @@ import app.obsi.core.time.notify.TimeActions
 import app.obsitime.ObsiTimeApp
 import app.obsitime.R
 import app.obsitime.data.TasksConfig
+import app.obsitime.data.WidgetPicks
 import app.obsitime.data.WidgetState
 import app.obsitime.system.Alarms
 import app.obsitime.system.TimeReceiver
@@ -64,13 +65,31 @@ object Widgets {
     /** Asks the receiver to read the day note again (the Tasks widget's Refresh button). */
     const val REFRESH = "app.obsitime.action.REFRESH"
 
+    /** The half-hour redraw, so Learn from me follows the clock ([WidgetPicks.nextTickMs]). */
+    const val TICK = "app.obsitime.alarm.WIDGET_TICK"
+
     /** Redraws every ObsiTime widget. Cheap when there are none. */
     fun refreshAll(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val m = AppWidgetManager.getInstance(app)
-        ids(app, TasksWidget::class.java).forEach { drawTasks(app, m, it) }
+        val tasks = ids(app, TasksWidget::class.java)
+        val nows = ids(app, NowWidget::class.java)
+        tasks.forEach { drawTasks(app, m, it) }
         ids(app, OneTaskWidget::class.java).forEach { drawOne(app, m, it) }
-        ids(app, NowWidget::class.java).forEach { drawNow(app, m, it) }
+        nows.forEach { drawNow(app, m, it) }
+        armTick(app, tasks.isNotEmpty() || nows.isNotEmpty())
+    }
+
+    /**
+     * Learn from me with a Tasks or Now widget out: draw again at the next :00 or :30. The alarm is inexact and
+     * never wakes the phone, so it lands when the screen next comes on, which is when a widget can be seen. Each
+     * redraw sets the next one; starts, stops and midnight redraw anyway. Recent and My pinned paths only change on
+     * a tap, so they set none.
+     */
+    private fun armTick(app: ObsiTimeApp, shown: Boolean) {
+        if (shown && WidgetPicks.of(app.phone.value.widgetPicks) == WidgetPicks.LEARN)
+            Alarms.set(app, TICK, WidgetPicks.nextTickMs(System.currentTimeMillis(), java.time.ZoneId.systemDefault()), wake = false)
+        else Alarms.cancel(app, TICK)
     }
 
     /**
@@ -196,7 +215,8 @@ object Widgets {
         }
         drawStrip(app, v, wid, narrow, config.showStrip)
         val archived = s.rows.filterValues { it.archived }.keys
-        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run, archived, s.lastUsed)
+        val top = runCatching { app.tracker.widgetPicks() }.getOrDefault(emptyList())
+        val rows = WidgetState.tasks(config, p.favourites, s.recents, s.known, run, archived, s.lastUsed, top)
         val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
         rows.forEach { r ->
             val row = RemoteViews(app.packageName, R.layout.ot_widget_task_row)
@@ -288,7 +308,8 @@ object Widgets {
         val v = RemoteViews(app.packageName, if (tall) R.layout.ot_widget_now_tall else R.layout.ot_widget_now)
         if (tall) {
             val archived = s.rows.filterValues { it.archived }.keys
-            val quick = WidgetState.quick(app.phone.value.favourites, s.next, s.recents, runPath, archived)
+            val top = runCatching { app.tracker.widgetPicks() }.getOrDefault(emptyList())
+            val quick = WidgetState.quick(app.phone.value.favourites, s.next, s.recents, runPath, archived, mode = app.phone.value.widgetPicks, top = top)
             val ids = listOf(R.id.ot_now_q1, R.id.ot_now_q2, R.id.ot_now_q3, R.id.ot_now_q4)
             v.setViewVisibility(R.id.ot_now_quick, if (quick.isEmpty()) View.GONE else View.VISIBLE)
             ids.forEachIndexed { i, id ->

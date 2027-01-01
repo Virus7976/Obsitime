@@ -1,5 +1,9 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Widget suggestions learn from you. The Now widget's buttons and the top of the Tasks list now lead with what you usually start at this time and weekday, and with what usually follows what you just stopped, and they move with the clock (drawn again every half hour, without waking the phone). Before, they showed your favourites first whatever the time. New in Settings › Widgets: Widget suggestions, with Learn from me, My pinned paths (your favourites in your order, as before) or Recent.
+
 ## 2.1.2 (1 Jan 2027)
 
 - The wake alarm covers the lock screen with the app closed. When the phone does not allow full screen for ObsiTime, it still rings with a notice, one notice says so with Allow full screen, and Settings › Alarm shows the same fix. New in Settings › Alarm: Open over other apps, so the alarm screen opens by itself on any phone, even while you use it.

@@ -1062,6 +1062,28 @@ class Tracker(private val app: ObsiTimeApp) {
         return suggestions(s.plan, DayStart.point(n).minute, s.today, path, s.counts, learned, limit = 4, usual = false)
     }
 
+    /**
+     * What the widgets put first, as Widget suggestions says ([WidgetPicks]), ranked for the minute it is now from
+     * memory only (the last two weeks as last read, with today as it is now): never a file read, so each redraw is
+     * cheap. Learn from me keeps the one order ([suggestions]): a block planned now, open goals and the usual task
+     * lead, then what you usually start at this time and day, and after what runs or what you just stopped.
+     * My pinned paths: nothing. Fresh start's "learn from" holds for both others.
+     */
+    fun widgetPicks(nowMs: Long = System.currentTimeMillis()): List<String> {
+        val s = _state.value
+        val p = app.phone.value
+        val mode = WidgetPicks.of(p.widgetPicks)
+        if (mode == WidgetPicks.PINNED) return emptyList()
+        return runCatching {
+            val run = s.running?.shown
+            val days = learning(WidgetPicks.withToday(recentDays, s.today))
+            if (mode == WidgetPicks.RECENT) return@runCatching WidgetPicks.lastUsed(days, run, s.rows)
+            val n = store.nowPoint()
+            val learned = WidgetPicks.learned(days, n.date, n.minute, s.rows, run, WidgetPicks.after(run, p.lastStop, nowMs))
+            suggestions(s.plan, DayStart.point(n).minute, s.today, run, s.counts, learned, recents = s.recents)
+        }.getOrDefault(s.next)
+    }
+
     @Volatile private var learnedNext: List<String> = emptyList()
     @Volatile private var learnedGuesses: Map<Int, Guess> = emptyMap()
 

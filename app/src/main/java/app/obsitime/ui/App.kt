@@ -266,7 +266,7 @@ fun TimeApp() {
                             value = phone.wakeNext?.takeIf { phone.wakeOn }?.let { WakeAlarm.clock(it.at) },
                         ),
                         SettingsEntry("reminders", "Notifications", "Buzz, reminders and the evening notice", Icons.Rounded.Notifications),
-                        SettingsEntry("widgets", "Widgets", "Your list, order and parts of each widget", Icons.Rounded.Widgets),
+                        SettingsEntry("widgets", "Widgets", "What they suggest, and your list and parts of each", Icons.Rounded.Widgets),
                         SettingsEntry("wallpaper", "Screens", "Lock screen, wallpaper and screen saver", Icons.Rounded.Smartphone),
                         SettingsEntry("storage", "Storage", "Daily notes, month or year files, totals", Icons.Rounded.Storage, value = storageValue),
                         SettingsEntry("data", "Export and import", "Export, import, backup, automation", Icons.Rounded.ImportExport),

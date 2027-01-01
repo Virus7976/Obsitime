@@ -56,6 +56,8 @@ data class PhoneSettings(
     /** The tile starts the last path when nothing ran today, instead of opening the picker. */
     val tileStartsLast: Boolean = false,
     val favourites: List<String> = emptyList(),
+    /** Settings › Widgets › Widget suggestions: [WidgetPicks.LEARN], [WidgetPicks.PINNED] or [WidgetPicks.RECENT]. */
+    val widgetPicks: String = WidgetPicks.LEARN,
     /** Tasks widgets by widget id. */
     val tasks: Map<Int, TasksConfig> = emptyMap(),
     /** 1×1 widgets by widget id: the path each one starts. */
