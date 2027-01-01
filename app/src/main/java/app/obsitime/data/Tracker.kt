@@ -1684,13 +1684,13 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** A path's own "Runs alongside" (the path table's Alongside column, [Alongside]). */
     fun setAlongside(path: String, on: Boolean) = launch {
-        editSettings { st -> st.row(path).let { r -> if (r.alongside != on) st.saveRow(r.copy(alongside = on)) } }
+        editSettings { st -> st.editShared { l -> PathRowEdit.apply(l, path) { it.copy(alongside = on) } } }
         afterShared()
     }
 
     /** A path's own "Always ask for details" (the path table's Ask column). */
     fun setAsk(path: String, on: Boolean) = launch {
-        editSettings { st -> st.row(path).let { r -> if (r.ask != on) st.saveRow(r.copy(ask = on)) } }
+        editSettings { st -> st.editShared { l -> PathRowEdit.apply(l, path) { it.copy(ask = on) } } }
         afterShared()
     }
 
@@ -1828,15 +1828,13 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Sets a path's goal (the Goal column of ObsiTime.md); null takes it away. */
     fun setGoal(path: String, goal: Goal?) = launch {
-        val row = store.row(path)
-        editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(path), goal = goal?.let(Goals::format).orEmpty())) }
+        editSettings { st -> st.editShared { l -> PathRowEdit.apply(l, path) { it.copy(goal = goal?.let(Goals::format).orEmpty()) } } }
         afterShared()
     }
 
     /** Sets a path's goal cell, a time goal or a count goal ([GoalCell]); null takes it away. */
     fun setGoalCell(path: String, cell: GoalCell?) = launch {
-        val row = store.row(path)
-        editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(path), goal = cell?.cell.orEmpty())) }
+        editSettings { st -> st.editShared { l -> PathRowEdit.apply(l, path) { it.copy(goal = cell?.cell.orEmpty()) } } }
         afterShared()
     }
 
@@ -2273,10 +2271,12 @@ class Tracker(private val app: ObsiTimeApp) {
         var before: PathRow? = null
         var had = false
         editSettings { st ->
-            had = st.rowMap().containsKey(TimePaths.keyOf(path))
-            val row = st.row(path)
-            val next = CountsFor.toggled(row, block, true)
-            if (next != row) { before = row; st.saveRow(next) }
+            st.editShared { l ->
+                PathRowEdit.apply(l, path) { row ->
+                    had = TimeShared.readRows(l).any { TimePaths.keyOf(it.path) == TimePaths.keyOf(path) }
+                    CountsFor.toggled(row, block, true).also { if (it != row) before = row }
+                }
+            }
         }
         afterShared()
         before?.let { if (had) it else it.copy(path = "") }
@@ -2288,7 +2288,8 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     fun undoCountsFor(path: String, block: String, before: PathRow) = launch {
         editSettings { st ->
-            if (before.path.isEmpty()) st.editShared { l -> TimeShared.removeRow(l, path) } else st.saveRow(before)
+            if (before.path.isEmpty()) st.editShared { l -> TimeShared.removeRow(l, path) }
+            else st.editShared { l -> PathRowEdit.apply(l, path) { it.copy(countsFor = before.countsFor) } }
         }
         afterShared()
         declineOffer(CountsFor.offerId(path, block))
@@ -2310,7 +2311,7 @@ class Tracker(private val app: ObsiTimeApp) {
             }
             SetupOffer.DAYS_OFF -> {
                 val before = _state.value.shared.daysOff
-                val from = store.nowPoint().date
+                val from = todayDate()
                 dayOffUntil(from, o.target).join()
                 return { setShared("daysOff") { it.copy(daysOff = before) } }
             }
@@ -2405,6 +2406,15 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     fun saveRow(row: PathRow) = launch { editSettings { it.saveRow(row) }; afterShared() }
+
+    /**
+     * Changes one column of [path]'s row: [change] gets the row as the file has it at write time, so a quick
+     * second change on a path sheet never puts back what the first one changed ([PathRowEdit]).
+     */
+    fun updateRow(path: String, change: (PathRow) -> PathRow) = launch {
+        editSettings { st -> st.editShared { l -> PathRowEdit.apply(l, path, change) } }
+        afterShared()
+    }
 
     fun rename(from: String, to: String) = launch {
         // Core's rename carries colours and keywords; the Off the clock switches go across here, by line.

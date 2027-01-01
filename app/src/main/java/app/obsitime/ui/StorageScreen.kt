@@ -1,6 +1,7 @@
 package app.obsitime.ui
 
 import app.obsi.core.time.TimeDates
+import app.obsitime.data.Hm
 import app.obsitime.data.MinEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +114,7 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
                             if (runCatching { app.tracker.morningNote() }.getOrDefault(false)) say.show("Made today's note")
                         }
                     }
-                    if (make == "morning") TextRow("Make it at", phone.morningNoteAt, "06:00") { v ->
+                    if (make == "morning") TextRow("Make it at", Hm.ofText(phone.morningNoteAt), Hm.of(6 * 60)) { v ->
                         SettingChoices.clockOrNull(v)?.let { t -> app.phone.update { it.copy(morningNoteAt = t) }; MorningNote.arm(app) }
                     }
                 }

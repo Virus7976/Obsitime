@@ -1,6 +1,7 @@
 package app.obsitime.data
 
 import app.obsi.core.time.StorageMode
+import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimeShared
 
 /** The answers the settings screens offer, as (value written to ObsiTime.md, words on screen). Pure, so tested. */
@@ -22,22 +23,17 @@ object SettingChoices {
     /** Minutes after which "How was it?" comes for an ask value; null = never at the stop. */
     fun askMinutes(ask: String): Int? = TimeShared.askAfter(ask).takeIf { it != Int.MAX_VALUE }
 
-    /** A valid "HH:mm-HH:mm", or null. */
+    /** Typed awake hours ("6:30-22:30" or "6:30 AM – 10:30 PM", [Hm.parse]) as the stored 24-hour "HH:mm-HH:mm", or null. */
     fun awakeOrNull(v: String): String? {
-        val t = v.replace(" ", "")
-        val m = Regex("""^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$""").find(t) ?: return null
-        val (a, b, c, d) = m.destructured.toList().map { it.toInt() }
-        if (a > 23 || c > 23 || b > 59 || d > 59) return null
-        return "%02d:%02d-%02d:%02d".format(a, b, c, d)
+        val p = v.split('-', '–', '—')
+        if (p.size != 2) return null
+        val a = Hm.parse(p[0]) ?: return null
+        val b = Hm.parse(p[1]) ?: return null
+        return TimeDates.hhmm(a) + "-" + TimeDates.hhmm(b)
     }
 
-    /** A valid "HH:mm", or null. */
-    fun clockOrNull(v: String): String? {
-        val m = Regex("""^(\d{1,2}):(\d{2})$""").find(v.trim()) ?: return null
-        val h = m.groupValues[1].toInt()
-        val mi = m.groupValues[2].toInt()
-        return if (h > 23 || mi > 59) null else "%02d:%02d".format(h, mi)
-    }
+    /** A typed time ("9:05" or "9:05 AM", [Hm.parse]) as the stored 24-hour "HH:mm", or null. */
+    fun clockOrNull(v: String): String? = Hm.parse(v)?.let { TimeDates.hhmm(it) }
 
     /** A device name safe for a region heading: lower case, letters, digits and dashes. */
     fun deviceName(v: String): String = v.trim().lowercase().replace(Regex("""[^a-z0-9-]+"""), "-").trim('-').ifEmpty { "phone" }

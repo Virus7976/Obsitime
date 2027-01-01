@@ -65,5 +65,36 @@ object Hm {
         return if (a == null || b == null) text else range(a, b, h24, locale)
     }
 
+    /** A stored "HH:mm" as the phone shows it ("19:00" or "7:00 PM"); anything else as it is, "" stays "". */
+    fun ofText(text: String, h24: Boolean = this.h24, locale: Locale = Locale.getDefault()): String =
+        app.obsi.core.time.TimeDates.parseHhmm(text.trim())?.let { of(it, h24, locale) } ?: text
+
+    /**
+     * A typed time of day as its minute, either way on every phone: "14:05", "2:05 PM", "2pm", "2:05p", "9" (an hour,
+     * 24-hour), "4.30" or "4h30". 12 AM is midnight and 12 PM noon. Null when it is not a time.
+     */
+    fun parse(text: String, locale: Locale = Locale.getDefault()): Int? {
+        var t = text.trim().lowercase(locale)
+        val (am, pm) = amPm(locale).let { (a, p) -> a.lowercase(locale) to p.lowercase(locale) }
+        var pmHalf: Boolean? = null
+        fun strip(marks: List<String>, isPm: Boolean) {
+            if (pmHalf != null) return
+            val mark = marks.filter { it.isNotEmpty() }.sortedByDescending { it.length }.firstOrNull { t.endsWith(it) } ?: return
+            t = t.removeSuffix(mark).trim()
+            pmHalf = isPm
+        }
+        strip(listOf(am, "am", "a.m.", "a"), false)
+        strip(listOf(pm, "pm", "p.m.", "p"), true)
+        val m = Regex("""^(\d{1,2})(?:[:.h](\d{2}))?$""").find(t) ?: return null
+        var h = m.groupValues[1].toInt()
+        val mm = m.groupValues[2].ifEmpty { "0" }.toInt()
+        if (mm > 59) return null
+        when (pmHalf) {
+            null -> if (h > 23) return null
+            else -> { if (h !in 1..12) return null; h = h % 12 + if (pmHalf == true) 12 else 0 }
+        }
+        return h * 60 + mm
+    }
+
     private fun twelve(h: Int) = if (h % 12 == 0) 12 else h % 12
 }

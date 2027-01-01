@@ -39,14 +39,9 @@ object DayStart {
     /** The latest start allowed: a day that starts after noon would put the afternoon in the day before. */
     const val LATEST = 12 * 60
 
-    /** A typed time as the setting's "HH:MM" ("4" and "4:30" work too), or null when it is not a time before noon. */
+    /** A typed time as the setting's "HH:MM" ("4", "4:30" and "4:30 AM" work too, [Hm.parse]), or null when it is not a time before noon. */
     fun clean(text: String): String? {
-        val t = text.trim()
-        val m = Regex("""^(\d{1,2})(?:[:.h](\d{2}))?$""").find(t) ?: return null
-        val h = m.groupValues[1].toInt()
-        val mm = m.groupValues[2].ifEmpty { "0" }.toInt()
-        if (h > 23 || mm > 59) return null
-        val minute = h * 60 + mm
+        val minute = Hm.parse(text) ?: return null
         if (minute >= LATEST) return null
         return TimeDates.hhmm(minute)
     }

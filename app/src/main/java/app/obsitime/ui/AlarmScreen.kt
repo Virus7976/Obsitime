@@ -150,7 +150,7 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 ) { v -> set { it.copy(wakeLead = v.toInt()) } }
                 DaysRow(phone.wakeDays.toSet(), WeekRules.current.weekStart) { d -> set { it.copy(wakeDays = d.sorted()) } }
                 SwitchRow("Days with no plan", "Ring at a set time when nothing is planned", phone.wakeFallback) { on -> set { it.copy(wakeFallback = on) } }
-                if (phone.wakeFallback) TextRow("Ring at", phone.wakeFallbackAt, "07:00", shown = TimeDates.parseHhmm(phone.wakeFallbackAt)?.let { Hm.of(it) } ?: phone.wakeFallbackAt) { v ->
+                if (phone.wakeFallback) TextRow("Ring at", Hm.ofText(phone.wakeFallbackAt), Hm.of(7 * 60)) { v ->
                     SettingChoices.clockOrNull(v)?.let { t -> set { it.copy(wakeFallbackAt = t) } }
                 }
                 val skipped = phone.wakeSkip.takeIf { runCatching { !LocalDate.parse(it).isBefore(LocalDate.now()) }.getOrDefault(false) }

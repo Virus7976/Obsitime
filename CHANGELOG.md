@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+- On a path's page, two quick changes in a row (a rate, then Ask, or a colour, then Counts for) both stay: each change now saves only its own setting.
+- Yes on "Mark until Sunday?" after days off starts from the day you are in when Day starts at is set, not the calendar date after midnight.
+- Time wheels and typed times follow the phone's 12-hour setting: an AM/PM wheel, hints like 7:00 AM, and either 7:00 PM or 19:00 can be typed. Notes still store 24-hour times.
 - Two phones on one vault keep their own settings backup: Phone settings.json holds one entry per phone, so one phone never writes over the other's. A new phone is offered the newest one.
 - A daily task you untick after tracked time ticked it stays unticked for the day, even after the app restarts or when you untick it in Obsidian.
 - With Day starts at set, editing or adding an entry in the small hours no longer trims an entry of the next date that only shares the clock time, and a new entry at 01:30 goes in the right night.

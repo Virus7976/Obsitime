@@ -125,7 +125,7 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
                         app.phone.update { it.copy(notTrackingAfter = v.toInt()) }
                     }
                 }
-                TextRow("Awake hours", s.awake, "06:30-22:30", subtitle = "Reminders only in these hours", shown = Hm.span(s.awake)) { v ->
+                TextRow("Awake hours", Hm.span(s.awake), Hm.span("06:30-22:30"), subtitle = "Reminders only in these hours") { v ->
                     SettingChoices.awakeOrNull(v)?.let { a -> set("awake") { it.copy(awake = a) } }
                 }
                 AwakeDaysRows(s) { days -> set("awakeDays") { it.copy(awakeDays = days) } }
@@ -247,7 +247,7 @@ private fun AwakeDaysRows(s: TimeSettings, onSet: (Map<java.time.DayOfWeek, Stri
                 AwakeDays.order(s.weekStart).forEach { day ->
                     val own = s.awakeDays[day].orEmpty()
                     // Blank saves "Same as usual"; a bad value is ignored, like the usual hours.
-                    TextRow(AwakeDays.name(day), own, s.awake, shown = if (own.isEmpty()) "Same as usual" else Hm.span(own)) { v ->
+                    TextRow(AwakeDays.name(day), if (own.isEmpty()) "" else Hm.span(own), Hm.span(s.awake), shown = if (own.isEmpty()) "Same as usual" else Hm.span(own)) { v ->
                         if (v.isBlank()) onSet(AwakeDays.with(s.awakeDays, day, null))
                         else SettingChoices.awakeOrNull(v)?.let { a -> onSet(AwakeDays.with(s.awakeDays, day, a)) }
                     }

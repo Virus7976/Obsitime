@@ -132,7 +132,7 @@ private fun DayStartRow(current: String, onSet: (String) -> Unit) {
         val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
         app.obsi.core.ui.SmoothSheet(onDismissRequest = { typing = false }, sheetState = sheet) {
             androidx.compose.foundation.layout.Box(Modifier.navigationBarsPadding()) {
-                TextStep("Day starts at", initial = current, placeholder = "04:30", onBack = { typing = false }) { t ->
+                TextStep("Day starts at", initial = Hm.ofText(current), placeholder = Hm.of(4 * 60 + 30), onBack = { typing = false }) { t ->
                     DayStart.clean(t)?.let { typing = false; onSet(it) }
                 }
             }

@@ -130,7 +130,7 @@ fun EntryHoldSheet(
         HoldRow("Colour", Icons.Rounded.Palette, step = "colour"),
         HoldRow(if (row?.archived == true) "Bring back to the picker" else "Archive path", Icons.Rounded.Archive) {
             val r = row ?: PathRow.empty(e.shown)
-            app.tracker.saveRow(r.copy(archived = !r.archived))
+            app.tracker.updateRow(r.path) { it.copy(archived = !r.archived) }
             say.show(if (r.archived) "Back in the picker" else "Archived ${r.path}")
         },
         // Off the clock: the whole path (Sleep), or this one entry when it has #off.
@@ -163,8 +163,7 @@ fun EntryHoldSheet(
                 }, onBack = back)
                 "goal" -> GoalEditor(e.shown, cell, onBack = back) { c -> saveGoal(app, say, e.shown, cell, c); close() }
                 "colour" -> ColourStep(e.shown, row?.colour.orEmpty(), onBack = back) { hex ->
-                    val r = row ?: PathRow.empty(e.shown)
-                    app.tracker.saveRow(r.copy(colour = hex)); close()
+                    app.tracker.updateRow(e.shown) { it.copy(colour = hex) }; close()
                 }
             }
         },
@@ -224,7 +223,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
                 "colour" -> {
                     val row = s.rows[TimePaths.keyOf(run.shown)]
                     ColourStep(run.shown, row?.colour.orEmpty(), onBack = back) { hex ->
-                        app.tracker.saveRow((row ?: PathRow.empty(run.shown)).copy(colour = hex)); close()
+                        app.tracker.updateRow(run.shown) { it.copy(colour = hex) }; close()
                     }
                 }
             }
@@ -342,7 +341,7 @@ fun PathColourSheet(path: String, onDismiss: () -> Unit) {
     val row = s.rows[TimePaths.keyOf(path)]
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         ColourStep(path, row?.colour.orEmpty(), onBack = null) { hex ->
-            app.tracker.saveRow((row ?: PathRow.empty(path)).copy(colour = hex))
+            app.tracker.updateRow(path) { it.copy(colour = hex) }
             onDismiss()
         }
     }

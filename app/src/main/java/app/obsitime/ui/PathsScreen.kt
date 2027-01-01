@@ -459,7 +459,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                         row.countsFor.forEach { b ->
                             ListRow(TimePaths.leafOf(b).ifEmpty { b }, subtitle = b.takeIf { it.contains('/') }, trailing = {
                                 RowAction("Remove", {
-                                    app.tracker.saveRow(CountsFor.toggled(row.copy(path = path), b, false))
+                                    app.tracker.updateRow(path) { CountsFor.toggled(it, b, false) }
                                     say.show("${TimePaths.leafOf(path)} no longer counts for ${TimePaths.leafOf(b).ifEmpty { b }}")
                                 })
                             })
@@ -467,7 +467,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                         ListRow("Keywords", subtitle = row.keywords.joinToString(", ").ifBlank { "Words in a note that mean this path" }, icon = Icons.Rounded.Key, onClick = { page = PPage.Keywords })
                         ListRow("Rename or merge", icon = Icons.Rounded.DriveFileRenameOutline, onClick = { page = PPage.Rename })
                         ListRow(if (row.archived) "Bring back" else "Archive", subtitle = if (row.archived) null else "Hidden from the picker; its time stays", icon = if (row.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, onClick = {
-                            app.tracker.saveRow(row.copy(path = path, archived = !row.archived)); onClose()
+                            app.tracker.updateRow(path) { it.copy(archived = !row.archived) }; onClose()
                             say.show(if (row.archived) "Back in the picker" else "Archived $path")
                         })
                         if (Shortcuts.canPin(app)) ListRow("Add to home screen", icon = Icons.Rounded.AddToHomeScreen, onClick = { Shortcuts.pin(app, path); onClose() })
@@ -517,13 +517,13 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                     onClose()
                 }
                 PPage.Keywords -> TextStep("Keywords", initial = row.keywords.joinToString(", "), placeholder = "eat, food, lunch", onBack = { page = PPage.Main }) { t ->
-                    app.tracker.saveRow(row.copy(path = path, keywords = t.split(',').map { it.trim() }.filter { it.isNotEmpty() })); page = PPage.Main
+                    app.tracker.updateRow(path) { r -> r.copy(keywords = t.split(',').map { it.trim() }.filter { it.isNotEmpty() }) }; page = PPage.Main
                 }
                 PPage.Goal -> GoalCell.parse(row.goal).let { before ->
                     GoalEditor(path, before, onBack = { page = PPage.Main }) { c -> saveGoal(app, say, path, before, c); page = PPage.Main }
                 }
                 PPage.Rate -> RateStep(path, row.rate, Money.rateFor(TimePaths.parentOf(path), s.rows)?.takeIf { TimePaths.parentOf(path).isNotEmpty() }, onBack = { page = PPage.Main }) { r ->
-                    app.tracker.saveRow(row.copy(path = path, rate = r)); page = PPage.Main
+                    app.tracker.updateRow(path) { it.copy(rate = r) }; page = PPage.Main
                     say.show(if (r == null) "No rate on ${TimePaths.leafOf(path)}" else "${TimePaths.leafOf(path)}: ${Money.rateWords(r)}")
                 }
                 PPage.Aim -> AimPickStep(s.aims, Aims.aimOf(s.aims, path)?.name, onBack = { page = PPage.Main }, onPick = { to ->
@@ -540,7 +540,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                     say.show(if (list.isEmpty()) "No steps on ${TimePaths.leafOf(path)}" else "Steps: " + list.joinToString(" › "))
                 }
                 PPage.Colour -> ColourStep(path, row.colour, onBack = { page = PPage.Main }) { hex ->
-                    app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main
+                    app.tracker.updateRow(path) { it.copy(colour = hex) }; page = PPage.Main
                 }
             }
         }
@@ -556,7 +556,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
             // Itself, a path under it or above it already counts: nothing to add.
             if (b.isEmpty() || TimePaths.isUnder(path, b) || TimePaths.isUnder(b, path)) say.show("${TimePaths.leafOf(path)} already fills ${TimePaths.leafOf(b).ifEmpty { b }} blocks")
             else {
-                app.tracker.saveRow(CountsFor.toggled(row.copy(path = path), b, true))
+                app.tracker.updateRow(path) { CountsFor.toggled(it, b, true) }
                 say.show("${TimePaths.leafOf(path)} now counts for ${TimePaths.leafOf(b)}")
             }
         },

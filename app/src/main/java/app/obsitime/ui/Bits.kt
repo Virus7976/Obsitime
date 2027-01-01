@@ -360,8 +360,9 @@ fun liveDuration(ms: Long): String {
 // ------------------------------------------------------------ Times of day
 
 /**
- * A step that asks for a time of day with two core wheels (hours, minutes). [nextDay] non-null shows a "Next day"
- * switch for an end after midnight; [onSave] gets the minute of the day and whether it is the next day.
+ * A step that asks for a time of day with core wheels: hours and minutes, plus an AM/PM wheel when the phone uses
+ * 12-hour time ([app.obsitime.data.Hm.h24]). [nextDay] non-null shows a "Next day" switch for an end after midnight;
+ * [onSave] gets the minute of the day (always 24-hour) and whether it is the next day.
  */
 @Composable
 fun ClockStep(
@@ -379,9 +380,19 @@ fun ClockStep(
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         SheetHeader(title, subtitle = caption, onBack = onBack)
         Row(Modifier.fillMaxWidth().height(184.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Wheel(24, h, { h = it }, Modifier.weight(1f).wheelKeys(24, h, "Hour") { h = it })
-            Text(":", style = MaterialTheme.typography.headlineMedium)
-            Wheel(60, m, { m = it }, Modifier.weight(1f).wheelKeys(60, m, "Minute") { m = it })
+            if (app.obsitime.data.Hm.h24) {
+                Wheel(24, h, { h = it }, Modifier.weight(1f).wheelKeys(24, h, "Hour") { h = it })
+                Text(":", style = MaterialTheme.typography.headlineMedium)
+                Wheel(60, m, { m = it }, Modifier.weight(1f).wheelKeys(60, m, "Minute") { m = it })
+            } else {
+                // 12-hour phone: 12, 1 … 11 and AM/PM; the value kept is still 0–23.
+                val (am, pm) = remember { app.obsitime.data.Hm.amPm() }
+                val half = h / 12
+                Wheel(12, h % 12, { h = it + (h / 12) * 12 }, Modifier.weight(1f).wheelKeys(12, h % 12, "Hour") { h = it + (h / 12) * 12 }) { if (it == 0) "12" else "$it" }
+                Text(":", style = MaterialTheme.typography.headlineMedium)
+                Wheel(60, m, { m = it }, Modifier.weight(1f).wheelKeys(60, m, "Minute") { m = it })
+                Wheel(2, half, { h = h % 12 + it * 12 }, Modifier.weight(1f).wheelKeys(2, half, "AM or PM") { h = h % 12 + it * 12 }) { if (it == 0) am else pm }
+            }
         }
         if (nextDay != null) GroupCard { SwitchRow("Next day", subtitle = "Ends after midnight", on = plus) { plus = it } }
         PillButton(saveLabel, { onSave(h * 60 + m, plus) })

@@ -408,9 +408,9 @@ fun ReviewDayRow(modifier: Modifier = Modifier) {
 fun ReviewDaySettingRows() {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
-    // A hint of what to type, so 24-hour like the value itself.
-    val shared = TimeDates.hhmm(DayNote.rateMinute(phone.cachedShared))
-    TextRow("Evening notice at", phone.reviewAt, shared, subtitle = "Empty uses Rate the day from Hours") { v ->
+    // A hint of what to type, in the phone's own 12- or 24-hour form, like the value itself; either form is read.
+    val shared = Hm.of(DayNote.rateMinute(phone.cachedShared))
+    TextRow("Evening notice at", Hm.ofText(phone.reviewAt), shared, subtitle = "Empty uses Rate the day from Hours") { v ->
         val t = if (v.isBlank()) "" else SettingChoices.clockOrNull(v) ?: return@TextRow
         app.phone.update { it.copy(reviewAt = t) }
         RateNudge.arm(app)
