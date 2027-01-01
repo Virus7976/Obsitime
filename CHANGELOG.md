@@ -4,6 +4,7 @@
 
 - Settings › Screens, one page for what your phone shows outside the app: the lock screen card (with a live preview, and Off to keep it off the lock screen), the wallpaper (now with Remove), and a new screen saver.
 - Screen saver: the clock, today's ring, what runs and the next block while the phone charges or sits in a dock. Dark, dim and slowly drifting so nothing burns in. Pick ObsiTime in the phone's screen saver settings; Preview shows it in the app, and Clock only keeps it simple.
+- The wallpaper works on every phone: a new Picture kind draws your day as a still picture, set again when a task starts, stops or switches, when you unlock, and every 15 min. Show it on the home screen, the lock screen or both. If the live wallpaper does not take, one line offers a picture instead; Samsung's lock screen gets a picture by itself. If a launcher or theme replaces it, Screens says so with Set it again, and never fights it.
 
 ## 2.0.1 (31 Dec 2026)
 

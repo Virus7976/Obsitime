@@ -216,6 +216,18 @@ data class PhoneSettings(
     val saverOn: Boolean = true,
     /** What the screen saver shows: [Saver.RING] or [Saver.CLOCK]. */
     val saverShow: String = Saver.RING,
+    /** Settings › Screens › Wallpaper › Kind: [WallPick.LIVE] or [WallPick.PICTURE] (a still image, set again on change). */
+    val wallKind: String = WallPick.LIVE,
+    /** Settings › Screens › Wallpaper › Show on: [WallPick.HOME], [WallPick.LOCK] or [WallPick.BOTH]. */
+    val wallWhere: String = WallPick.BOTH,
+    /** The ids the phone gave the pictures we set (0 = none there), so a wallpaper picked since stops the refresh. */
+    val wallPicHome: Int = 0,
+    val wallPicLock: Int = 0,
+    /** What the last picture on each screen drew ([WallPick.key]), so the same one is never set twice. */
+    val wallPicKeyHome: Long = 0L,
+    val wallPicKeyLock: Long = 0L,
+    /** You set the wallpaper and have not removed it: when it is not on the phone, something else replaced it. */
+    val wallWanted: Boolean = false,
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

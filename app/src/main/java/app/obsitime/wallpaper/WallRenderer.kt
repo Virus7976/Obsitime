@@ -20,6 +20,8 @@ class WallRenderer {
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); textAlign = Paint.Align.CENTER }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); textAlign = Paint.Align.CENTER; letterSpacing = 0.02f }
     private val oval = RectF()
+    /** In place of the running time: a still picture says "Since 14:05", which never goes stale. */
+    private var runningText: String? = null
 
     /**
      * Draws [m] on a [w]×[h] canvas. [bg] is the background, [colour] a path's colour (with a fallback already
@@ -28,7 +30,9 @@ class WallRenderer {
     fun draw(
         c: Canvas, w: Float, h: Float, m: Model, show: Show, style: String, bg: Int, colour: (String) -> Int,
         size: String = WallLayout.SIZE_DEFAULT, pos: String = WallLayout.POS_DEFAULT, locked: Boolean = false,
+        runningText: String? = null,
     ) {
+        this.runningText = runningText
         c.drawColor(bg)
         val fg = if (WallLayout.isDark(bg)) Color.WHITE else 0xFF16161C.toInt()
         when (style) {
@@ -79,7 +83,7 @@ class WallRenderer {
             big.color = a(fg, 0.92f * show.alpha)
             small.textSize = g.r * 0.095f
             small.color = a(fg, 0.62f * show.alpha)
-            val time = WallLayout.elapsed(m.runningMin)
+            val time = runningText ?: WallLayout.elapsed(m.runningMin)
             if (show.name) {
                 c.drawText(time, g.cx, g.cy + big.textSize * 0.18f, big)
                 c.drawText(fit(WallLayout.name(m.running), small, g.r * 1.4f), g.cx, g.cy + big.textSize * 0.18f + small.textSize * 2.0f, small)
@@ -112,7 +116,7 @@ class WallRenderer {
             small.textAlign = Paint.Align.LEFT
             small.textSize = w * 0.032f
             small.color = a(fg, 0.75f * show.alpha)
-            val time = WallLayout.elapsed(m.runningMin)
+            val time = runningText ?: WallLayout.elapsed(m.runningMin)
             val text = if (show.name) "${fit(WallLayout.name(m.running), small, b.width * 0.7f)}  ·  $time" else time
             c.drawText(text, b.left, b.y - b.stroke * 2.6f, small)
             small.textAlign = Paint.Align.CENTER
@@ -125,7 +129,7 @@ class WallRenderer {
         if (!show.running || m.running == null) return
         small.textSize = minOf(w, h) * 0.038f
         small.color = a(fg, 0.6f * show.alpha)
-        val time = WallLayout.elapsed(m.runningMin)
+        val time = runningText ?: WallLayout.elapsed(m.runningMin)
         val text = if (show.name) "${fit(WallLayout.name(m.running), small, w * 0.6f)}  ·  $time" else time
         c.drawText(text, w / 2f, y, small)
     }

@@ -35,17 +35,33 @@ object WallSource {
     /** ObsiTime's live wallpaper, as the system names it. */
     fun component(context: Context) = ComponentName(context, TimeWallpaper::class.java)
 
+    /** The package of the live wallpaper on the phone now, or null for a picture (or when the phone does not say). */
+    fun livePackage(context: Context): String? =
+        runCatching { android.app.WallpaperManager.getInstance(context).wallpaperInfo?.packageName }.getOrNull()
+
     /** ObsiTime's wallpaper is the one on the phone now. */
-    fun inUse(context: Context): Boolean =
-        runCatching { android.app.WallpaperManager.getInstance(context).wallpaperInfo?.component == component(context) }.getOrDefault(false)
+    fun inUse(context: Context): Boolean = runCatching {
+        val wm = android.app.WallpaperManager.getInstance(context)
+        // A preview in the system's picker is not "in use": these ask what is set, not what is shown.
+        wm.wallpaperInfo?.component == component(context) ||
+            (android.os.Build.VERSION.SDK_INT >= 34 && wm.getWallpaperInfo(android.app.WallpaperManager.FLAG_LOCK)?.component == component(context))
+    }.getOrDefault(false)
 
     /** The system's live wallpaper preview with ObsiTime's open, with Set wallpaper at the bottom; the chooser if that is missing. */
-    fun open(context: Context) {
+    fun open(context: Context): Boolean {
         val direct = Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
             .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component(context))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val chooser = Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(direct) }.recoverCatching { context.startActivity(chooser) }
+        return runCatching { context.startActivity(direct) }.recoverCatching { context.startActivity(chooser) }.isSuccess
+    }
+
+    /** Android's battery page, where ObsiTime can be let run in the background (Samsung puts live wallpapers to sleep). */
+    fun openBattery(context: Context) {
+        val list = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val app = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(list) }.recoverCatching { context.startActivity(app) }
     }
 
     /**
@@ -58,12 +74,6 @@ object WallSource {
         wm.clear()
         true
     }.getOrDefault(false)
-
-    /** The phone's wallpaper picker, to pick a photo or another wallpaper. */
-    fun choose(context: Context) {
-        val pick = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Choose a wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(pick) }
-    }
 
     internal fun app(context: Context) = context.applicationContext as ObsiTimeApp
 }
