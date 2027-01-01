@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.2 (1 Jan 2027)
 
 - The wake alarm covers the lock screen with the app closed. When the phone does not allow full screen for ObsiTime, it still rings with a notice, one notice says so with Allow full screen, and Settings › Alarm shows the same fix. New in Settings › Alarm: Open over other apps, so the alarm screen opens by itself on any phone, even while you use it.
 
