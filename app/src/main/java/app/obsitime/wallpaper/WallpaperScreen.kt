@@ -1,5 +1,6 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.Hm
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -351,7 +352,7 @@ private fun LockPreview(style: String, s: app.obsitime.data.TrackState, minute: 
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
             )
             if (style == LockScreen.FULL) Text(
-                "Since ${s.running?.start?.let { TimeDates.hhmm(it) } ?: "09:30"}",
+                "Since ${s.running?.start?.let { Hm.of(it) } ?: "09:30"}",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -374,7 +375,7 @@ private fun Preview(p: PhoneSettings, s: app.obsitime.data.TrackState, locked: B
     val colour = remember(s, bg) { WallSource.colourer(context, s, bg) }
     // A picture says when the task started, as the real one does.
     val t = WallPicture.targets(p)
-    val since = s.running?.takeIf { if (locked) t.pictureLock else t.pictureHome }?.let { "Since ${TimeDates.hhmm(it.start)}" }
+    val since = s.running?.takeIf { if (locked) t.pictureLock else t.pictureHome }?.let { "Since ${Hm.of(it.start)}" }
     Canvas(
         Modifier.width(132.dp).aspectRatio(9f / 19.5f).clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)

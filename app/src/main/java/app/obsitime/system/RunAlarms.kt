@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -277,7 +278,7 @@ class RunAlarms : BroadcastReceiver() {
                 .setOnlyAlertOnce(true)
             if (guess != null) {
                 val clock = LocalDateTime.ofInstant(Instant.ofEpochMilli(guess), ZoneId.systemDefault()).let { t -> t.hour * 60 + t.minute }
-                b.addAction(0, "Stop at " + TimeDates.hhmm(clock), pi(app, ACTION_STOP_AT, run.id, { putExtra(EXTRA_AT, guess) }))
+                b.addAction(0, "Stop at " + Hm.of(clock), pi(app, ACTION_STOP_AT, run.id, { putExtra(EXTRA_AT, guess) }))
             }
             // Its own request code, so it never overwrites the Stop at … above.
             val stopNow = PendingIntent.getBroadcast(
@@ -315,8 +316,8 @@ class RunAlarms : BroadcastReceiver() {
             val vars = buildMap {
                 put("task", Notices.leaf(ping.path))
                 put("target", TimeDates.duration(ping.target))
-                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", TimeDates.hhmm(it.start)) }
-                holding?.takeIf { it.end - clock > 3 }?.let { put("until", TimeDates.hhmm(it.end)) }
+                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", Hm.of(it.start)) }
+                holding?.takeIf { it.end - clock > 3 }?.let { put("until", Hm.of(it.end)) }
                 app.tracker.streakFor(ping.path).takeIf { it >= 2 }?.let { put("streak", "${it}") }
             }
             val words = Notices.say(app, if (ping.limit) NoticeWords.LIMIT else NoticeWords.GOAL, vars, Phrase(GoalPing.title(ping), GoalPing.text(ping)))
@@ -380,10 +381,10 @@ class RunAlarms : BroadcastReceiver() {
             val vars = buildMap {
                 put("task", name)
                 put("so_far", TimeDates.duration(minutes))
-                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", TimeDates.hhmm(it.start)) }
+                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", Hm.of(it.start)) }
                 PlanNotice.keptSoFar(s.plan, s.today, clock)?.let { put("kept", it) }
             }
-            val words = if (next != null) Notices.say(app, NoticeWords.PLAN_END, vars, Phrase("$name block is over", "Next: ${Notices.leaf(next.path)} at ${TimeDates.hhmm(next.start)}"))
+            val words = if (next != null) Notices.say(app, NoticeWords.PLAN_END, vars, Phrase("$name block is over", "Next: ${Notices.leaf(next.path)} at ${Hm.of(next.start)}"))
             else Notices.say(app, NoticeWords.PLAN_END_LAST, vars, Phrase("$name block is over", "That was the last block on today's plan"))
             val stop = PendingIntent.getBroadcast(
                 app, NOTE_END,
@@ -435,7 +436,7 @@ class RunAlarms : BroadcastReceiver() {
             val vars = buildMap {
                 put("task", name)
                 put("minutes", "$minutes")
-                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", TimeDates.hhmm(it.start)) }
+                next?.let { put("next", Notices.leaf(it.path)); put("nextAt", Hm.of(it.start)) }
             }
             val words = Notices.say(app, NoticeWords.FOCUS, vars, Phrase("$minutes min of $name is up", "It keeps running until you stop it."))
             val n = NotificationCompat.Builder(app, CHANNEL)

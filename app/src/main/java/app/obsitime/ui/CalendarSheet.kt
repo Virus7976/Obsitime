@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,7 +61,7 @@ fun rememberCalendarPath(app: ObsiTimeApp, title: String, path: String) {
 
 /** "10:00–11:00 · Meetings", or "Pick a path" when the title means nothing yet. */
 private fun fillLine(f: CalFill): String =
-    "${TimeDates.hhmm(f.start)}–${TimeDates.hhmm(f.end)} · " + (f.path?.let { TimePaths.leafOf(it).ifEmpty { it } } ?: "Pick a path")
+    "${Hm.of(f.start)}–${Hm.of(f.end)} · " + (f.path?.let { TimePaths.leafOf(it).ifEmpty { it } } ?: "Pick a path")
 
 /**
  * The calendar's events inside one gap, in the Fill sheet. Without calendar access: one row that asks for it (the

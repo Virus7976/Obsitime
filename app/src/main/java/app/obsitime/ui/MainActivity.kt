@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Opening the app answers a ramping "nothing tracked" sound.
         app.obsitime.system.Ramp.stop()
+        // The phone's 24-hour setting may have changed while away.
+        app.obsitime.data.Hm.sync(this)
         // What the desktop or another device wrote meanwhile.
         (application as ObsiTimeApp).tracker.refresh(recents = true)
         // The wake alarm is ringing but its notice was swiped away or not allowed: opening the app shows it.

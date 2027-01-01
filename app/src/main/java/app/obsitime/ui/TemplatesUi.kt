@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -190,7 +191,7 @@ fun TemplateSheet(
                 t.blocks.forEach { b ->
                     ListRow(
                         TimePaths.leafOf(b.path).ifEmpty { b.path },
-                        subtitle = "${TimeDates.hhmm(b.start)} – ${TimeDates.hhmm(if (b.end >= TimeDates.DAY) b.end - TimeDates.DAY else b.end)}" + if (b.critical) " · critical" else "",
+                        subtitle = "${Hm.of(b.start)} – ${Hm.of(if (b.end >= TimeDates.DAY) b.end - TimeDates.DAY else b.end)}" + if (b.critical) " · critical" else "",
                     )
                 }
             }

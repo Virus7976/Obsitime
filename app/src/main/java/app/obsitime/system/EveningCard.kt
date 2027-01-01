@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import app.obsitime.data.WakePlan
 import app.obsitime.R
 import android.app.NotificationManager
@@ -34,7 +35,7 @@ object EveningCard {
     fun minute(app: ObsiTimeApp): Int = DayReview.reviewMinute(app.phone.value.reviewAt, app.phone.value.cachedShared)
 
     /** "20:00", for Settings' subtitles. */
-    fun clock(app: ObsiTimeApp): String = TimeDates.hhmm(minute(app))
+    fun clock(app: ObsiTimeApp): String = Hm.of(minute(app))
 
     /** True when any part of the evening notice is on, so its alarm is set. */
     fun anyOn(app: ObsiTimeApp): Boolean = app.phone.value.let { p ->

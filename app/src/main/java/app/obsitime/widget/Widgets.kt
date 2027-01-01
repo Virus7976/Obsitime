@@ -1,5 +1,6 @@
 package app.obsitime.widget
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import app.obsitime.data.GoalNow
 import android.app.PendingIntent
@@ -164,7 +165,7 @@ object Widgets {
         v.setOnClickPendingIntent(R.id.ot_list_empty, openApp)
         v.setViewVisibility(R.id.ot_refresh, if (refreshing) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.ot_refreshing, if (refreshing) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.ot_updated, if (refreshing) refreshWord else if (readAt > 0) refreshNote + "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("H:mm")) else "Open ObsiTime")
+        v.setTextViewText(R.id.ot_updated, if (refreshing) refreshWord else if (readAt > 0) refreshNote + "Updated " + java.time.Instant.ofEpochMilli(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { Hm.of(it.hour * 60 + it.minute) } else "Open ObsiTime")
         v.setOnClickPendingIntent(R.id.ot_refresh, PendingIntent.getBroadcast(app, WidgetState.code(wid, 10), Intent(app, TimeReceiver::class.java).setAction(REFRESH), IMMUTABLE))
         if (rate) {
             val last = p.lastStop!!

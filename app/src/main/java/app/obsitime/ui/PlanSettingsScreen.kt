@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +42,7 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
     fun set(f: (PhoneSettings) -> PhoneSettings) = app.phone.update(f)
-    fun hour(h: Int) = if (h >= 24) "Midnight" else TimeDates.hhmm(h * 60)
+    fun hour(h: Int) = if (h >= 24) "Midnight" else Hm.of(h * 60)
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         DataPageTop("Plan", onBack)

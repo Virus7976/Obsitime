@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -146,7 +147,7 @@ fun RateSheet(date: String, say: Say, onDismiss: () -> Unit) {
                     val len = p.end - p.start
                     val kept = minOf(len, Plan.doneMinutes(p, day))
                     ListRow(
-                        "${TimeDates.hhmm(p.start)} ${TimePaths.leafOf(p.path).ifEmpty { p.path }}",
+                        "${Hm.of(p.start)} ${TimePaths.leafOf(p.path).ifEmpty { p.path }}",
                         icon = if (kept * 2 >= len) Icons.Rounded.Check else Icons.Rounded.Remove,
                         value = "${TimeDates.duration(kept)} of ${TimeDates.duration(len)}" + if (p.critical) " · critical" else "",
                     )

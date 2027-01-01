@@ -28,9 +28,9 @@ object PlanNotice {
         val next = live(plan).filter { it.start >= minute && it.start - minute <= within && !covers(it, running) }.minByOrNull { it.start }
         fun leaf(p: String) = TimePaths.leafOf(p).ifEmpty { p }
         return when {
-            now != null && next != null -> "Block until ${TimeDates.hhmm(now.end)} · then ${leaf(next.path)} at ${TimeDates.hhmm(next.start)}"
-            now != null -> "Block until ${TimeDates.hhmm(now.end)}"
-            next != null -> "Next: ${leaf(next.path)} at ${TimeDates.hhmm(next.start)}"
+            now != null && next != null -> "Block until ${Hm.of(now.end)} · then ${leaf(next.path)} at ${Hm.of(next.start)}"
+            now != null -> "Block until ${Hm.of(now.end)}"
+            next != null -> "Next: ${leaf(next.path)} at ${Hm.of(next.start)}"
             else -> null
         }
     }
@@ -57,7 +57,7 @@ object PlanNotice {
     fun plannedAt(plan: List<Plan.Item>, goalPath: String, minute: Int): String? {
         val b = live(plan).filter { it.end > minute && (TimePaths.keyOf(it.path) == TimePaths.keyOf(goalPath) || TimePaths.isUnder(it.path, goalPath)) }
             .minByOrNull { it.start } ?: return null
-        return if (b.start <= minute) "now" else TimeDates.hhmm(b.start)
+        return if (b.start <= minute) "now" else Hm.of(b.start)
     }
 
     /**

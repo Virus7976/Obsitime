@@ -114,9 +114,9 @@ object DayStrip {
 
     /** What TalkBack reads for a stretch: "School, Math, 9:00 to 10:30, Good" or "Untracked, 14:10 to 14:50". */
     fun spoken(s: Seg, rating: (Int?) -> String?): String {
-        val e = s.entry ?: return "Untracked, ${TimeDates.hhmm(s.start)} to ${TimeDates.hhmm(s.end)}"
+        val e = s.entry ?: return "Untracked, ${Hm.of(s.start)} to ${Hm.of(s.end)}"
         val path = app.obsi.core.time.TimePaths.segments(e.shown).joinToString(", ")
-        val end = if (e.running) "now" else TimeDates.hhmm(s.end)
-        return listOfNotNull(path, "${TimeDates.hhmm(s.start)} to $end", rating(e.rating)).joinToString(", ")
+        val end = if (e.running) "now" else Hm.of(s.end)
+        return listOfNotNull(path, "${Hm.of(s.start)} to $end", rating(e.rating)).joinToString(", ")
     }
 }

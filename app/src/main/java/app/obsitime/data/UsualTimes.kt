@@ -130,8 +130,8 @@ object UsualTimes {
     /** "On 5 of the last 6 Tuesdays, around 19:30." / "Most weekdays, around 7:00." */
     fun why(s: UsualSlot, date: String): String {
         val wd = TimeDates.parseYmd(date)?.dayOfWeek
-        if (Plan.isPlanned(s)) return "Planned at ${TimeDates.hhmm(s.minute)}"
-        val at = "around ${TimeDates.hhmm(s.minute)}"
+        if (Plan.isPlanned(s)) return "Planned at ${Hm.of(s.minute)}"
+        val at = "around ${Hm.of(s.minute)}"
         if (s.pooled) return (if (wd == DayOfWeek.SATURDAY || wd == DayOfWeek.SUNDAY) "Most weekends, " else "Most weekdays, ") + at
         val name = wd?.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) ?: "days"
         return "On ${s.hits} of the last ${s.seen} ${name}s, $at"

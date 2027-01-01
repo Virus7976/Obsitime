@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.time.PathRow
 import androidx.compose.foundation.background
@@ -140,18 +141,18 @@ fun EntryHoldSheet(
     )
     HoldSheet(
         title = breadcrumb(e.shown),
-        subtitle = "${TimeDates.hhmm(e.start)}–${if (e.running) "now" else TimeDates.hhmm(e.until)}" + if (e.running) "" else " · ${TimeDates.duration(e.min)}",
+        subtitle = "${Hm.of(e.start)}–${if (e.running) "now" else Hm.of(e.until)}" + if (e.running) "" else " · ${TimeDates.duration(e.min)}",
         tiles = tiles, rows = rows, onDismiss = onDismiss,
         extra = if (s.shared.rating == "off") null else ({
             RatingRow(e.rating, { r -> app.tracker.rate(e.date, e.id, r); onDismiss(); say.show(faceName(r)?.let { "Rated $it" } ?: "Rating cleared") })
         }),
         steps = { step, back, close ->
             when (step) {
-                "split" -> ClockStep("Split at", EntryMath.middle(e.start, e.until), onBack = back, saveLabel = "Split", caption = "${TimeDates.hhmm(e.start)}–${TimeDates.hhmm(e.until)}") { m, _ ->
+                "split" -> ClockStep("Split at", EntryMath.middle(e.start, e.until), onBack = back, saveLabel = "Split", caption = "${Hm.of(e.start)}–${Hm.of(e.until)}") { m, _ ->
                     val at = EntryMath.splitAt(e.start, e.until, m)
-                    if (at == null) say.show("Pick a time inside the entry") else { app.tracker.split(e.date, e, at); close(); say.show("Split at ${TimeDates.hhmm(m)}") }
+                    if (at == null) say.show("Pick a time inside the entry") else { app.tracker.split(e.date, e, at); close(); say.show("Split at ${Hm.of(m)}") }
                 }
-                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${TimeDates.hhmm(e.start)}") { m, _ ->
+                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(e.start)}") { m, _ ->
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(e, m))) }
                 }
@@ -213,7 +214,7 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
         onDismiss = onDismiss,
         steps = { step, back, close ->
             when (step) {
-                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${TimeDates.hhmm(run.start)}") { m, _ ->
+                "stopAt" -> ClockStep("Stop at", minuteNow(System.currentTimeMillis()), onBack = back, saveLabel = "Stop", caption = "Started ${Hm.of(run.start)}") { m, _ ->
                     close()
                     scope.launch { onStopped(app.tracker.stopInApp(stopTime(run, m))) }
                 }

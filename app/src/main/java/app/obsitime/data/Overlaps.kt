@@ -87,14 +87,14 @@ object Overlaps {
     }
 
     /** Why a join is refused, or null: "Not joined: Lunch starts at 12:10, inside that stretch". */
-    fun refusal(j: Joined): String? = j.blocker?.let { "Not joined: ${name(it)} starts at ${TimeDates.hhmm(it.start)}, inside that stretch" }
+    fun refusal(j: Joined): String? = j.blocker?.let { "Not joined: ${name(it)} starts at ${Hm.of(it.start)}, inside that stretch" }
 
     /** "School and Reading, 9:00 to 9:40" for a row. */
     fun words(o: Overlap): String {
         val a = name(o.a)
         val b = name(o.b)
         val who = if (o.samePath) "$a twice" else "$a and $b"
-        return "$who, ${TimeDates.hhmm(o.from)} to ${TimeDates.hhmm(o.to)}"
+        return "$who, ${Hm.of(o.from)} to ${Hm.of(o.to)}"
     }
 
     /** Where each one came from, when the devices differ: "This phone and Desk". Null when it says nothing. */

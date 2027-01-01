@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -97,7 +98,7 @@ private fun OverlapSheet(
     val scope = remember { kotlinx.coroutines.CoroutineScope(app.tracker.scope.coroutineContext + kotlinx.coroutines.Dispatchers.Main) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val joined = remember(o) { Overlaps.join(o.a, o.b) }
-    val joinWords = "One entry, ${TimeDates.hhmm(joined.start)} to " + (joined.end?.let { TimeDates.hhmm(it) } ?: "now")
+    val joinWords = "One entry, ${Hm.of(joined.start)} to " + (joined.end?.let { Hm.of(it) } ?: "now")
     fun join() {
         onClose()
         scope.launch {
@@ -108,7 +109,7 @@ private fun OverlapSheet(
     }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet, origin = origin) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-            SheetHeader("Which is right?", subtitle = "${TimeDates.hhmm(o.from)} to ${TimeDates.hhmm(o.to)} is in both")
+            SheetHeader("Which is right?", subtitle = "${Hm.of(o.from)} to ${Hm.of(o.to)} is in both")
             GroupCard {
                 if (o.samePath) ListRow("Join them", subtitle = joinWords, icon = Icons.Rounded.CallMerge, onClick = ::join)
                 listOf(o.a to o.b, o.b to o.a).forEach { (keep, other) ->
