@@ -201,6 +201,9 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                     subtitle = "The alarm screen opens even while you use the phone", onClick = { WakeAlarm.openOverlaySettings(ctx) },
                 )
                 ListRow("Test the alarm", subtitle = "Rings now as it will, for a minute", onClick = { WakeAlarm.test(ctx) })
+                ListRow("Test with the phone locked", subtitle = "Rings in 30 sec, so you can lock the phone first", onClick = {
+                    if (WakeAlarm.testIn(ctx, 30)) say?.show("Test ring in 30 sec. Lock the phone now.") else say?.show("Allow alarms first")
+                })
             }
 
             Section("To stop it", footer = "Lost the code? Hold the link on the alarm and type the number it shows. Emergency calls always work.") {

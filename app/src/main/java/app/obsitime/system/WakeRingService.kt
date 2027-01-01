@@ -70,9 +70,15 @@ class WakeRingService : Service() {
         /** The alarm ringing now, or null. The ring screen follows it and closes when it ends. */
         val ringing: StateFlow<Ringing?> = _ringing
 
-        fun start(context: Context, date: String, path: String, blockStart: Int, test: Boolean) {
+        /** When a ring was last asked for: the ring screen, opened at the same moment, waits this long for it. */
+        @Volatile var startAsked = 0L
+            private set
+
+        /** [shown]: the ring screen was opened already (by the alarm's own activity or the app), so not again. */
+        fun start(context: Context, date: String, path: String, blockStart: Int, test: Boolean, shown: Boolean = false) {
+            startAsked = System.currentTimeMillis()
             val i = Intent(context, WakeRingService::class.java).setAction(START)
-                .putExtra("date", date).putExtra("path", path).putExtra("block", blockStart).putExtra("test", test)
+                .putExtra("date", date).putExtra("path", path).putExtra("block", blockStart).putExtra("test", test).putExtra("shown", shown)
             runCatching { ContextCompat.startForegroundService(context, i) }
                 .onFailure { e ->
                     Log.w(TAG, "ring could not start: ${e.message}")
@@ -133,7 +139,7 @@ class WakeRingService : Service() {
         if (!ok) { _ringing.value = null; stopSelf(); return }
         // "Appear on top" allowed: the ring screen opens itself, over another app too, like a clock's. Without it the
         // full-screen notice opens it; when that is not allowed either, this is tried anyway and Android may block it.
-        if (WakeAlarm.canOverlay(this) || !WakeAlarm.ringScreenAllowed(this)) openRingScreen()
+        if (!intent.getBooleanExtra("shown", false) && (WakeAlarm.canOverlay(this) || !WakeAlarm.ringScreenAllowed(this))) openRingScreen()
         val limitMs = if (r.test) TEST_LIMIT_MS else p.wakeLimit.coerceIn(1, 120) * 60_000L
         wake = runCatching {
             getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ObsiTime:wake")?.apply { acquire(limitMs + 60_000L) }

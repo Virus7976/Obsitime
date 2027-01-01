@@ -252,24 +252,35 @@ object WakeAlarm {
     /**
      * setAlarmClock, only: an inexact alarm may not start the ring from the background, so it would never ring.
      * Without "Alarms and reminders" the wake alarm is off, and Settings › Alarm and one notice say so. False = not set.
+     *
+     * The operation stays a broadcast. An activity operation was tried: Android 15 blocks an alarm clock's
+     * activity from the background ("Background activity launch blocked", the system as sender does not lend its
+     * right), so only the full-screen notice or "Appear on top" can open the ring screen by itself.
      */
-    private fun at(context: Context, ms: Long, op: PendingIntent): Boolean {
+    private fun at(context: Context, ms: Long, date: String, snooze: Boolean, test: Boolean, rc: Int): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
         if (!canExact(context)) return false
-        return runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, showIntent(context)), op) }.isSuccess
+        return runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, showIntent(context)), ringIntent(context, date, snooze, test, rc)) }.isSuccess
     }
 
-    private fun schedule(context: Context, n: WakeNext) = at(context, n.at, ringIntent(context, n.date, snooze = false))
+    private fun schedule(context: Context, n: WakeNext) = at(context, n.at, n.date, snooze = false, test = false, rc = RC_RING)
 
     /** Snooze: ring again in [minutes], the same alarm, past the home and tracking checks. */
     fun snooze(context: Context, date: String, minutes: Int) =
-        at(context, System.currentTimeMillis() + minutes * 60_000L, ringIntent(context, date, snooze = true, rc = RC_SNOOZE))
+        at(context, System.currentTimeMillis() + minutes * 60_000L, date, snooze = true, test = false, rc = RC_SNOOZE)
 
     private fun cancel(context: Context, rc: Int) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val action = if (rc == RC_NOTICE) NOTICE else RING
         val pi = PendingIntent.getBroadcast(context, rc, Intent(context, WakeReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)
         pi?.let { runCatching { am.cancel(it) }; it.cancel() }
+    }
+
+    /** Opens the ring screen from the app while it is on screen, which Android allows with no permission. */
+    fun openRingScreen(context: Context) {
+        val i = Intent(context, app.obsitime.ui.WakeRingActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        runCatching { context.startActivity(i) }.onFailure { Log.w(TAG, "ring screen could not open: ${it.message}") }
     }
 
     // ------------------------------------------------------------ Words
@@ -447,21 +458,24 @@ object WakeAlarm {
     }
 
     /**
-     * Debug builds only (app.obsitime.debug.TestRing): a test ring in [seconds] through setAlarmClock, the same path
-     * as the morning's, so it can be checked with the app closed and the phone locked. A test ring writes nothing.
+     * A test ring in [seconds] through setAlarmClock, the same path as the morning's, so it can be checked with the
+     * app closed and the phone locked (Settings › Alarm › Test with the phone locked, and app.obsitime.debug.TestRing).
+     * A test ring writes nothing and leaves the real alarm as it is.
      */
     fun testIn(context: Context, seconds: Int): Boolean {
-        if (!app.obsitime.BuildConfig.DEBUG) return false
         val n = (context.applicationContext as? ObsiTimeApp)?.phone?.value?.wakeNext
-        val pi = ringIntent(context, n?.date ?: LocalDate.now().toString(), snooze = false, test = true, rc = RC_TEST)
-        return at(context, System.currentTimeMillis() + seconds.coerceAtLeast(1) * 1_000L, pi)
+        return at(context, System.currentTimeMillis() + seconds.coerceAtLeast(1) * 1_000L, n?.date ?: LocalDate.now().toString(), snooze = false, test = true, rc = RC_TEST)
     }
 
-    /** Settings › Alarm › Test: rings now the way it will in the morning, and stops on its own after a minute. */
+    /**
+     * Settings › Alarm › Test: rings now the way it will in the morning, and stops on its own after a minute. The app
+     * is on screen, so the ring screen opens from here at once, with no permission needed.
+     */
     fun test(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val n = app.phone.value.wakeNext
-        WakeRingService.start(app, n?.date ?: LocalDate.now().toString(), n?.path.orEmpty(), n?.blockStart ?: -1, test = true)
+        WakeRingService.start(app, n?.date ?: LocalDate.now().toString(), n?.path.orEmpty(), n?.blockStart ?: -1, test = true, shown = true)
+        openRingScreen(context)
     }
 }
 

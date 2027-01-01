@@ -86,9 +86,12 @@ class WakeRingActivity : ComponentActivity() {
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
-        if (WakeRingService.ringing.value == null) { finish(); return }
+        // Opened with the ring it starts at the same moment: that ring may not be in yet, so it waits a little.
+        if (WakeRingService.ringing.value == null && System.currentTimeMillis() - WakeRingService.startAsked > GRACE_MS) { finish(); return }
         setContent { TimeTheme { RingScreen(onGone = { finish() }) } }
     }
+
+    companion object { const val GRACE_MS = 5_000L }
 
     // The volume keys would quiet the alarm without waking you: they do nothing while it rings.
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
@@ -102,15 +105,27 @@ private fun RingScreen(onGone: () -> Unit) {
     val app = ctx.applicationContext as ObsiTimeApp
     val ring by WakeRingService.ringing.collectAsState()
     val phone by app.phone.state.collectAsState()
-    LaunchedEffect(ring) { if (ring == null) onGone() }
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(ring) {
+        if (ring != null) seen = true
+        else if (seen) onGone()
+        else { delay(WakeRingActivity.GRACE_MS); if (WakeRingService.ringing.value == null) onGone() }
+    }
     val r = ring ?: return
     BackHandler { }
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(1_000) } }
     var wrong by remember { mutableLongStateOf(0L) }
     val mission = WakeMission.effective(phone.wakeMission, phone.wakeCode)
+    // Stopped: the lock asks for the unlock, so you land in the phone (it never opens on its own at the ring).
+    fun stop() {
+        if (Build.VERSION.SDK_INT >= 27) (ctx as? android.app.Activity)?.let { a ->
+            runCatching { a.getSystemService(android.app.KeyguardManager::class.java)?.requestDismissKeyguard(a, null) }
+        }
+        WakeRingService.done(ctx)
+    }
     fun tryCode(kind: String, raw: String) {
-        if (WakeMission.matches(phone.wakeCode, kind, raw)) WakeRingService.done(ctx) else wrong = System.currentTimeMillis()
+        if (WakeMission.matches(phone.wakeCode, kind, raw)) stop() else wrong = System.currentTimeMillis()
     }
     val scheme = MaterialTheme.colorScheme
     Column(
@@ -148,7 +163,7 @@ private fun RingScreen(onGone: () -> Unit) {
                 Text(if (wrongShown) "That's not your tag" else "Tap your NFC tag to stop it", color = if (wrongShown) scheme.error else scheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 NfcProblem(state)
             }
-            else -> Button(onClick = { WakeRingService.done(ctx) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+            else -> Button(onClick = { stop() }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
                 Text(if (block != null && phone.wakeStartBlock && !r.test) "Stop and start $block" else "Stop", style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -159,7 +174,7 @@ private fun RingScreen(onGone: () -> Unit) {
                 Text("Snooze ${phone.wakeSnoozeMin} min" + if (left == 1) " (last one)" else "")
             }
         }
-        if (mission != WakeMission.BUTTON) LostCode(onStop = { WakeRingService.done(ctx) })
+        if (mission != WakeMission.BUTTON) LostCode(onStop = { stop() })
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = { emergency(ctx) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Emergency call") }
     }
