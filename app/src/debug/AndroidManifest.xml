@@ -5,5 +5,7 @@
         <receiver android:name=".debug.NoticeSamples" android:exported="true" />
         <!-- A test wake ring in N seconds through setAlarmClock: adb shell am broadcast -n app.obsitime/.debug.TestRing (extra int "in", seconds) -->
         <receiver android:name=".debug.TestRing" android:exported="true" />
+        <!-- The after-stop sheet on a made-up entry: adb shell am start -n app.obsitime/.debug.AskPreview (extra "steps": rate, details) -->
+        <activity android:name=".debug.AskPreview" android:exported="true" android:theme="@style/Theme.ObsiTime.Floating" />
     </application>
 </manifest>
