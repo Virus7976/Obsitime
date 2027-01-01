@@ -54,7 +54,7 @@ class RhythmTest {
     }
 
     /** Four Fridays tracked until about 01:00 (entries after midnight filed under Saturday). */
-    private fun lateFridays(n: Int = 4): List<app.obsi.core.time.Day> {
+    private fun lateFridays(n: Int = AwakeDays.MIN_TRACKED): List<app.obsi.core.time.Day> {
         val out = ArrayList<app.obsi.core.time.Day>()
         var fri = LocalDate.of(2027, 1, 29)
         repeat(n) {
@@ -219,4 +219,45 @@ class RhythmTest {
         } finally { Hm.h24 = true }
     }
 
+    // ------------------------------------------------------------ Many late weekdays: one offer
+
+    /** [weeks] weeks where [late] weekdays run to [until] (minutes past midnight of the next day). */
+    private fun lateNights(weeks: Int, late: Set<DayOfWeek>, until: Int): List<app.obsi.core.time.Day> {
+        val out = ArrayList<app.obsi.core.time.Day>()
+        val end = LocalDate.of(2027, 1, 31)
+        for (back in 1..weeks * 7) {
+            val d = end.minusDays(back.toLong())
+            val ds = d.toString()
+            val next = d.plusDays(1).toString()
+            if (d.dayOfWeek in late) {
+                out += day(ds, listOf(e(ds, "a$back", hm(20), hm(23, 59), "Games")))
+                out += day(next, listOf(e(next, "b$back", hm(0), until, "Games")))
+            } else out += day(ds, listOf(e(ds, "c$back", hm(18), hm(19), "Games")))
+        }
+        return out
+    }
+
+    @Test fun lateMostNightsIsOneEveryDayOffer() {
+        Hm.h24 = true
+        val today = LocalDate.of(2027, 2, 1)
+        val nights = lateNights(6, DayOfWeek.entries.toSet(), hm(0, 50))
+        val o = AwakeDays.evidence(nights, TimeSettings(), today, all, Locale.US)!!
+        assertEquals("awake-day:all", o.id)
+        assertEquals("awake", o.key)
+        assertEquals("You track until 00:50 most nights. Remind until 01:30?", o.text)
+        assertEquals("06:30-01:30", o.value)
+        val (field, next) = o.accept(TimeSettings())!!
+        assertEquals("awake" to "06:30-01:30", field to next.awake)
+        // Taken (or declined): the weekdays are not offered one by one after it.
+        assertNull(AwakeDays.evidence(nights, next, today, all))
+        // Three late weekdays stay one weekday offer each.
+        val three = AwakeDays.evidence(lateNights(6, setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), hm(0, 50)), TimeSettings(), today, all, Locale.US)!!
+        assertTrue(three.key, three.key.startsWith("awake-"))
+        assertTrue(AwakeDays.EVERY_DAY_MIN > 3)
+    }
+
+    @Test fun afewTrackedFridaysAreNotYetARule() {
+        // A rotating shift can look late on 3 of 4 Fridays; a weekday rule waits for MIN_TRACKED of them.
+        assertNull(AwakeDays.evidence(lateFridays(AwakeDays.MIN_TRACKED - 1), TimeSettings(), LocalDate.of(2027, 2, 1), all))
+    }
 }

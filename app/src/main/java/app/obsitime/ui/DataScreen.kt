@@ -399,7 +399,7 @@ private enum class ExportSpan(val label: String) {
 }
 
 private fun spanOf(s: ExportSpan, custom: DateSpan?): DateSpan {
-    val today = LocalDate.now()
+    val today = LocalDate.parse(todayYmd())
     val ymd = TimeDates.ymd(today)
     return when (s) {
         ExportSpan.All -> DateSpan.ALL
@@ -434,7 +434,7 @@ private fun RangeExportSheet(tools: DataTools, onDone: (String?) -> Unit) {
         SheetPages(page, onBack = { page = if (page == "formats" && span == ExportSpan.Custom) "dates" else null }, depth = { p -> when (p) { null -> 0; "dates" -> 1; else -> 2 } }) { p ->
             when (p) {
                 "dates" -> {
-                    val today = LocalDate.now()
+                    val today = LocalDate.parse(todayYmd())
                     fun ms(d: String?) = d?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
                     val picker = rememberDateRangePickerState(
                         initialSelectedStartDateMillis = ms(custom?.from) ?: ms(TimeDates.ymd(today.withDayOfMonth(1))),

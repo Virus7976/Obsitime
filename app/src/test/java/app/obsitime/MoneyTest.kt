@@ -1,5 +1,6 @@
 package app.obsitime
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimePaths
 import app.obsi.core.time.TimeShared
@@ -108,7 +109,7 @@ class MoneyTest {
     )
 
     @Test fun aReportWithNoRateShowsNoMoney() {
-        val s = TimeReport.summarize(week, "2026-12-14", "2026-12-20", clock = OffClock.Clock())
+        val s = TimeReport.summarize(week, "2026-12-14", "2026-12-20", clock = TimeOffClock.Clock())
         assertNull(s.amount)
         assertFalse(TimeReport.markdown(s, Locale.US).contains("Money"))
         assertFalse(TimeReport.lead(s).contains("billable"))
@@ -116,7 +117,7 @@ class MoneyTest {
 
     @Test fun aReportRoundsByPathAndAddsUp() {
         val r = rows(PathRow("Work", rate = 40.0))
-        val s = TimeReport.summarize(week, "2026-12-14", "2026-12-20", clock = OffClock.Clock(), rows = r, step = 15)
+        val s = TimeReport.summarize(week, "2026-12-14", "2026-12-20", clock = TimeOffClock.Clock(), rows = r, step = 15)
         // Work/Acme 8h 23m rounds to 8h 30m; School/Math 1h 7m to 1h 0m; the total adds those.
         assertEquals(hm(8, 30), s.byPath.first { it.name == "Work/Acme" }.minutes)
         assertEquals(hm(9, 30), s.total)

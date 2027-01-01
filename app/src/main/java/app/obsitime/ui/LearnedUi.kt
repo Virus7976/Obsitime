@@ -29,7 +29,10 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.RowAction
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.ASK_KIND
+import app.obsitime.data.Alongside
 import app.obsitime.data.AwakeDays
+import app.obsitime.data.DayStart
+import app.obsitime.data.PyramidOffers
 import app.obsitime.data.BreakNudge
 import app.obsitime.data.DayReview
 import app.obsitime.data.DayTemplates
@@ -98,18 +101,20 @@ fun rememberLearnedOffer(
     if (!enabled || !phone.setupTips || !s.vault || !s.loaded || history.isEmpty()) return null
     if (OfferSession.quiet(tick.value) || !OfferSession.mayShow(surface)) return null
     val date = TimeDates.parseYmd(today) ?: return null
-    val pick = remember(history, s.shared, s.rows, s.clock, phone.learned, phone.shortGone, phone.cachedShared, review, reviewDay, lowDay) {
+    val pick = remember(history, s.shared, s.rows, s.clock, s.tasks, phone.learned, phone.shortGone, phone.cachedShared, review, reviewDay, lowDay, path) {
         runCatching {
             val off: (String) -> Boolean = { s.clock.isOff(it) }
             val src = LearnedSetup.Sources(
                 date, history, s.shared, s.rows, s.clock, phone.shortGone,
                 runCatching { DayTemplates.parse(phone.cachedShared) }.getOrDefault(emptyList()),
                 review, reviewDay, WeekRules.current, { p -> s.rows[TimePaths.keyOf(p)]?.alongside == true },
+                tasks = s.tasks, focus = path,
             )
             val t = LearnedSetup.Today(
                 today, LearnedSetup.trackedDays(history, s.shared, date, off), LearnedSetup.firstUse(history, date),
                 tipsOn = phone.setupTips, learnFrom = s.shared.learnFrom?.let { TimeDates.ymd(it) }.orEmpty(),
                 lowDay = lowDay, shift = LearnedSetup.shift(history, s.shared, date, off),
+                elsewhere = LearnedSetup.shownElsewhere(s.shared, phone.learned, date),
             )
             LearnedSetup.pick(phone.learned, LearnedSetup.candidates(src), t, { s.shared.hasDeclined(it) })
         }.getOrNull()
@@ -120,6 +125,7 @@ fun rememberLearnedOffer(
         OfferSession.surface = surface
         if (pick.memory != phone.learned) app.phone.update { it.copy(learned = pick.memory) }
         pick.decline.forEach { app.tracker.declineOffer(it) }
+        app.tracker.offerShown(date)
     }
     return offer
 }
@@ -137,6 +143,10 @@ fun offerHome(o: SetupOffer): String {
         SetupOffer.FRESH_START -> "Learning from then on. In Settings › Storage"
         AwakeDays.KIND, BreakNudge.KIND -> "Set. In Settings › Reminders"
         MinEntry.KIND -> "Set. In Settings › Paths"
+        PyramidOffers.DAILY_TASK -> "Daily task added. In Paths › $leaf"
+        PyramidOffers.FLOOR -> "Minimum set. In Paths › $leaf"
+        DayStart.KIND -> "Day start set. In Settings › Plan"
+        Alongside.KIND -> "$leaf runs alongside. In Paths › $leaf"
         else -> "Set."
     }
 }
@@ -210,5 +220,5 @@ fun LearnedOfferRow(
     } }
 }
 
-/** Today as a date, for the Fresh start picker's default. */
-fun todayDate(): LocalDate = LocalDate.now()
+/** Today as a date (the logical day: Settings › Plan › Day starts at), for the Fresh start picker's default. */
+fun todayDate(): LocalDate = LocalDate.parse(todayYmd())

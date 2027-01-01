@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.time.Entry
 import app.obsi.core.time.PathRow
@@ -72,7 +73,7 @@ object TimeReport {
      * Paths go through [resolve] (old names count under their new ones).
      */
     fun summarize(
-        entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }, clock: OffClock.Clock = OffClock.current,
+        entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }, clock: TimeOffClock.Clock = OffClock.current,
         rows: Map<String, PathRow> = emptyMap(), step: Int = 1,
     ): Summary {
         val done = entries.filter { it.end != null && (from == null || it.date >= from) && (to == null || it.date <= to) }

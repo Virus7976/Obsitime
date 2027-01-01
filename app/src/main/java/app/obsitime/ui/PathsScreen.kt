@@ -7,7 +7,6 @@ import app.obsi.core.time.DailyTask
 import app.obsi.core.time.DailyTasks
 import app.obsitime.data.Pyramid
 import app.obsitime.data.PyramidOffers
-import app.obsitime.data.OfferDay
 import app.obsitime.data.SetupOffer
 import app.obsi.core.ui.rememberSheetOrigin
 import app.obsi.core.ui.sheetOrigin
@@ -130,7 +129,7 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     val phone by app.phone.state.collectAsState()
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
-    val todayStr = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
+    val todayStr = s.today?.date ?: todayYmd()
     val weekRange = Ranges.of("week", todayStr)
     val week = rememberDays(weekRange.from, minOf(weekRange.to, s.today?.date ?: weekRange.to)).orEmpty()
     val totals = remember(week) { HashMap<String, Int>().also { m -> week.forEach { d -> d.rolled.forEach { (k, v) -> m[k] = (m[k] ?: 0) + v } } } }
@@ -394,7 +393,7 @@ private enum class PPage { Main, Rename, Keywords, Colour, Goal, Rate, Aim, Step
 @Composable
 private fun PathDetails(path: String, asks: Boolean, offClock: Boolean, onAsk: (Boolean) -> Unit) {
     val s by (LocalContext.current.applicationContext as ObsiTimeApp).tracker.state.collectAsState()
-    val today = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
+    val today = s.today?.date ?: todayYmd()
     val days = rememberDays(TimeDates.addDays(today, -27), today).orEmpty()
     val total = remember(days, path) { days.sumOf { it.rolled[TimePaths.keyOf(path)] ?: 0 } }
     // Round times (when it covers Review and path pages) and money, when this path or one under it has a rate.
@@ -507,8 +506,6 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                     PathPyramid(path, say, onAim = { page = PPage.Aim }, onSteps = { page = PPage.Steps }, onTask = { t -> taskSheet = t to true })
                     // Details pay off here: this path's time by tag, and what you wrote lately.
                     PathDetails(path, s.asks(path), s.offClock(path), onAsk = { on -> app.tracker.setAsk(path, on) })
-                    // Learned setup, at the foot of the page: an offer about this path only, when one may show today.
-                    LearnedOfferRow(OfferSurface.PATH, say, path = path, modifier = Modifier.padding(top = Space.m))
                 }
                 PPage.Rename -> TextStep("Rename or merge", initial = path, placeholder = "New path", saveLabel = "Rename", onBack = { page = PPage.Main }) { t ->
                     val to = TimePaths.cleanPath(t)

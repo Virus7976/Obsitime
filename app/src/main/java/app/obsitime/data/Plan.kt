@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Day
 import app.obsi.core.time.Lines
 import app.obsi.core.time.PathRow
@@ -219,7 +220,7 @@ object Plan {
         val percent: Int? get() = if (planned > 0) Math.round(done * 100.0 / planned).toInt() else null
     }
 
-    fun score(plan: List<Item>, day: Day?, clock: OffClock.Clock = OffClock.current, rows: Map<String, PathRow> = CountsFor.rows): Score {
+    fun score(plan: List<Item>, day: Day?, clock: TimeOffClock.Clock = OffClock.current, rows: Map<String, PathRow> = CountsFor.rows): Score {
         var planned = 0; var done = 0; var critical = 0; var criticalDone = 0
         for (p in plan) {
             // Off the clock (a Sleep block): on the plan, but never in how much of it was kept.

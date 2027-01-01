@@ -111,7 +111,6 @@ import app.obsitime.data.Plan
 import app.obsitime.data.Pyramid
 import app.obsitime.data.PyramidOffers
 import app.obsitime.data.SetupOffer
-import app.obsitime.data.OfferDay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -718,48 +717,24 @@ internal fun dropTint(on: Boolean): Color = if (on) MaterialTheme.colorScheme.pr
 
 /**
  * On a path's page: the aim it serves, its daily tasks, the steps it counts (a funnel: Applied › Interview ›
- * Offer) and its floor (the lowest, average and best of the last four weeks). Two learned offers sit on their own
- * rows here, one a day at most: make a habit a daily task, or make the lowest week the minimum.
+ * Offer) and its floor (the lowest, average and best of the last four weeks). The page's one learned offer sits
+ * here too ([LearnedOfferRow]): make a habit a daily task, make the lowest week the minimum, or anything else about it.
  */
 @Composable
 fun PathPyramid(path: String, say: Say, onAim: () -> Unit, onSteps: () -> Unit, onTask: (DailyTask?) -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
-    val phone by app.phone.state.collectAsState()
     val key = TimePaths.keyOf(path)
     val todayStr = s.today?.date ?: todayYmd()
     val today = LocalDate.parse(todayStr)
     val aim = Aims.aimOf(s.aims, path)
     val tasks = s.tasks.filter { it.path.isNotEmpty() && TimePaths.keyOf(it.path) == key }
     val steps = s.funnels[key]
-    // Five weeks back covers the floor's four whole weeks and the habit's seven days.
+    // Five weeks back covers the floor's four whole weeks.
     val from = TimeDates.ymd(PyramidOffers.weekStartOf(today, s.shared.weekStart).minusDays(PyramidOffers.FLOOR_WEEKS * 7L))
     val days = rememberDays(from, todayStr).orEmpty()
     val byDate = remember(days) { days.associateBy { it.date } }
     val spread = remember(byDate, key, s.shared.weekStart) { runCatching { PyramidOffers.weekSpread(path, today, s.shared.weekStart) { byDate[it] } }.getOrNull() }
-    var accepted by remember { mutableStateOf<SetupOffer?>(null) }
-    val row = s.rows[key]
-    val candidate = remember(byDate, s.tasks, s.shared.declinedOffers, row, spread, accepted) {
-        if (accepted != null || !s.vault) null else runCatching {
-            PyramidOffers.dailyTask(days.filter { d -> d.entries.any { TimePaths.isUnder(it.shown, path) } }, todayStr, s.tasks, { s.offClock(it) }, { s.shared.hasDeclined(it) })
-                ?.takeIf { TimePaths.keyOf(it.path) == key }
-                ?: PyramidOffers.floor(path, spread, row, s.offClock(path), { s.shared.hasDeclined(it) })
-        }.getOrNull()
-    }
-    val tracked = remember(days) { days.count { it.total > 0 } }
-    val seen = OfferDay.Seen(phone.offerDate, phone.offerId, phone.offerShows)
-    val decision = candidate?.let { OfferDay.decide(seen, todayStr, it.id, tracked, lowDay = (s.rating?.rating ?: 5) <= 2) }
-    val offer = candidate?.takeIf { decision?.first == OfferDay.Decision.SHOW }
-    androidx.compose.runtime.LaunchedEffect(candidate?.id, decision?.first) {
-        val (d, next) = decision ?: return@LaunchedEffect
-        when (d) {
-            OfferDay.Decision.SHOW -> if (next != seen) app.phone.update { it.copy(offerDate = next.date, offerId = next.id, offerShows = next.shows) }
-            OfferDay.Decision.DECLINE -> candidate?.let { app.tracker.declineOffer(it.id) }
-            OfferDay.Decision.HIDE -> {}
-        }
-    }
-    androidx.compose.runtime.LaunchedEffect(accepted) { if (accepted != null) { kotlinx.coroutines.delay(10_000); accepted = null } }
-
     GroupLabel("Pyramid")
     GroupCard {
         ListRow(
@@ -771,24 +746,9 @@ fun PathPyramid(path: String, say: Say, onAim: () -> Unit, onSteps: () -> Unit, 
         if (s.vault) AddRow("Daily task") { onTask(null) }
         ListRow("Steps", icon = Icons.Rounded.FilterList, subtitle = steps?.joinToString(" › ") ?: "Count steps, like Applied › Interview › Offer", onClick = onSteps)
         spread?.takeIf { it.days > 0 && it.best > 0 }?.let { sp -> ListRow("Weeks", icon = Icons.Rounded.Insights, subtitle = PyramidOffers.spreadWords(sp), value = "${sp.days} of ${PyramidOffers.FLOOR_WEEKS}") }
-        offer?.let { o ->
-            ListRow(o.text, trailing = {
-                RowAction("Yes", {
-                    app.tracker.scope.launch {
-                        runCatching { app.tracker.acceptPyramidOffer(o) }.onSuccess { accepted = o }.onFailure { say.show(short(it, "Not saved")) }
-                    }
-                })
-                RowAction("Not now", { app.tracker.declineOffer(o.id) })
-            })
-        }
-        accepted?.let { o ->
-            ListRow("Done.", trailing = {
-                RowAction("Undo", {
-                    app.tracker.scope.launch { runCatching { app.tracker.undoPyramidOffer(o) }; app.tracker.declineOffer(o.id) }
-                    accepted = null
-                })
-            })
-        }
+        // Learned setup: the one offer about this path, when one may show today (a habit as a daily task, the
+        // floor as a minimum, or any other kind about it), through the same engine as everywhere else.
+        LearnedOfferRow(OfferSurface.PATH, say, path = path, card = false)
     }
 }
 

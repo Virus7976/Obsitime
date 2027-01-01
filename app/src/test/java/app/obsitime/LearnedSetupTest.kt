@@ -1,5 +1,6 @@
 package app.obsitime
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Day
 import app.obsi.core.time.Entry
 import app.obsi.core.time.PathRow
@@ -167,18 +168,18 @@ class LearnedSetupTest {
 
     @Test fun offTheClockNeedsFiveNightsAndSkipsSleepAndImports() {
         val bed = build(14) { d, i -> listOf(e(d, "b$i", hm(23), hm(31), "Bed")) }
-        val o = OffClock.evidence(bed, OffClock.Clock(), TimeSettings(), today)!!
+        val o = OffClock.evidence(bed, TimeOffClock.Clock(), TimeSettings(), today)!!
         assertEquals("off-the-clock:bed", o.id)
         assertEquals("Bed ran overnight 14 times. Leave it out of totals?", o.text)
-        assertNull(OffClock.evidence(bed, OffClock.Clock(mapOf("bed" to false)), TimeSettings(), today))
-        assertNull(OffClock.evidence(build(4) { d, i -> listOf(e(d, "b$i", hm(23), hm(31), "Bed")) }, OffClock.Clock(), TimeSettings(), today))
+        assertNull(OffClock.evidence(bed, TimeOffClock.Clock(mapOf("bed" to false)), TimeSettings(), today))
+        assertNull(OffClock.evidence(build(4) { d, i -> listOf(e(d, "b$i", hm(23), hm(31), "Bed")) }, TimeOffClock.Clock(), TimeSettings(), today))
         val imported = build(14) { d, i -> listOf(e(d, "b$i", hm(23), hm(31), "Bed", device = "import")) }
-        assertNull(OffClock.evidence(imported, OffClock.Clock(), TimeSettings(), today))
+        assertNull(OffClock.evidence(imported, TimeOffClock.Clock(), TimeSettings(), today))
         // A night shift beside tracked Sleep is not sleep.
         val shift = build(14) { d, i -> listOf(e(d, "s$i", hm(8), hm(15), "Sleep"), e(d, "w$i", hm(19), hm(31), "Work")) }
-        assertNull(OffClock.evidence(shift, OffClock.Clock(), TimeSettings(), today))
+        assertNull(OffClock.evidence(shift, TimeOffClock.Clock(), TimeSettings(), today))
         // Fresh start: only nights from learn-from on.
-        assertNull(OffClock.evidence(bed, OffClock.Clock(), TimeSettings(learnFrom = today.minusDays(3)), today))
+        assertNull(OffClock.evidence(bed, TimeOffClock.Clock(), TimeSettings(learnFrom = today.minusDays(3)), today))
     }
 
     @Test fun alwaysAskWhenMostEntriesHaveNotes() {
@@ -246,5 +247,35 @@ class LearnedSetupTest {
         val c = LearnedSetup.candidates(LearnedSetup.Sources(today, days, TimeSettings(), locale = Locale.US))
         assertTrue(c.map { it.kind }.toString(), c.map { it.kind }.containsAll(listOf("off-the-clock", "ask", "goal", "template", "break-after")))
         c.forEach { assertTrue(it.text, LearnedSetup.wordsOk(it.text)) }
+    }
+
+    // ------------------------------------------------------------ One offer a day between ObsiTime and Hours
+
+    @Test fun anOfferShownElsewhereTodayMeansNoneHere() {
+        val today = LocalDate.parse(day(0))
+        val hours = TimeSettings(offerShown = today)
+        assertTrue(LearnedSetup.shownElsewhere(hours, LearnedMemory(), today))
+        assertFalse(LearnedSetup.shownElsewhere(TimeSettings(offerShown = today.minusDays(1)), LearnedMemory(), today))
+        val c = listOf(offer("goal:a"))
+        assertNull(LearnedSetup.pick(LearnedMemory(), c, t(0).copy(elsewhere = true), none).offer)
+        // Shown here first today: the same one stays (offer-shown says today because of this phone).
+        val p = LearnedSetup.pick(LearnedMemory(), c, t(0), none)
+        assertFalse(LearnedSetup.shownElsewhere(hours, p.memory, today))
+    }
+
+    @Test fun aDailyTaskNeedsAHabitOfTheWeeks() {
+        // Four on, four off: half the days, never a daily task.
+        val shift = build(21) { d, i -> if (i % 8 < 4) listOf(e(d, "w$i", hm(19), hm(23), "Work")) else listOf(e(d, "f$i", hm(12), hm(13), "Family")) }
+        assertFalse(LearnedSetup.habitHolds(shift, "Work", today))
+        val reading = build(21) { d, i -> listOfNotNull(e(d, "r$i", hm(21), hm(21, 40), "Reading").takeIf { i % 7 != 3 }, e(d, "x$i", hm(9), hm(10), "Work").takeIf { i % 3 == 0 }) }
+        assertTrue(LearnedSetup.habitHolds(reading, "Reading", today))
+        val src = LearnedSetup.Sources(today, reading, TimeSettings(), locale = Locale.US)
+        val o = LearnedSetup.candidates(src).first { it.kind == "daily-task" }
+        assertEquals("daily-task:Reading", o.id)
+        assertTrue(o.text, o.text.startsWith("Reading on 6 of 7 evenings"))
+        // A daily task on it already: no offer; with it, the floor may come on its path.
+        val task = app.obsi.core.time.DailyTask("Reading", "Reading", app.obsi.core.time.Repeat.EVERY_DAY)
+        val withTask = LearnedSetup.candidates(LearnedSetup.Sources(today, reading, TimeSettings(), locale = Locale.US, tasks = listOf(task)))
+        assertTrue(withTask.none { it.kind == "daily-task" })
     }
 }

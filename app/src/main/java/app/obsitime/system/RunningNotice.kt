@@ -40,10 +40,10 @@ object RunningNotice {
      * (GoalNow.runningLine, "1h goal at 10:35"). Both stay true while the run goes on; with the plan line, "earlier
      * today" is left out so the line stays short.
      */
-    fun text(run: DayEntry, earlier: Int, goal: String? = null, plan: String? = null, oneThing: String? = null): String {
+    fun text(run: DayEntry, earlier: Int, goal: String? = null, plan: String? = null, oneThing: String? = null, clock: (Int) -> String = { Hm.of(it) }): String {
         val note = run.note.trim().replace(Regex("""\s+"""), " ")
         val base = if (note.isNotEmpty()) note else {
-            val since = "Since ${Hm.of(run.start)}"
+            val since = "Since ${clock(run.start)}"
             if (earlier > 0 && plan.isNullOrBlank()) "$since · ${TimeDates.duration(earlier)} earlier today" else since
         }
         // The one thing leads: it is what makes the day good ("The one thing · 40m in").
@@ -131,7 +131,7 @@ object RunningNotice {
             .setContentIntent(open)
         val b = timer()
             .setContentTitle(run.shown)
-            .setContentText(breakLine?.takeIf { it.isNotBlank() } ?: text(run, earlier, goal, plan, oneThing))
+            .setContentText(breakLine?.takeIf { it.isNotBlank() } ?: text(run, earlier, goal, plan, oneThing, TimeActions.phoneClock(context)))
             .setVisibility(if (hidden) Notification.VISIBILITY_SECRET else if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())

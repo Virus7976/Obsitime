@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Day
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimeDates
@@ -80,7 +81,7 @@ object Money {
      * Minutes per full path (as shown, old names resolved) over [days], leaving out off-the-clock time, as
      * Review counts it. Keys keep the first way a path was written.
      */
-    fun byPath(days: List<Day>, clock: OffClock.Clock = OffClock.current): Map<String, Int> {
+    fun byPath(days: List<Day>, clock: TimeOffClock.Clock = OffClock.current): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
         val names = HashMap<String, String>()
         for (d in days) for (e in d.entries) {

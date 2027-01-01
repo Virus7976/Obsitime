@@ -1,6 +1,6 @@
 package app.obsitime.system
 
-import app.obsitime.data.Hm
+import app.obsi.core.time.notify.TimeActions
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -41,7 +41,7 @@ class TimeTile : TileService() {
         if (run != null) {
             tile.state = Tile.STATE_ACTIVE
             tile.label = if (hide) "Tracking" else TimePaths.leafOf(run.shown).ifEmpty { run.shown }
-            if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "since ${Hm.of(run.start)}"
+            if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "since ${TimeActions.phoneClock(this)(run.start)}"
             tile.contentDescription = if (hide) "Tracking. Tap to stop." else "Tracking ${run.shown}. Tap to stop."
         } else {
             val last = if (app.phone.value.tileStartsLast && !hide) lastPath(app) else null

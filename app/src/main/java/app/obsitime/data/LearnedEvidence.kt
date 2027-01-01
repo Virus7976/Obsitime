@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.PathRow
@@ -53,7 +54,7 @@ internal fun nightOf(date: String, e: DayEntry): Pair<String, Int> {
  * you already track an off-the-clock path on [LearnedSetup.MIN_DAYS] days or more: your sleep is there, so what
  * runs overnight beside it is a night shift, not sleep.
  */
-fun OffClock.evidence(days: List<Day>, clock: OffClock.Clock, s: TimeSettings, today: LocalDate): SetupOffer? {
+fun OffClock.evidence(days: List<Day>, clock: TimeOffClock.Clock, s: TimeSettings, today: LocalDate): SetupOffer? {
     val from = today.minusDays(LearnedSetup.WINDOW_DAYS.toLong())
     val nights = HashMap<String, MutableSet<String>>()
     val seen = HashMap<String, MutableSet<String>>()

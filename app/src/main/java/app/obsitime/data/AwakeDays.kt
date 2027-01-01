@@ -59,18 +59,30 @@ object AwakeDays {
     }
 
     /**
+     * A weekday rule needs at least this many of that weekday tracked in the window (of six), not just [MIN_DAYS]:
+     * early on, a rotating shift can look late on three of four Fridays by chance.
+     */
+    const val MIN_TRACKED = 5
+
+    /** This many weekdays late the same way make one "every day" offer on the usual hours (`awake`), not one a day. */
+    const val EVERY_DAY_MIN = 4
+    /** The id of the "every day" offer. */
+    const val EVERY_DAY = "all"
+    /** The "every day" offer ends reminders this long after the usual latest time, so a late session is still reminded. */
+    const val EVERY_DAY_MARGIN = 30
+
+    /**
      * "4 Fridays ran to 01:00. Move Friday's hours?": one weekday where tracking keeps going well past its
-     * awake end on most of the last four of it, so reminders stop too early there. Yes sets that day's hours to end
-     * at the usual latest time, rounded up to the half hour. Null without strong evidence, when that day already
-     * ends that late, or when declined.
+     * awake end on most of the last six of it, so reminders stop too early there. Yes sets that day's hours to end
+     * at the usual latest time, rounded up to the half hour. When [EVERY_DAY_MIN] or more weekdays run late like
+     * that, one offer on the usual hours instead: "You track until 00:50 most nights. Remind until 01:30?". Null
+     * without strong evidence, when that day already ends that late, or when declined.
      */
     fun evidence(days: List<Day>, s: TimeSettings, today: LocalDate, counts: (DayEntry) -> Boolean, locale: Locale = Locale.getDefault()): SetupOffer? {
         val byDate = days.associateBy { it.date }
-        var best: SetupOffer? = null
-        var bestDays = 0
+        // Each weekday that runs late: its late nights (latest minute each).
+        val late = LinkedHashMap<DayOfWeek, List<Int>>()
         for (dow in DayOfWeek.entries) {
-            val id = "$KIND:${dow.getDisplayName(TextStyle.SHORT, Locale.ROOT).lowercase()}"
-            if (s.hasDeclined(id)) continue
             val lates = ArrayList<Int>()
             var tracked = 0
             for (back in 1..WINDOW_DAYS) {
@@ -80,7 +92,15 @@ object AwakeDays {
                 tracked++
                 if (last >= endOf(s, d) + LATE_BY) lates += last
             }
-            if (lates.size < MIN_DAYS || lates.size < tracked * MIN_SHARE || lates.size <= bestDays) continue
+            if (tracked < MIN_TRACKED || lates.size < MIN_DAYS || lates.size < tracked * MIN_SHARE) continue
+            late[dow] = lates
+        }
+        if (late.size >= EVERY_DAY_MIN) everyDay(late, s, today)?.let { return it }
+        var best: SetupOffer? = null
+        var bestDays = 0
+        for ((dow, lates) in late) {
+            val id = "$KIND:${dow.getDisplayName(TextStyle.SHORT, Locale.ROOT).lowercase()}"
+            if (s.hasDeclined(id) || lates.size <= bestDays) continue
             val until = roundUp(lates.sorted()[lates.size / 2])
             val (start, _) = s.awakeRange(today.with(java.time.temporal.TemporalAdjusters.nextOrSame(dow)))
             val clock = TimeDates.hhmm(until)
@@ -93,6 +113,24 @@ object AwakeDays {
             bestDays = lates.size
         }
         return best
+    }
+
+    /** The one offer for many late weekdays: the usual `awake` hours end [EVERY_DAY_MARGIN] after the usual latest time. */
+    private fun everyDay(late: Map<DayOfWeek, List<Int>>, s: TimeSettings, today: LocalDate): SetupOffer? {
+        val id = "$KIND:$EVERY_DAY"
+        if (s.hasDeclined(id)) return null
+        val all = late.values.flatten().sorted()
+        val usual = all[all.size / 2]
+        val until = (roundUp(usual) + EVERY_DAY_MARGIN).coerceAtMost(TimeDates.DAY + 210)
+        val (start, end) = app.obsi.core.time.TimeShared.awakeMinutes(s.awake)
+        val endNow = if (end < start) TimeDates.DAY + end else end
+        if (endNow >= until) return null
+        // Evidence: the late nights of the weekdays that ran late, at most the window's days.
+        val n = late.values.sumOf { it.size }
+        return SetupOffer(
+            id, KIND, "You track until ${Hm.of(usual)} most nights. Remind until ${Hm.of(until)}?",
+            key = "awake", value = "${TimeDates.hhmm(start)}-${TimeDates.hhmm(until)}", days = n,
+        )
     }
 
     /** The awake end of [date] in minutes from its midnight; past midnight (a wrapped range) it is over 1440. */

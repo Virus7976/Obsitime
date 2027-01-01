@@ -1,5 +1,7 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
+import app.obsi.core.time.DailyTask
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
 import app.obsi.core.time.PathRow
@@ -63,7 +65,7 @@ data class LearnedMemory(
  *   same path or setting ([OfferLog.group]) for [GROUP_MUTE_DAYS].
  * - Set, then removed by hand (or undone at once) = a strong No. Already set by hand = never offered (each
  *   evidence function checks).
- * - [NO_STREAK_STOP] No in a row: offers rest for [NO_STREAK_REST_DAYS] (Setup tips Off is for good).
+ * - [NO_STREAK_STOP] No in a row, or only No for [ALL_NO_DAYS]: offers rest for [NO_STREAK_REST_DAYS] (Setup tips Off is for good).
  * - A life change (the path mix moved more than [LIFE_SHIFT] against the 4 weeks before) pauses offers for
  *   [LIFE_PAUSE_DAYS] days, and the Fresh start offer comes first after it.
  * - Evidence is checked again on the day it shows; gone = dropped silently (not a No).
@@ -93,6 +95,11 @@ object LearnedSetup {
     /** This many No in a row (no Yes between) and offers rest for [NO_STREAK_REST_DAYS]: you do not want them. */
     const val NO_STREAK_STOP = 4
     const val NO_STREAK_REST_DAYS = 365
+    /**
+     * Only No (at least [KIND_NO_TO_MUTE] of them, never a Yes) for this many days since the first: offers rest for
+     * [NO_STREAK_REST_DAYS] too, even when sparse offers never make [NO_STREAK_STOP] in a row.
+     */
+    const val ALL_NO_DAYS = 60
 
     /** Evidence: at least this many separate days… */
     const val MIN_DAYS = 3
@@ -128,8 +135,8 @@ object LearnedSetup {
 
     /** When two offers are as strong, the one that saves more daily work goes first. */
     val KIND_ORDER = listOf(
-        SetupOffer.FRESH_START, OFF_CLOCK_KIND, SetupOffer.COUNTS_FOR, GOAL_KIND, TEMPLATE_KIND, ASK_KIND,
-        AwakeDays.KIND, BreakNudge.KIND, MinEntry.KIND, SetupOffer.DAYS_OFF,
+        SetupOffer.FRESH_START, OFF_CLOCK_KIND, SetupOffer.COUNTS_FOR, GOAL_KIND, PyramidOffers.DAILY_TASK, TEMPLATE_KIND, ASK_KIND,
+        DayStart.KIND, AwakeDays.KIND, Alongside.KIND, BreakNudge.KIND, MinEntry.KIND, SetupOffer.DAYS_OFF, PyramidOffers.FLOOR,
     )
 
     const val YES = "yes"
@@ -190,7 +197,7 @@ object LearnedSetup {
         val days: List<Day>,
         val s: TimeSettings,
         val rows: Map<String, PathRow> = emptyMap(),
-        val clock: OffClock.Clock = OffClock.Clock(),
+        val clock: TimeOffClock.Clock = TimeOffClock.Clock(),
         val shortGone: List<String> = emptyList(),
         val templates: List<DayTemplates.Template> = emptyList(),
         val review: List<DayReview.Block> = emptyList(),
@@ -198,6 +205,10 @@ object LearnedSetup {
         val week: WeekRules.Rules? = null,
         val alongside: (String) -> Boolean = { false },
         val locale: Locale = Locale.getDefault(),
+        /** The daily tasks (the pyramid's): a habit already a task is never offered, and the floor looks at their paths. */
+        val tasks: List<DailyTask> = emptyList(),
+        /** The path whose page is open: its floor may be offered there even with no daily task on it. */
+        val focus: String? = null,
     )
 
     /** Every offer whose evidence holds now, one per kind at most. A rule that throws is left out, never a crash. */
@@ -207,6 +218,7 @@ object LearnedSetup {
         val ymd = today.toString()
         val days = learnable(src.days, s, today)
         val off: (String) -> Boolean = { src.clock.isOff(it) }
+        val counts: (DayEntry) -> Boolean = { e -> !src.clock.isOff(e) }
         val declined: (String) -> Boolean = { s.hasDeclined(it) }
         val rules = listOf<() -> SetupOffer?>(
             { src.review.firstNotNullOfOrNull { b -> CountsFor.evidence(b, src.reviewDay, src.rows, off, declined) } },
@@ -219,8 +231,46 @@ object LearnedSetup {
             { Details.evidence(days, s, src.rows, off, today) },
             { DayTemplates.evidence(days, src.templates, s, off, today, src.locale) },
             { Goals.evidence(days, s, src.rows, off, today) },
+            // A habit that holds this week and over the whole window, so a rotation or a lucky week is not a daily task.
+            { PyramidOffers.dailyTask(days, ymd, src.tasks, off) { id -> declined(id) || (id.startsWith(PyramidOffers.DAILY_TASK + ":") && !habitHolds(days, id.substringAfter(':'), today)) } },
+            { floor(days, src, off, declined) },
+            { DayStart.evidence(days, s, today, counts) },
+            { Alongside.evidence(days, s, today, src.rows, counts) },
         )
         return rules.mapNotNull { r -> runCatching { r() }.getOrNull() }.filter { wordsOk(it.text) }
+    }
+
+    /**
+     * True when [path] was done (at least [PyramidOffers.HABIT_MIN] minutes) on [MIN_SHARE] of the days tracked in
+     * the last [WINDOW_DAYS]: a daily task must be a habit of the weeks, not one good week. A 4-on 4-off shift is half.
+     */
+    fun habitHolds(days: List<Day>, path: String, today: LocalDate): Boolean {
+        val from = today.minusDays(WINDOW_DAYS.toLong()).toString()
+        val to = today.toString()
+        val window = days.filter { d -> d.date >= from && d.date < to && d.entries.any { it.min > 0 } }
+        if (window.size < MIN_DAYS) return false
+        val k = TimePaths.keyOf(path)
+        val hit = window.count { d -> d.entries.filter { TimePaths.keyOf(it.shown) == k }.sumOf { it.min } >= PyramidOffers.HABIT_MIN }
+        return hit >= window.size * MIN_SHARE
+    }
+
+    /**
+     * The floor offer ([PyramidOffers.floor]) for the paths of the pyramid: those with a daily task, and the path
+     * whose page is open. Of those, the one with the most tracked days. Its evidence counts the days the path was
+     * tracked in the [PyramidOffers.FLOOR_WEEKS] weeks (not every day of them), so it ranks fairly beside the others.
+     */
+    private fun floor(days: List<Day>, src: Sources, off: (String) -> Boolean, declined: (String) -> Boolean): SetupOffer? {
+        val paths = (src.tasks.map { it.path } + listOfNotNull(src.focus)).filter { it.isNotBlank() }.distinctBy { TimePaths.keyOf(it) }
+        if (paths.isEmpty()) return null
+        val byDate = days.associateBy { it.date }
+        val weekFrom = PyramidOffers.weekStartOf(src.today, src.s.weekStart)
+        val from = weekFrom.minusDays(PyramidOffers.FLOOR_WEEKS * 7L).toString()
+        return paths.mapNotNull { p ->
+            val spread = PyramidOffers.weekSpread(p, src.today, src.s.weekStart) { byDate[it] }
+            val o = PyramidOffers.floor(p, spread, src.rows[TimePaths.keyOf(p)], off(p), declined) ?: return@mapNotNull null
+            val tracked = days.count { d -> d.date >= from && d.date < weekFrom.toString() && d.entries.any { TimePaths.isUnder(it.shown, p) && it.min > 0 } }
+            o.copy(days = tracked)
+        }.maxByOrNull { it.days }
     }
 
     // ------------------------------------------------------------ Life change
@@ -285,7 +335,17 @@ object LearnedSetup {
         val learnFrom: String = "",
         val lowDay: Boolean = false,
         val shift: Double? = null,
+        /** Hours (or another device) showed an offer today already (core `offer-shown`, [shownElsewhere]). */
+        val elsewhere: Boolean = false,
     )
+
+    /**
+     * True when an offer was shown today on another app or device (the shared `offer-shown` is today) and not by
+     * this phone (nothing in [m] showed today): then this phone shows none, so ObsiTime and Hours never both offer
+     * on one day.
+     */
+    fun shownElsewhere(s: TimeSettings, m: LearnedMemory, today: LocalDate): Boolean =
+        !s.mayOffer(today) && m.log.none { it.last == today.toString() }
 
     /** The offer to show now (or null), the memory to keep, and offer ids to add to `declined-offers` (strong No). */
     data class Pick(val offer: SetupOffer?, val memory: LearnedMemory, val decline: List<String> = emptyList())
@@ -360,6 +420,8 @@ object LearnedSetup {
         val answered = live.filter { it.answered.isNotEmpty() && it.answer != DROPPED }.sortedBy { it.answered }
         val streak = answered.takeLastWhile { it.answer in NO_LIKE }
         if (streak.size >= NO_STREAK_STOP && days(streak.last().answered, today) < NO_STREAK_REST_DAYS) return false
+        if (answered.size >= KIND_NO_TO_MUTE && answered.none { it.answer == YES } && days(answered.first().answered, today) >= ALL_NO_DAYS &&
+            days(answered.last().answered, today) < NO_STREAK_REST_DAYS) return false
         val level = level(live)
         if (level > 0) {
             val lastNo = live.filter { it.answer in NO_LIKE }.maxOfOrNull { it.answered } ?: return true
@@ -379,7 +441,7 @@ object LearnedSetup {
     fun pick(m0: LearnedMemory, candidates: List<SetupOffer>, t: Today, declined: (String) -> Boolean, locale: Locale = Locale.getDefault()): Pick {
         val today = t.date
         var m = settle(m0, today)
-        if (!t.tipsOn) return Pick(null, m)
+        if (!t.tipsOn || t.elsewhere) return Pick(null, m)
         val decline = ArrayList<String>()
 
         // A big change in your days: quiet for a while, then Fresh start first.

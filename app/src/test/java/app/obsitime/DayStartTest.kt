@@ -167,4 +167,12 @@ class DayStartTest {
         assertTrue(SetupOffer("x", "day-starts", "", key = "day-starts", value = "9:00").accept(TimeShared.DEFAULT)!!.second.dayStarts == "09:00")
         assertTrue(PathRow.empty("x").alongside.not())
     }
+
+    @Test fun aNightShiftPastFourIsNoEvidence() {
+        val dates = listOf("2027-03-15", "2027-03-16", "2027-03-17", "2027-03-18")
+        // 19:00 to 07:00: a 04:00 day start would cut it in two.
+        val shift = days(dates, dates.map { night(it, hm(19), hm(24) + hm(7), "Work") })
+        assertNull(DayStart.evidence(shift, TimeShared.DEFAULT, today) { true })
+        assertEquals(hm(4), DayStart.ENDS_BY)
+    }
 }

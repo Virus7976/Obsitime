@@ -1,5 +1,6 @@
 package app.obsitime
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.time.Entry
 import app.obsitime.data.DataTools
@@ -32,7 +33,7 @@ class TimeReportTest {
     private val resolve: (String) -> String = { if (it == "Old/Thing") "School/Reading" else it }
 
     // These reports belong to someone who switched Sleep to count (Off the clock off), so Body/Sleep is in them.
-    private val counts = OffClock.Clock(mapOf("body/sleep" to false))
+    private val counts = TimeOffClock.Clock(mapOf("body/sleep" to false))
     private fun summarize(entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }) =
         TimeReport.summarize(entries, from, to, resolve, counts)
 

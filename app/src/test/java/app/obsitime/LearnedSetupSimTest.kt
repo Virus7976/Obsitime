@@ -1,5 +1,6 @@
 package app.obsitime
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Day
 import app.obsi.core.time.Entry
 import app.obsi.core.time.PathRow
@@ -9,7 +10,11 @@ import app.obsi.core.time.TimeSettings
 import app.obsi.core.time.TimeShared
 import app.obsitime.TimeFixtures.e
 import app.obsitime.TimeFixtures.hm
+import app.obsi.core.time.DailyTask
+import app.obsitime.data.Alongside
+import app.obsitime.data.AwakeDays
 import app.obsitime.data.DayTemplates
+import app.obsitime.data.PyramidOffers
 import app.obsitime.data.LearnedMemory
 import app.obsitime.data.LearnedSetup
 import app.obsitime.data.OffClock
@@ -81,7 +86,7 @@ class LearnedSetupSimTest {
         },
         truth = { o ->
             o.id.startsWith("off-the-clock:bed") || o.id == "ask:reading" || o.kind == "template" && o.target in WEEKDAYS ||
-                o.kind == "goal" && listOf("school", "homework", "reading", "sports", "job").any { TimePaths.isUnder(o.path, it) } ||
+                o.kind in PATH_KINDS && listOf("school", "homework", "reading", "sports", "job").any { TimePaths.isUnder(o.path, it) } ||
                 o.kind == SetupOffer.FRESH_START
         },
         lifeChange = 170,
@@ -107,7 +112,7 @@ class LearnedSetupSimTest {
             out
         },
         // A weekly goal on Work is fair for a shift worker; Off the clock on Work, or a weekday rule (hours, templates) on a rotation, is not.
-        truth = { o -> o.id == "goal:gym" || o.id == "goal:work" || o.kind == "break-after" },
+        truth = { o -> o.id == "goal:gym" || o.id == "goal:work" || o.kind == "break-after" || o.id == "daily-task:Gym" || o.kind == "floor" && o.path in setOf("Gym", "Work") },
         opens = 0.55,
     )
 
@@ -124,7 +129,10 @@ class LearnedSetupSimTest {
             if (r.nextDouble() < 0.8) add(hm(25, 50), hm(26, 10), "Journal", if (r.nextDouble() < 0.9) "felt ok #mood" else "")
             out
         },
-        truth = { o -> o.kind == "awake-day" || o.id == "ask:journal" || o.id == "goal:coding" || o.kind == "break-after" || o.id == "goal:work" },
+        truth = { o ->
+            o.kind == "awake-day" || o.kind == "day-starts" || o.id == "ask:journal" || o.kind == "break-after" ||
+                o.kind in PATH_KINDS && o.path in setOf("Coding", "Journal", "Work")
+        },
     )
 
     private val parent = Persona(
@@ -139,12 +147,19 @@ class LearnedSetupSimTest {
                 add(hm(9), hm(12), "Work")
                 add(hm(13), hm(17), "Work")
             } else add(hm(10), hm(12) + r.nextInt(60), listOf("Park", "Shopping", "Visit")[r.nextInt(3)])
-            if (r.nextDouble() < 0.85) add(hm(17, 15), hm(18), "Cooking")
+            if (r.nextDouble() < 0.85) {
+                add(hm(17, 15), hm(18), "Cooking")
+                // A podcast on while cooking, some days: the same minutes on two paths.
+                if (r.nextDouble() < 0.5) add(hm(17, 20), hm(17, 50), "Podcast")
+            }
             add(hm(18), hm(20, 30), "Kids")
             if (r.nextDouble() < 0.3) add(hm(21), hm(22), "TV")
             out
         },
-        truth = { o -> o.kind == "break-after" || o.kind == "template" && o.target in WEEKDAYS || o.id == "goal:cooking" || o.id == "goal:work" || o.id == "goal:kids" },
+        truth = { o ->
+            o.kind == "break-after" || o.kind == "template" && o.target in WEEKDAYS || o.id == "alongside:podcast" ||
+                o.kind in PATH_KINDS && o.path in setOf("Cooking", "Work", "Kids")
+        },
         opens = 0.5,
         removesGoalAfter = 20,
     )
@@ -187,8 +202,9 @@ class LearnedSetupSimTest {
 
         var s = TimeSettings()
         var rows = mapOf<String, PathRow>()
-        var clock = OffClock.Clock()
+        var clock = TimeOffClock.Clock()
         var templates = listOf<DayTemplates.Template>()
+        var tasks = listOf<DailyTask>()
         var mem = LearnedMemory()
         val shown = ArrayList<Shown>()
         val removeAt = HashMap<Int, String>()
@@ -205,7 +221,7 @@ class LearnedSetupSimTest {
             val tracked = LearnedSetup.trackedDays(history, s, today, off)
             if (quietUntil < 0 && tracked >= LearnedSetup.QUIET_TRACKED_DAYS && i >= LearnedSetup.QUIET_DAYS) quietUntil = i
             val cands = LearnedSetup.candidates(
-                LearnedSetup.Sources(today, history, s, rows, clock, templates = templates, locale = Locale.US),
+                LearnedSetup.Sources(today, history, s, rows, clock, templates = templates, locale = Locale.US, tasks = tasks),
             )
             val t = LearnedSetup.Today(
                 today.toString(), tracked, firstUse = start.toString(), learnFrom = s.learnFrom?.toString().orEmpty(),
@@ -235,6 +251,9 @@ class LearnedSetupSimTest {
                         if (p.removesGoalAfter > 0) removeAt[i + p.removesGoalAfter] = o.path
                     }
                     "template" -> templates = templates + DayTemplates.Template(o.value, o.plan, setOf(DayOfWeek.valueOf(o.target)))
+                    PyramidOffers.DAILY_TASK -> tasks = tasks + PyramidOffers.taskFor(o)
+                    PyramidOffers.FLOOR -> rows = rows + (TimePaths.keyOf(o.path) to (rows[TimePaths.keyOf(o.path)] ?: PathRow(o.path)).copy(goal = o.target))
+                    Alongside.KIND -> rows = rows + (TimePaths.keyOf(o.path) to (rows[TimePaths.keyOf(o.path)] ?: PathRow(o.path)).copy(alongside = true))
                     else -> o.accept(s)?.let { s = it.second }
                 }
             } else {
@@ -251,6 +270,12 @@ class LearnedSetupSimTest {
         back.flatMap { b -> raw[today.minusDays(b.toLong()).toString()].orEmpty() }
 
     private fun number(text: String): Int = Regex("""\d+""").find(text)!!.value.toInt()
+
+    /** "Your lowest week was 3h 15m." as minutes (the first duration in [text]). */
+    private fun minutesOf(text: String): Int {
+        val m = Regex("""(?:(\d+)h)?\s*(?:(\d+)m)?""").findAll(text).first { it.value.isNotBlank() && (it.groupValues[1].isNotEmpty() || it.groupValues[2].isNotEmpty()) }
+        return (m.groupValues[1].toIntOrNull() ?: 0) * 60 + (m.groupValues[2].toIntOrNull() ?: 0)
+    }
 
     /** The offer's number, recounted from what was written; true when the offer never overstates it. */
     private fun evidenceTrue(o: SetupOffer, raw: Map<String, List<Entry>>, today: LocalDate): Boolean {
@@ -287,6 +312,14 @@ class LearnedSetupSimTest {
                 n in 5..6 && last.count { raw[it.toString()].orEmpty().isNotEmpty() } >= n
             }
             "awake-day" -> {
+                fun lateNight(d: LocalDate): Boolean {
+                    val own = raw[d.toString()].orEmpty().filter { !TimePaths.leafOf(it.path).equals("sleep", true) }.maxOfOrNull { it.end ?: 0 } ?: 0
+                    val next = raw[d.plusDays(1).toString()].orEmpty().filter { it.start < hm(4) && !TimePaths.leafOf(it.path).equals("sleep", true) }
+                        .maxOfOrNull { 1440 + (it.end ?: 0) } ?: 0
+                    return maxOf(own, next) >= hm(23)
+                }
+                // The "every day" offer: its late nights, over every weekday of the window.
+                if (o.key == "awake") return o.days >= AwakeDays.EVERY_DAY_MIN * AwakeDays.MIN_DAYS && o.days <= (1..42).count { lateNight(today.minusDays(it.toLong())) }
                 val dow = DayOfWeek.entries.first { o.text.contains(it.getDisplayName(java.time.format.TextStyle.FULL, Locale.US) + "s") }
                 val late = (1..42).map { today.minusDays(it.toLong()) }.filter { it.dayOfWeek == dow }.count { d ->
                     val own = raw[d.toString()].orEmpty().filter { !TimePaths.leafOf(it.path).equals("sleep", true) }.maxOfOrNull { it.end ?: 0 } ?: 0
@@ -312,6 +345,45 @@ class LearnedSetupSimTest {
                     best >= 120
                 }
                 n >= 5 && n <= long
+            }
+            PyramidOffers.DAILY_TASK -> {
+                val part = PyramidOffers.Part.entries.first { o.text.contains(" ${it.word}.") }
+                val hits = (1..PyramidOffers.HABIT_WINDOW).count { b ->
+                    val list = raw[today.minusDays(b.toLong()).toString()].orEmpty().filter { TimePaths.keyOf(it.path) == key }
+                    list.sumOf { (it.end ?: it.start) - it.start } >= PyramidOffers.HABIT_MIN && PyramidOffers.partOf(list.minOf { it.start }) == part
+                }
+                n >= PyramidOffers.HABIT_DAYS && n <= hits
+            }
+            PyramidOffers.FLOOR -> {
+                val claimed = minutesOf(o.text)
+                val weekFrom = PyramidOffers.weekStartOf(today, DayOfWeek.MONDAY)
+                val weeks = (1..PyramidOffers.FLOOR_WEEKS).mapNotNull { w ->
+                    val days = (0 until 7).map { weekFrom.minusDays((7 * w - it).toLong()).toString() }
+                    val all = days.flatMap { raw[it].orEmpty() }
+                    if (all.isEmpty()) null else all.filter { TimePaths.isUnder(it.path, key) }.sumOf { x -> (x.end ?: x.start) - x.start }
+                }
+                weeks.size == PyramidOffers.FLOOR_WEEKS && claimed >= PyramidOffers.FLOOR_MIN && claimed <= weeks.min()
+            }
+            "day-starts" -> {
+                // Nights something that counts ran past 01:00 and was over by 04:00.
+                val nights = (1..14).count { b ->
+                    raw[today.minusDays(b.toLong()).toString()].orEmpty().any { x ->
+                        val end = x.end ?: return@any false
+                        !TimePaths.leafOf(x.path).equals("sleep", true) && x.start >= hm(12) && end - 1440 > 60 && end - 1440 <= 240
+                    }
+                }
+                o.days >= 3 && o.days <= nights
+            }
+            Alongside.KIND -> {
+                val other = TimePaths.keyOf(o.target)
+                var times = 0
+                for (b in 0..20) {
+                    val list = raw[today.minusDays(b.toLong()).toString()].orEmpty()
+                    for (x in list.filter { TimePaths.keyOf(it.path) == key }) for (y in list.filter { TimePaths.keyOf(it.path) == other }) {
+                        if (x.start < (y.end ?: 0) && y.start < (x.end ?: 0)) times++
+                    }
+                }
+                n >= 3 && n <= times
             }
             SetupOffer.FRESH_START -> true
             else -> true
@@ -395,5 +467,7 @@ class LearnedSetupSimTest {
 
     private companion object {
         val WEEKDAYS = setOf("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY")
+        /** Kinds about one path that set something on it: a goal, a daily task, a floor. */
+        val PATH_KINDS = setOf("goal", PyramidOffers.DAILY_TASK, PyramidOffers.FLOOR)
     }
 }

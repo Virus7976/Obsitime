@@ -27,6 +27,7 @@ data class SetupOffer(
             return "awakeDays" to s.copy(awakeDays = AwakeDays.with(s.awakeDays, day, value))
         }
         return when (key) {
+            "awake" -> value.takeIf { app.obsi.core.time.TimeShared.awakeMinutes(it) != (0 to app.obsi.core.time.TimeDates.DAY) }?.let { "awake" to s.copy(awake = it) }
             "min-entry" -> value.toIntOrNull()?.takeIf { it in MinEntry.CHOICES }?.let { "minEntry" to s.copy(minEntry = it) }
             "break-after" -> value.toIntOrNull()?.takeIf { it in BreakNudge.CHOICES }?.let { "breakAfter" to s.copy(breakAfter = it) }
             DayStart.KIND -> DayStart.clean(value)?.let { "dayStarts" to s.copy(dayStarts = it) }

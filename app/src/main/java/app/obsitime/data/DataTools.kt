@@ -81,7 +81,7 @@ class DataTools(private val app: ObsiTimeApp) {
         val rows = app.tracker.state.value.rows.values.filter { !it.archived }
         val goals = rows.mapNotNull { r -> Goals.parse(r.goal)?.let { r.path to it } }.sortedBy { it.first.lowercase() }
         if (goals.isEmpty()) return emptyList()
-        val today = TimeDates.ymd(LocalDate.now())
+        val today = app.tracker.todayDate()
         val days = runCatching { app.tracker.days(from, minOf(to, today)) }.getOrDefault(emptyList())
         if (days.isEmpty()) return emptyList()
         // Weeks start as Settings › Plan says, as in Review.

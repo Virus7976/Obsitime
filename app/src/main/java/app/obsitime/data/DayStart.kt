@@ -157,10 +157,16 @@ object DayStart {
     const val EARLY_UNTIL = 5 * 60
     /** The start offered. */
     const val OFFER = "04:00"
+    /**
+     * A late night counts only when the tracking was over by the offered start (04:00): one that runs on past it
+     * (a night shift to 07:00) would be cut in two by that start, so it is no evidence for it.
+     */
+    const val ENDS_BY = 4 * 60
 
     /**
      * "You often track past 01:00. Start your day at 04:00?" when on [MIN_DAYS] of the last [WINDOW_DAYS] days
-     * something that counts (not off the clock, [counts]) ran past 01:00 in the night after. [days] are calendar
+     * something that counts (not off the clock, [counts]) ran past 01:00 in the night after, and was over by
+     * [ENDS_BY]. [days] are calendar
      * days. Null when a start is already set, with too little evidence, or when declined.
      */
     fun evidence(days: List<Day>, s: TimeSettings, today: LocalDate, counts: (DayEntry) -> Boolean): SetupOffer? {
@@ -175,8 +181,8 @@ object DayStart {
                 // An evening entry that ran on past 01:00, or one in the small hours still going after 01:00; the
                 // night is the evening it belongs to.
                 val night = when {
-                    e.start >= DAY / 2 && e.until - DAY > LATE_AFTER -> date
-                    e.start < EARLY_UNTIL && e.until > LATE_AFTER -> date.minusDays(1)
+                    e.start >= DAY / 2 && e.until - DAY > LATE_AFTER && e.until - DAY <= ENDS_BY -> date
+                    e.start < EARLY_UNTIL && e.until > LATE_AFTER && e.until <= ENDS_BY -> date.minusDays(1)
                     else -> continue
                 }
                 if (night.isAfter(from) && night.isBefore(today) && s.learnsFrom(night)) late += night

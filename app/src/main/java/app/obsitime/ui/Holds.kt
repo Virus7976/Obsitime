@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsi.core.time.TimeOffClock
 import app.obsitime.data.Hm
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.time.PathRow
@@ -134,7 +135,7 @@ fun EntryHoldSheet(
         },
         // Off the clock: the whole path (Sleep), or this one entry when it has #off.
         s.clock.isOff(e.shown).let { off ->
-            HoldRow("Off the clock", Icons.Rounded.Bedtime, value = if (off) "Yes" else if (Tags.has(e.note, OffClock.TAG)) "This entry" else "No") {
+            HoldRow("Off the clock", Icons.Rounded.Bedtime, value = if (off) "Yes" else if (Tags.has(e.note, TimeOffClock.TAG)) "This entry" else "No") {
                 app.tracker.setOffClock(e.shown, s.clock.switchFor(e.shown, !off))
                 say.show(if (off) "$name counts again" else "$name is off the clock")
             }

@@ -1,5 +1,6 @@
 package app.obsitime.data
 
+import app.obsi.core.time.TimeOffClock
 import app.obsitime.notify.shared.Phrase
 import app.obsitime.system.WakeRingService
 import app.obsitime.system.WakeAlarm
@@ -166,7 +167,7 @@ data class TrackState(
     /** The likeliest next paths for this hour and weekday (core NextPaths): shortcuts, nudges, the picker. */
     val next: List<String> = emptyList(),
     /** The Off the clock switches ([OffClock]): which paths fill the day but never count. */
-    val clock: OffClock.Clock = OffClock.Clock(),
+    val clock: TimeOffClock.Clock = TimeOffClock.Clock(),
     /** When to ask for an entry's note and tags (the shared `ask-details`, [Details]). */
     val askDetails: Details.Mode = Details.Mode.EVENING,
     /** Paths that always ask for details when they stop (the path table's Ask column), by path key. */
@@ -445,7 +446,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val cached = app.phone.value.cachedShared
         if (cached.isNotEmpty()) runCatching {
             vaultStore.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
-            OffClock.current = OffClock.read(cached)
+            OffClock.current = TimeOffClock.read(cached)
             _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths(), clock = OffClock.current) }
             useSetup(vaultStore.shared, _state.value.rows)
         }
@@ -495,17 +496,17 @@ class Tracker(private val app: ObsiTimeApp) {
         }
         phoneShared = phoneStore.shared
         phoneStore.adopt(PhoneLog.pinned(phoneShared), phoneStore.rows)
-        if (!linked) runCatching { useClock(OffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
+        if (!linked) runCatching { useClock(TimeOffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
     }
 
     /** The settings file as just read from the vault: kept for the next cold start, and its Off the clock switches. */
     private fun sharedRead(t: String) {
         app.phone.update { it.copy(cachedShared = t) }
-        useClock(OffClock.read(t))
+        useClock(TimeOffClock.read(t))
     }
 
     /** Takes new Off the clock switches: the days kept in memory are counted again (from their entries, no read). */
-    private fun useClock(c: OffClock.Clock) {
+    private fun useClock(c: TimeOffClock.Clock) {
         if (c == OffClock.current && _state.value.clock == c) return
         OffClock.current = c
         for ((k, d) in cache) cache[k] = OffClock.count(d, c)
@@ -541,8 +542,8 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** Sets a path Off the clock (true), counting (false), or back to following its parent (null). */
     fun setOffClock(path: String, off: Boolean?) = launch {
-        editSettings { st -> st.editShared { l -> OffClock.write(l, path, off) } }
-        if (!linked) runCatching { useClock(OffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
+        editSettings { st -> st.editShared { l -> TimeOffClock.write(l, path, off) } }
+        if (!linked) runCatching { useClock(TimeOffClock.read(phoneIo.read(TimeShared.SHARED_PATH))) }
         afterShared()
     }
 
@@ -1504,7 +1505,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val fresh = autoColour(p)
         val started = store.start(p, tap)
         Buzz.eventOf(run != null, true)?.let { Buzzer.play(app, it) }
-        started.ended?.takeUnless { dropShort(it) }?.let { ended(it, inApp) }
+        started.ended?.let { ended(it, inApp) }
         runCatching { flushAlong() }
         if (fresh && linked) io.readOrNull(TimeShared.SHARED_PATH)?.let { t -> sharedRead(t) }
         refreshNow(recents = true)
@@ -1533,7 +1534,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val was = store.running()
         // Stop with only alongside paths running (the card's or widget's Stop): they stop.
         if (was == null) Alongside.runs(app.phone.value.alongRuns).forEach { runCatching { alongStop(it.path, LocalDateTime.now()) } }
-        val ended = store.stop(LocalDateTime.now())?.takeUnless { dropShort(it) }
+        val ended = store.stop(LocalDateTime.now())
         runCatching { flushAlong() }
         if (was != null) Buzzer.play(app, Buzz.Event.STOP)
         if (ended != null) ended(ended)
@@ -1586,7 +1587,7 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /**
      * Stop from the app's screen: the same write as [stopNow], but no reflection notification, because the Stop
-     * sheet asks. A run under a minute is dropped by the store (a mis-tap); it comes back as [StopResult.Short]
+     * sheet asks. A run under `min-entry` is dropped by the store (a mis-tap); it comes back as [StopResult.Short]
      * so the screen can offer Keep. [at] stops at an earlier time ("Stop at…").
      */
     suspend fun stopInApp(at: LocalDateTime = LocalDateTime.now()): StopResult = work { stopCore(at, inApp = true) }
@@ -1597,8 +1598,7 @@ class Tracker(private val app: ObsiTimeApp) {
     private suspend fun stopCore(at: LocalDateTime, inApp: Boolean): StopResult {
         val run = store.running()
         TimeNotifications.cancelRunning(app)
-        val stopped = store.stop(at)
-        val done = stopped?.takeUnless { dropShort(it) }
+        val done = store.stop(at)
         runCatching { flushAlong() }
         if (run != null) Buzzer.play(app, Buzz.Event.STOP)
         if (done != null) ended(done, inApp)
@@ -1609,7 +1609,7 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
         return when {
             done != null -> StopResult.Ended(done)
-            run != null -> StopResult.Short(run, stopped?.min ?: 0, MinEntry.of(store.shared))
+            run != null -> StopResult.Short(run, ranFor(run, at), MinEntry.of(store.shared))
             else -> StopResult.NotRunning
         }
     }
@@ -1621,14 +1621,11 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /**
-     * Shortest entry to keep (Settings › Storage, core `min-entry`): a stop of at least a minute but under the
-     * setting goes, as core's store already drops one under a minute. True when [e] was dropped.
-     * CORE: TimeStore.finish could do this itself from shared.minEntry; until then it is done here, right after.
+     * How long [run] had run at [at], in minutes: what Keep gives back after core's store dropped it. Core's stop
+     * drops a run shorter than `min-entry` (Settings › Storage) itself, so the stop comes back empty.
      */
-    private fun dropShort(e: DayEntry): Boolean {
-        if (!MinEntry.drops(e.min, MinEntry.of(store.shared))) return false
-        return runCatching { sRemove(e.date, e.id) }.isSuccess
-    }
+    private fun ranFor(run: DayEntry, at: LocalDateTime): Int =
+        (TimeDates.daysBetween(run.date, TimeDates.ymd(at.toLocalDate())) * TimeDates.DAY + at.hour * 60 + at.minute - run.start).coerceAtLeast(0)
 
     /** True when the Stop sheet should open after a stop in the app ("How was it" is not Never, or it asks for details). */
     fun asksAfterStop(e: DayEntry? = null): Boolean =
@@ -2324,6 +2321,16 @@ class Tracker(private val app: ObsiTimeApp) {
                 saveTemplates(DayTemplates.setDays(DayTemplates.save(list, name, o.plan), name, setOf(day)))
                 return { launch { saveTemplates(list) } }
             }
+            PyramidOffers.DAILY_TASK, PyramidOffers.FLOOR -> {
+                if (o.kind == PyramidOffers.FLOOR && _state.value.rows[key]?.goal?.isNotBlank() == true) return null
+                acceptPyramidOffer(o)
+                return { launch { undoPyramidOffer(o) } }
+            }
+            Alongside.KIND -> {
+                if (_state.value.rows[key]?.alongside == true) return null
+                setAlongside(o.path, true).join()
+                return { setAlongside(o.path, false) }
+            }
         }
         val field = o.accept(_state.value.shared)?.first ?: return null
         val before = _state.value.shared
@@ -2332,6 +2339,8 @@ class Tracker(private val app: ObsiTimeApp) {
             setShared(field) { s ->
                 when (field) {
                     "awakeDays" -> s.copy(awakeDays = before.awakeDays)
+                    "awake" -> s.copy(awake = before.awake)
+                    "dayStarts" -> s.copy(dayStarts = before.dayStarts)
                     "minEntry" -> s.copy(minEntry = before.minEntry)
                     "breakAfter" -> s.copy(breakAfter = before.breakAfter)
                     "learnFrom" -> s.copy(learnFrom = before.learnFrom)
@@ -2339,6 +2348,14 @@ class Tracker(private val app: ObsiTimeApp) {
                 }
             }
         }
+    }
+
+    /**
+     * A learned-setup offer showed on [date]: the shared `offer-shown` says so, so Hours (and other devices) show
+     * none that day. Written once a day.
+     */
+    fun offerShown(date: java.time.LocalDate) {
+        if (_state.value.shared.mayOffer(date)) setShared("offerShown") { it.withOfferShown(date) }
     }
 
     /** A kind of learned-setup offer that should never come again ("Don't suggest this kind"): declined as a whole. */
@@ -2380,7 +2397,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val carry = OffClock.current.set.filterKeys { k -> k == TimePaths.keyOf(a) || TimePaths.isUnder(k, a) }
         editSettings { st ->
             st.rename(from, to)
-            if (carry.isNotEmpty() && b.isNotEmpty()) st.editShared { l -> for ((k, v) in carry) OffClock.write(l, b + k.substring(TimePaths.keyOf(a).length), v) }
+            if (carry.isNotEmpty() && b.isNotEmpty()) st.editShared { l -> for ((k, v) in carry) TimeOffClock.write(l, b + k.substring(TimePaths.keyOf(a).length), v) }
         }
         runCatching { carryPyramid(a, b) }
         stale = true; deep = true; afterShared(recents = true)

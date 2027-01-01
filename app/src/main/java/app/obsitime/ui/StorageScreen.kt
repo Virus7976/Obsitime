@@ -225,7 +225,7 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
 @Composable
 private fun FreshStartPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPick: (java.time.LocalDate?) -> Unit) {
     val utc = java.time.ZoneOffset.UTC
-    val today = java.time.LocalDate.now()
+    val today = todayDate()
     val st = androidx.compose.material3.rememberDatePickerState(
         initialSelectedDateMillis = today.atStartOfDay(utc).toInstant().toEpochMilli(),
         selectableDates = object : androidx.compose.material3.SelectableDates {

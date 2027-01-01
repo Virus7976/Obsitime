@@ -1,5 +1,6 @@
 package app.obsitime
 
+import app.obsi.core.time.TimeOffClock
 import app.obsi.core.time.Lines
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimeShared
@@ -22,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OffClockTest {
-    private val none = OffClock.Clock()
+    private val none = TimeOffClock.Clock()
 
     @Test fun sleepAndNapAreOffByDefaultAtAnyLevel() {
         assertTrue(none.isOff("Sleep"))
@@ -34,13 +35,13 @@ class OffClockTest {
     }
 
     @Test fun ownSwitchBeatsParentAndDefault() {
-        val c = OffClock.Clock(mapOf("sleep" to false, "rest" to true, "rest/walk" to false))
+        val c = TimeOffClock.Clock(mapOf("sleep" to false, "rest" to true, "rest/walk" to false))
         assertFalse(c.isOff("Sleep"))
         assertFalse(c.isOff("Sleep/Deep"))
         assertTrue(c.isOff("Rest/Couch"))
         assertFalse(c.isOff("Rest/Walk"))
         // A child named Nap under a path set to count is still off (its own name says so).
-        assertTrue(OffClock.Clock(mapOf("life" to false)).isOff("Life/Nap"))
+        assertTrue(TimeOffClock.Clock(mapOf("life" to false)).isOff("Life/Nap"))
     }
 
     @Test fun tagTakesOneEntryOff() {
@@ -57,7 +58,7 @@ class OffClockTest {
                 e("2026-12-30", "t", hm(10), hm(11), "School", note = "#off"),
             ),
         )
-        val d = OffClock.count(raw, none)
+        val d = TimeOffClock.count(raw, none)
         assertEquals(3, d.entries.size)
         assertEquals(raw.gaps, d.gaps)
         assertEquals(raw.untracked, d.untracked)
@@ -70,56 +71,58 @@ class OffClockTest {
         assertEquals(420, d.rolled["life/sleep"])
         assertNull(d.rolled["school"])
         // Twice is the same as once.
-        assertEquals(d, OffClock.count(d, none))
+        assertEquals(d, TimeOffClock.count(d, none))
         // Switched back to counting: the counted day is counted again from its entries.
-        val back = OffClock.count(d, OffClock.Clock(mapOf("life/sleep" to false)))
+        val back = TimeOffClock.count(d, TimeOffClock.Clock(mapOf("life/sleep" to false)))
         assertEquals(540, back.total)
     }
 
     @Test fun countedRolledDropsOffPaths() {
-        val m = OffClock.countedRolled(mapOf("sleep" to 400, "school" to 60, "life/nap" to 20, "life" to 30), clock = none)
+        val m = TimeOffClock.countedRolled(mapOf("sleep" to 400, "school" to 60, "life/nap" to 20, "life" to 30), clock = none)
         assertEquals(setOf("school", "life"), m.keys)
     }
 
     @Test fun readsTheColumnAnyCaseAndKeepsMissingAsDefault() {
         val text = "---\ntotals: true\n---\n| Path | Colour | Goal | Keywords | Old names | Off the clock |\n| --- | --- | --- | --- | --- | --- |\n" +
             "| Sleep |  |  |  |  | no |\n| Rest | #aabbcc |  |  |  | yes |\n| School |  |  |  |  |  |\n"
-        val c = OffClock.read(text)
+        val c = TimeOffClock.read(text)
         assertEquals(mapOf("sleep" to false, "rest" to true), c.set)
-        assertEquals(OffClock.Clock(), OffClock.read("no table here"))
-        assertEquals(OffClock.Clock(), OffClock.read(null))
+        assertEquals(TimeOffClock.Clock(), TimeOffClock.read("no table here"))
+        assertEquals(TimeOffClock.Clock(), TimeOffClock.read(null))
     }
 
     @Test fun writeAddsColumnAndRowAndKeepsOtherCells() {
         val text = TimeShared.newSharedFile().replace("| ---- | ------ | ---- | -------- | --------- |\n", "| ---- | ------ | ---- | -------- | --------- |\n| School | #ff0000 | 1h a day | math | Old School |\n")
         val l = Lines(text)
-        OffClock.write(l, "Life/Sleep", false)
-        OffClock.write(l, "School", true)
+        TimeOffClock.write(l, "Life/Sleep", false)
+        TimeOffClock.write(l, "School", true)
         val out = l.toString()
         assertTrue(out, out.contains("| Path | Colour | Goal | Keywords | Old names | Off the clock |"))
-        assertEquals(mapOf("life/sleep" to false, "school" to true), OffClock.read(out).set)
+        assertEquals(mapOf("life/sleep" to false, "school" to true), TimeOffClock.read(out).set)
         // Core still reads every other cell of the row.
         val school = TimeShared.readRows(out).first { it.path == "School" }
-        assertEquals(PathRow("School", "#ff0000", "1h a day", listOf("math"), listOf("Old School")), school)
+        assertEquals(PathRow("School", "#ff0000", "1h a day", listOf("math"), listOf("Old School"), offClock = true), school)
         // Back to following: the cell empties, the row stays.
         val l2 = Lines(out)
-        OffClock.write(l2, "school", null)
-        assertEquals(mapOf("life/sleep" to false), OffClock.read(l2.toString()).set)
+        TimeOffClock.write(l2, "school", null)
+        assertEquals(mapOf("life/sleep" to false), TimeOffClock.read(l2.toString()).set)
     }
 
-    @Test fun anOldWriterKeepsTheColumn() {
+    @Test fun aRowRewrittenFromWhatWasReadKeepsTheColumn() {
         val text = "| Path | Colour | Goal | Keywords | Old names | Off the clock |\n| --- | --- | --- | --- | --- | --- |\n| Rest |  |  |  |  | yes |\n"
         val l = Lines(text)
-        // What an older app does: rewrite the row with a new colour, add a row of its own.
-        TimeShared.setRow(l, PathRow("Rest", "#112233"))
+        // What the app does: read the row, give it a new colour, add a row of its own.
+        val rest = TimeShared.readRows(l).first { it.path == "Rest" }
+        assertEquals(true, rest.offClock)
+        TimeShared.setRow(l, rest.copy(colour = "#112233"))
         TimeShared.setRow(l, PathRow("Gym"))
-        assertEquals(mapOf("rest" to true), OffClock.read(l.toString()).set)
+        assertEquals(mapOf("rest" to true), TimeOffClock.read(l.toString()).set)
     }
 
     @Test fun writeKeepsCrlf() {
         val l = Lines("| Path | Colour |\r\n| --- | --- |\r\n| Rest |  |\r\n")
-        OffClock.write(l, "Rest", true)
-        assertEquals("| Path | Colour | Off the clock |\r\n| --- | --- | --- |\r\n| Rest |  | yes |\r\n", l.toString())
+        TimeOffClock.write(l, "Rest", true)
+        assertEquals("| Path | Colour | Off the clock |\r\n| --- | --- | ------------- |\r\n| Rest |  | yes |\r\n", l.toString())
     }
 
     @Test fun offeredOnlyNearItsTime() {
@@ -141,7 +144,7 @@ class OffClockTest {
     private val d = "2026-12-30"
 
     @Test fun noGoalPingOrGoalWordsWhileSleepRuns() {
-        val x = OffClock.count(day(d, listOf(e(d, "s", hm(22), null, "Sleep")), Now(d, hm(22, 5))))
+        val x = TimeOffClock.count(day(d, listOf(e(d, "s", hm(22), null, "Sleep")), Now(d, hm(22, 5))), none)
         val run = x.entries.single()
         val rows = mapOf("sleep" to PathRow("Sleep", goal = "8h day"))
         assertNull(GoalPing.next(run, rows, x, 0L, 0L))
@@ -149,7 +152,7 @@ class OffClockTest {
     }
 
     @Test fun aParentGoalDoesNotCountSleepUnderIt() {
-        val x = OffClock.count(day(d, listOf(e(d, "n", hm(13), hm(14), "Life/Nap"), e(d, "r", hm(15), null, "Life/Read")), Now(d, hm(15))))
+        val x = TimeOffClock.count(day(d, listOf(e(d, "n", hm(13), hm(14), "Life/Nap"), e(d, "r", hm(15), null, "Life/Read")), Now(d, hm(15))), none)
         val run = x.entries.first { it.running }
         val p = GoalPing.next(run, mapOf("life" to PathRow("Life", goal = "2h day")), x, 0L, 0L)!!
         // The nap's hour does not count toward Life: the full 2h is left.
@@ -157,7 +160,7 @@ class OffClockTest {
     }
 
     @Test fun planKeptLeavesSleepBlocksOut() {
-        val x = OffClock.count(day(d, listOf(e(d, "w", hm(9), hm(10), "Work"))))
+        val x = TimeOffClock.count(day(d, listOf(e(d, "w", hm(9), hm(10), "Work"))), none)
         val plan = listOf(Plan.Item(0, hm(7), "Sleep", false, false), Plan.Item(hm(9), hm(10), "Work", false, false))
         val sc = Plan.score(plan, x)
         assertEquals(60, sc.planned)
@@ -166,7 +169,7 @@ class OffClockTest {
     }
 
     @Test fun whereItWentAndTheReportLeaveSleepOut() {
-        val x = OffClock.count(day(d, listOf(e(d, "s", 0, hm(7), "Sleep", rating = 5), e(d, "w", hm(9), hm(10), "Work", rating = 1))))
+        val x = TimeOffClock.count(day(d, listOf(e(d, "s", 0, hm(7), "Sleep", rating = 5), e(d, "w", hm(9), hm(10), "Work", rating = 1))), none)
         assertEquals(listOf("Work" to 60), Ranges.whereItWent(listOf(x), ""))
         assertEquals(listOf("Work"), Ranges.ratings(listOf(x)).map { it.first })
         val s = TimeReport.summarize(x.entries.map { it.entry }, d, d)
@@ -178,7 +181,7 @@ class OffClockTest {
         assertNull(none.switchFor("Sleep", true))
         assertEquals(false, none.switchFor("Sleep", false))
         assertEquals(true, none.switchFor("Rest", true))
-        assertNull(OffClock.Clock(mapOf("rest" to true)).switchFor("Rest/Couch", true))
+        assertNull(TimeOffClock.Clock(mapOf("rest" to true)).switchFor("Rest/Couch", true))
     }
 
     @Test fun quietColourIsSofter() {

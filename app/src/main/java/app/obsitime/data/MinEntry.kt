@@ -5,8 +5,8 @@ import java.time.LocalDate
 
 /**
  * Shortest entry to keep (Settings › Storage, core `min-entry`: 1, 2 or 5 minutes). A stop shorter than that is a
- * mis-tap or a quick switch, so it is not kept, with Keep on the screen that stopped it. Core's store already
- * drops a run of under a minute; longer ones up to the setting are dropped here, right after the stop. Pure, so tested.
+ * mis-tap or a quick switch, so it is not kept, with Keep on the screen that stopped it. Core's store drops it
+ * at the stop (TimeStore.finish reads `min-entry`). Pure, so tested.
  */
 object MinEntry {
     val CHOICES = listOf(1, 2, 5)
