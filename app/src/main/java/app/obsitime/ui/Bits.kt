@@ -213,13 +213,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.pillRing(fill: Floa
 /** A square at the top of a hold menu: an icon over a short name. [step] opens a deeper step instead of running. */
 class HoldTile(val label: String, val icon: ImageVector, val on: Boolean = false, val step: String? = null, val run: () -> Unit = {})
 
-/** A row of a hold menu. [value] sits at the right; [danger] colours a row that removes something. */
+/**
+ * A row of a hold menu. [value] sits at the right; [danger] colours a row that removes something. [hold] is a deeper
+ * step that holding the row opens ("Day off" held: until a date), named for TalkBack by [holdLabel].
+ */
 class HoldRow(
     val label: String,
     val icon: ImageVector,
     val value: String? = null,
     val danger: Boolean = false,
     val step: String? = null,
+    val hold: String? = null,
+    val holdLabel: String? = null,
     val run: () -> Unit = {},
 )
 
@@ -256,13 +261,13 @@ fun HoldSheet(
                     }
                     extra?.invoke()
                     if (top.isNotEmpty()) GroupCard {
-                        top.forEach { r -> HoldListRow(r) { go(r.step, r.run) } }
+                        top.forEach { r -> HoldListRow(r, r.hold?.let { h -> { step = h } }) { go(r.step, r.run) } }
                         if (more.isNotEmpty()) ListRow("More", icon = Icons.Rounded.MoreHoriz, onClick = { step = MORE })
                     }
                 }
                 MORE -> Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                     SheetHeader("More", onBack = { step = null })
-                    GroupCard { more.forEach { r -> HoldListRow(r) { go(r.step, r.run) } } }
+                    GroupCard { more.forEach { r -> HoldListRow(r, r.hold?.let { h -> { step = h } }) { go(r.step, r.run) } } }
                 }
                 else -> steps(page, { step = null }, onDismiss)
             }
@@ -273,9 +278,10 @@ fun HoldSheet(
 private const val MORE = "__more"
 
 @Composable
-private fun HoldListRow(r: HoldRow, onClick: () -> Unit) {
+private fun HoldListRow(r: HoldRow, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
     val tint = if (r.danger) MaterialTheme.colorScheme.error else Color.Unspecified
-    ListRow(r.label, icon = r.icon, titleColor = tint, value = r.value, onClick = onClick)
+    if (onHold == null) ListRow(r.label, icon = r.icon, titleColor = tint, value = r.value, onClick = onClick)
+    else Box(Modifier.holdable(onHold, r.holdLabel ?: "More", onClick)) { ListRow(r.label, icon = r.icon, titleColor = tint, value = r.value) }
 }
 
 // ------------------------------------------------------------ Rating

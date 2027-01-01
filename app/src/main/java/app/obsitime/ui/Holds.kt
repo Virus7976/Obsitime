@@ -74,6 +74,7 @@ import app.obsitime.data.OffClock
 import app.obsitime.data.StopResult
 import app.obsitime.data.Streaks
 import app.obsitime.data.Tags
+import app.obsitime.data.WeekRules
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
@@ -101,7 +102,7 @@ fun EntryHoldSheet(
     // The goal's run of days in a row, from the last four months in memory, said beside the goal.
     val today = s.today?.date ?: todayYmd()
     val history = if (goal != null) rememberDays(TimeDates.addDays(today, -120), today) else null
-    val streak = remember(history, goal, e.shown, today) { if (goal != null && history != null) Streaks.words(goal, Streaks.of(goal, e.shown, history, today, GoalNow.weekStart(app.phone.value.planWeekMonday))) else null }
+    val streak = remember(history, goal, e.shown, today, s.shared.weekStart, s.shared.daysOff) { if (goal != null && history != null) Streaks.words(goal, Streaks.of(goal, e.shown, history, today)) else null }
     // Continue ends what runs: Undo puts that back running. On the tracker's scope, since this sheet closes at once.
     val keep = remember { kotlinx.coroutines.CoroutineScope(app.tracker.scope.coroutineContext + kotlinx.coroutines.Dispatchers.Main) }
     val tiles = if (e.running) runningTiles(e, say, onStopped = onStopped) else listOf(
@@ -235,7 +236,12 @@ fun StopHoldSheet(run: DayEntry, say: Say, onDismiss: () -> Unit, onEdit: (DayEn
  * about the day itself: add a past entry, and day off.
  */
 @Composable
-fun StartHoldSheet(dayOff: Boolean, onDismiss: () -> Unit, onPick: (minutesAgo: Int, focus: Int) -> Unit, onAddPast: () -> Unit, onDayOff: (Boolean) -> Unit) {
+fun StartHoldSheet(
+    dayOff: Boolean, onDismiss: () -> Unit, onPick: (minutesAgo: Int, focus: Int) -> Unit, onAddPast: () -> Unit, onDayOff: (Boolean) -> Unit,
+    today: String = todayYmd(), offUntil: String? = null, onDayOffUntil: ((String) -> Unit)? = null,
+) {
+    // Day off, held: days off until a date, as one range. Its value says how long the days off run.
+    val until = offUntil?.takeIf { dayOff && it > today }
     HoldSheet(
         title = "Start",
         subtitle = null,
@@ -245,13 +251,41 @@ fun StartHoldSheet(dayOff: Boolean, onDismiss: () -> Unit, onPick: (minutesAgo: 
             HoldRow("Start for 50 min", Icons.Rounded.Timer) { onPick(0, 50) },
             HoldRow("Start for…", Icons.Rounded.Timer, step = "focus"),
             HoldRow("Add past entry", Icons.AutoMirrored.Rounded.Undo) { onAddPast() },
-            HoldRow("Day off", Icons.Rounded.BeachAccess, value = if (dayOff) "On" else null) { onDayOff(!dayOff) },
+            HoldRow(
+                "Day off", Icons.Rounded.BeachAccess, value = if (until != null) "Until ${WeekRules.dayWords(today, until)}" else if (dayOff) "On" else null,
+                hold = if (onDayOffUntil != null) "until" else null, holdLabel = "Day off until a date",
+            ) { onDayOff(!dayOff) },
         ),
         onDismiss = onDismiss,
         steps = { step, back, close ->
             if (step == "focus") MinutesStep("Start for", 45, onBack = back) { m -> close(); onPick(0, m) }
+            if (step == "until" && onDayOffUntil != null) UntilStep(today, until ?: WeekRules.weekEnd(today, WeekRules.current), onBack = back) { d -> close(); onDayOffUntil(d) }
         },
     )
+}
+
+/**
+ * Day off until a date: the phone's own calendar, today and later only, opening on [initial] (the end of the week, or
+ * where the days off end now). Save marks every day from today to the one picked as one range.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun UntilStep(today: String, initial: String, onBack: () -> Unit, onSave: (String) -> Unit) {
+    fun utc(d: String) = TimeDates.parseYmd(d)?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+    fun ymd(ms: Long) = TimeDates.ymd(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate())
+    val st = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = utc(maxOf(initial, today)),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = ymd(utcTimeMillis) >= today
+        },
+    )
+    val picked = st.selectedDateMillis?.let { ymd(it) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        SheetHeader("Day off until", onBack = onBack)
+        androidx.compose.material3.DatePicker(st, title = null, headline = null, showModeToggle = false)
+        PillButton(if (picked == null || picked == today) "Day off today" else "Day off until ${WeekRules.dayWords(today, picked)}", { onSave(picked ?: today) })
+        Caption("No reminders on those days, and goals and streaks wait for you.")
+    }
 }
 
 /**

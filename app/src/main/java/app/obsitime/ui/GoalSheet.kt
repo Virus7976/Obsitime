@@ -63,6 +63,7 @@ import app.obsitime.system.GoalNudge
 import app.obsitime.system.RunAlarms
 import java.time.DayOfWeek
 import kotlinx.coroutines.launch
+import app.obsitime.data.WeekRules
 
 private val WEEK = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
@@ -165,13 +166,14 @@ fun GoalSheet(path: String, say: Say, onDismiss: () -> Unit) {
     }
 }
 
-/** This week so far (week start from Settings › Plan) with today's fresh copy; null while it is being read. */
+/** This week so far (from the shared week start) with today's fresh copy; null while it is being read. */
 @Composable
 fun rememberWeekSoFar(today: Day?): List<Day>? {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
-    val phone by app.phone.state.collectAsState()
+    val s by app.tracker.state.collectAsState()
     val date = today?.date ?: return null
-    val dates = remember(date, phone.planWeekMonday) { GoalNow.weekSoFar(date, GoalNow.weekStart(phone.planWeekMonday)) }
+    val weekStart = WeekRules.jsDay(s.shared.weekStart)
+    val dates = remember(date, weekStart) { GoalNow.weekSoFar(date, weekStart) }
     if (dates.size == 1) return listOf(today)
     val before = rememberDays(dates.first(), TimeDates.addDays(date, -1)) ?: return null
     if (before.size != dates.size - 1) return null

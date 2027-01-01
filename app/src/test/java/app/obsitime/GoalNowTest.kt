@@ -83,8 +83,6 @@ class GoalNowTest {
         assertEquals("2026-12-21", GoalNow.weekSoFar("2026-12-27", 1).first())
         assertEquals(listOf("2026-12-27"), GoalNow.weekSoFar("2026-12-27", 0))
         assertEquals("2026-12-20", GoalNow.weekSoFar(d, 0).first())
-        assertEquals(1, GoalNow.weekStart(true))
-        assertEquals(0, GoalNow.weekStart(false))
     }
 
     @Test fun weekStreaksFollowTheWeekStart() {

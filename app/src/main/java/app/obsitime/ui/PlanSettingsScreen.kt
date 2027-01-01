@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.obsi.core.time.TimeDates
+import app.obsi.core.time.TimeShared
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.Section
 import app.obsitime.ObsiTimeApp
@@ -40,6 +41,7 @@ import app.obsitime.data.PlanGrid
 fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
+    val st by app.tracker.state.collectAsState()
     fun set(f: (PhoneSettings) -> PhoneSettings) = app.phone.update(f)
     fun hour(h: Int) = if (h >= 24) "Midnight" else TimeDates.hhmm(h * 60)
 
@@ -55,8 +57,14 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                     "Plan ahead", listOf("0" to "Any day", "1" to "Tomorrow", "3" to "3 days", "7" to "1 week", "14" to "2 weeks", "30" to "30 days"),
                     phone.planAhead.toString(), subtitle = "How far ahead you can plan",
                 ) { v -> set { it.copy(planAhead = v.toInt()) } }
-                ChoiceRow("Week starts on", listOf("mon" to "Monday", "sun" to "Sunday"), if (phone.planWeekMonday) "mon" else "sun") { v ->
-                    set { it.copy(planWeekMonday = v == "mon") }
+                // Shared with Hours (week-start in ObsiTime.md): the plan's week, week goals, streaks, Review and the report.
+                val weekKey = TimeShared.WEEK_START_OF.entries.firstOrNull { it.value == st.shared.weekStart }?.key ?: "mon"
+                ChoiceRow(
+                    "Week starts on", listOf("mon" to "Monday", "sun" to "Sunday", "sat" to "Saturday"), weekKey,
+                    subtitle = "For the plan, week goals and Review, here and in Hours",
+                ) { v ->
+                    val day = TimeShared.WEEK_START_OF[v] ?: return@ChoiceRow
+                    app.tracker.setShared("weekStart") { it.copy(weekStart = day) }
                 }
             }
             Section("Grid", footer = "The grid still stretches to show a block outside these hours.") {
@@ -96,7 +104,7 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                     set {
                         it.copy(
                             planView = d.planView, planAhead = d.planAhead, planDayStart = d.planDayStart, planDayEnd = d.planDayEnd,
-                            planSlot = d.planSlot, planLength = d.planLength, planWeekMonday = d.planWeekMonday,
+                            planSlot = d.planSlot, planLength = d.planLength,
                             planTracked = d.planTracked, planNowLine = d.planNowLine,
                         )
                     }

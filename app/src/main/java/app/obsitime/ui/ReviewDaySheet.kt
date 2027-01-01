@@ -67,6 +67,10 @@ import app.obsi.core.ui.selectedFill
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.DayNote
 import app.obsitime.data.DayReview
+import app.obsitime.data.CountsFor
+import app.obsitime.data.OfferDay
+import app.obsitime.data.SetupOffer
+import app.obsi.core.time.PathRow
 import app.obsi.core.time.GapGuess
 import app.obsitime.data.GoalNow
 import app.obsitime.data.Plan
@@ -131,9 +135,38 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
     val score = Plan.score(plan, day)
     val week = rememberWeekSoFar(s.today)
     val goals = remember(s.rows, s.today, week, s.counts, isToday) { if (isToday) GoalNow.all(s.rows, s.today, week, s.counts) else emptyList() }
-    val summary = remember(plan, day, goals, nowMin) { DayReview.summary(plan, day, goals, nowMin) }
+    val summary = remember(plan, day, goals, nowMin, s.rows) { DayReview.summary(plan, day, goals, nowMin, s.rows) }
     val gaps = remember(day, nowMin) { DayReview.gaps(day, nowMin) }
     val past = rememberPast(date)
+
+    // Learned setup, Counts for: a missed block another path mostly filled offers, on its own row, to count that
+    // path for it. One offer a day at most, never in the first tracked days or on a day rated low, never again after
+    // Not now or an Undo; the evidence is checked again every time it would show.
+    var accepted by remember { mutableStateOf<Pair<SetupOffer, PathRow>?>(null) }
+    LaunchedEffect(accepted) { if (accepted != null) { kotlinx.coroutines.delay(10_000); accepted = null } }
+    val tracked = remember(past, day) { past.count { it.total > 0 } + (if ((day?.total ?: 0) > 0) 1 else 0) }
+    val candidate = remember(summary, day, s.rows, s.shared.declinedOffers, accepted) {
+        if (accepted != null) null
+        else summary.blocks.firstNotNullOfOrNull { b -> CountsFor.evidence(b, day, s.rows, { p -> s.offClock(p) }, { id -> s.shared.hasDeclined(id) }) }
+    }
+    val seen = OfferDay.Seen(phone.offerDate, phone.offerId, phone.offerShows)
+    val decision = candidate?.let { OfferDay.decide(seen, today, it.id, tracked, lowDay = (was ?: 5) <= 2) }
+    val offer = candidate?.takeIf { decision?.first == OfferDay.Decision.SHOW }
+    LaunchedEffect(candidate?.id, decision?.first) {
+        val (d, next) = decision ?: return@LaunchedEffect
+        when (d) {
+            OfferDay.Decision.SHOW -> if (next != seen) app.phone.update { it.copy(offerDate = next.date, offerId = next.id, offerShows = next.shows) }
+            OfferDay.Decision.DECLINE -> candidate?.let { tracker.declineOffer(it.id) }
+            OfferDay.Decision.HIDE -> {}
+        }
+    }
+    fun countIt(o: SetupOffer) {
+        tracker.scope.launch {
+            runCatching { tracker.countFor(o.path, o.target) }
+                .onSuccess { before -> if (before != null) accepted = o to before }
+                .onFailure { say.show("Could not save it") }
+        }
+    }
     val faces = s.shared.rating == "faces"
     val scroll = rememberScrollState()
 
@@ -207,7 +240,25 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                 GroupCard {
                     summary.blocks.forEach { b ->
                         val p = b.item
-                        ListRow(
+                        val o = offer?.takeIf { TimePaths.keyOf(it.target) == TimePaths.keyOf(p.path) && b.status == DayReview.Status.MISSED }
+                        val done = accepted?.takeIf { (a, _) -> TimePaths.keyOf(a.target) == TimePaths.keyOf(p.path) }
+                        if (o != null) ListRow(
+                            "${TimeDates.hhmm(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Remove, subtitle = o.text,
+                            trailing = {
+                                RowAction("Yes", { countIt(o) })
+                                RowAction("Not now", { tracker.declineOffer(o.id) })
+                            },
+                        ) else if (done != null) ListRow(
+                            "${TimeDates.hhmm(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Check,
+                            subtitle = "Done. ${leafName(done.first.path)} counts for it now",
+                            trailing = {
+                                RowAction("Undo", {
+                                    val (a, before) = done
+                                    accepted = null
+                                    tracker.undoCountsFor(a.path, a.target, before)
+                                })
+                            },
+                        ) else ListRow(
                             "${TimeDates.hhmm(p.start)} ${leafName(p.path)}",
                             icon = when (b.status) {
                                 DayReview.Status.KEPT -> Icons.Rounded.Check

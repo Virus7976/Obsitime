@@ -143,6 +143,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.zIndex
+import app.obsitime.data.WeekRules
 
 /** What the path picker on the time log starts: a plain start, a start some minutes back, or with a focus ping. */
 private data class PickFor(val title: String, val ago: Int = 0, val focus: Int = 0)
@@ -518,7 +519,10 @@ fun TodayScreen(
             } else if (ready) {
                 val r = resume
                 // A day off (or Quiet today on this phone) shows as a small mark on Start itself, not a new line.
-                val dayOffToday = today in s.shared.daysOff || phone.quietDate == today
+                val sharedOff = s.shared.isDayOff(today)
+                val dayOffToday = sharedOff || phone.quietDate == today
+                // A run of days off says how long it lasts ("Off until Sun"); one day, or Quiet today, says today only.
+                val offWords = if (sharedOff) remember(today, s.shared.daysOff, s.shared.weekStart) { WeekRules.offWords(today, WeekRules.of(s.shared)) } else null
                 // Start stays in the same spot; soon after a stop, Resume sits beside it like Switch beside Stop.
                 // Swipe Start either way: start what you did last again, with no picker.
                 val again = lastEnded?.shown ?: s.recents.firstOrNull()
@@ -533,7 +537,7 @@ fun TodayScreen(
                             "Start", onClick = { pick = PickFor("Start") },
                             onHold = { startHold = true }, holdLabel = "Start earlier, for a set time, or add a past entry",
                             lead = if (dayOffToday) Icons.Rounded.BeachAccess else null,
-                            stateText = if (dayOffToday) "No reminders today" else null,
+                            stateText = if (dayOffToday) offWords ?: "No reminders today" else null,
                         )
                     }
                     // With nothing to resume, the same spot offers what you usually start about now ("Start School").
@@ -713,13 +717,19 @@ fun TodayScreen(
         )
     }
     if (startHold) StartHoldSheet(
-        dayOff = today in s.shared.daysOff,
+        dayOff = s.shared.isDayOff(today),
+        today = today,
+        offUntil = WeekRules.offUntil(today, WeekRules.of(s.shared)),
         onDismiss = { startHold = false },
         onPick = { ago, f -> startHold = false; pick = PickFor("Start", ago, f) },
         onAddPast = { startHold = false; addPast() },
         onDayOff = { off ->
             app.tracker.dayOff(off = off)
             say.show(if (off) "Day off. No reminders until tomorrow." else "Reminders are back on")
+        },
+        onDayOffUntil = { end ->
+            app.tracker.dayOffUntil(today, end)
+            say.show(if (end <= today) "Day off. No reminders until tomorrow." else "Days off until ${WeekRules.dayWords(today, end)}. No reminders till then.")
         },
     )
     if (stopHold) s.running?.let { r ->

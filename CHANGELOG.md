@@ -18,6 +18,11 @@
 - Always ask for details, on a path's page: that path asks every time it stops (Reading can ask which book), whatever the setting says.
 - A path's page now shows its last four weeks by tag ("3h, of which #algebra 1h 40m") and the notes you wrote lately.
 - A reply typed into a notification no longer adds a tag the note already has.
+- Week starts on (Settings › Plan) is now shared with Hours and used everywhere: the plan's week view, week goals, streaks, Review, the report and export. Saturday is a choice too. A phone that had Sunday keeps Sunday.
+- Days off pause goals and streaks: a daily goal does not count on a day off, and a week goal asks for less in a week with days off. A run of days never breaks on one.
+- Hold Day off (hold Start) to pick a date: every day until then is off, with no reminders. Start says how long ("Off until Sun"), and turning one of those days back on keeps the rest.
+- Counts for, on a path's page: plan blocks this path also fills. With Cleaning counting for Daily tasks, cleaning in a Daily tasks block keeps it, in Review the day, plan kept and Hours.
+- Review the day offers it once when a missed block was mostly filled by something else: "Cleaning filled Daily tasks. Count it?" Yes sets it with Undo; Not now never asks again, here or in Hours. At most one offer a day, none in your first days.
 
 ## 2.0.1 (31 Dec 2026)
 

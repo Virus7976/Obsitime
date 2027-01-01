@@ -103,7 +103,11 @@ data class PhoneSettings(
     val planSlot: Int = 30,
     /** How long a new block is when you tap instead of drag. */
     val planLength: Int = 30,
-    /** The week view starts on Monday (else Sunday). */
+    /**
+     * Old: the week view started on Monday (else Sunday), on this phone only. Weeks now start where the shared
+     * `week-start` says; a phone that had Sunday writes `week-start: sun` once ([weekStartMoved]). Kept so old
+     * settings files still read.
+     */
     val planWeekMonday: Boolean = true,
     /** Each block shows how much of it you tracked, as a thin bar. */
     val planTracked: Boolean = true,
@@ -232,6 +236,12 @@ data class PhoneSettings(
     val detailsAsked: List<String> = emptyList(),
     /** Entries skipped in the evening review's Add details, as "date|id", so the review does not offer them again. */
     val detailsSkipped: List<String> = emptyList(),
+    /** [planWeekMonday] has been carried to the shared `week-start` (once; a Sunday phone wrote `week-start: sun`). */
+    val weekStartMoved: Boolean = false,
+    /** The day a learned-setup offer last showed, and which one, so at most one shows a day (it may stay all day). */
+    val offerDate: String = "",
+    val offerId: String = "",
+    val offerShows: Int = 0,
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

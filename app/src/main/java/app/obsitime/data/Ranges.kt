@@ -29,9 +29,10 @@ data class Range(val kind: String, val from: String, val to: String) {
 
 /** The ranges of Log and Review, and the search over a diary, with no Android in them. */
 object Ranges {
-    fun of(kind: String, date: String): Range = when (kind) {
+    /** [weekStart]: where weeks begin (the shared `week-start`: 0 Sunday, 1 Monday, 6 Saturday). */
+    fun of(kind: String, date: String, weekStart: Int = WeekRules.current.weekStart): Range = when (kind) {
         "day" -> Range(kind, date, date)
-        "week" -> TimeDates.weekStartOf(date).let { Range(kind, it, TimeDates.addDays(it, 6)) }
+        "week" -> TimeDates.weekStartOf(date, weekStart).let { Range(kind, it, TimeDates.addDays(it, 6)) }
         "year" -> Range(kind, date.take(4) + "-01-01", date.take(4) + "-12-31")
         else -> Range("month", TimeDates.monthStartOf(date), TimeDates.monthEndOf(date))
     }
@@ -45,7 +46,7 @@ object Ranges {
     /** The range before (-1) or after (+1). */
     fun step(r: Range, by: Int): Range = when (r.kind) {
         "day" -> of("day", TimeDates.addDays(r.from, by))
-        "week" -> of("week", TimeDates.addDays(r.from, 7 * by))
+        "week" -> Range("week", TimeDates.addDays(r.from, 7 * by), TimeDates.addDays(r.to, 7 * by))
         "year" -> of("year", LocalDate.parse(r.from).plusYears(by.toLong()).toString())
         // A custom range steps by its own length: 10 days back, 10 days on.
         "custom" -> length(r).let { n -> Range("custom", TimeDates.addDays(r.from, n * by), TimeDates.addDays(r.to, n * by)) }

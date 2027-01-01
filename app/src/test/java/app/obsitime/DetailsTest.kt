@@ -6,6 +6,9 @@ import app.obsitime.TimeFixtures.e
 import app.obsitime.TimeFixtures.hm
 import app.obsitime.data.Details
 import app.obsitime.data.Details.Mode
+import app.obsi.core.time.Lines
+import app.obsi.core.time.TimePaths
+import app.obsi.core.time.TimeShared
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,59 +28,31 @@ class DetailsTest {
         | Reading | | | book | Books |
     """.trimIndent() + "\n"
 
-    // ------------------------------------------------------------ The setting
+    // ------------------------------------------------------------ The setting (core reads and writes it)
 
     @Test fun modeDefaultsToTheEveningReview() {
-        assertEquals(Mode.EVENING, Details.mode(null))
-        assertEquals(Mode.EVENING, Details.mode(shared))
-        assertEquals(Mode.EVENING, Details.mode("---\nask-details: banana\n---\n"))
+        assertEquals(Mode.EVENING, Mode.of(TimeShared.readShared(shared).askDetails))
+        assertEquals(Mode.EVENING, Mode.of(TimeShared.readShared("---\nask-details: banana\n---\n").askDetails))
+        assertEquals(Mode.EVENING, Mode.of(null))
     }
 
     @Test fun modeReadsAndWritesTheSharedKeyOnly() {
-        val off = Details.withMode(shared, Mode.OFF)
-        assertEquals(Mode.OFF, Details.mode(off))
-        assertEquals(Mode.STOP, Details.mode(Details.withMode(off, Mode.STOP)))
+        val l = Lines(shared)
+        TimeShared.setShared(l, "askDetails", TimeShared.readShared(shared).copy(askDetails = Mode.OFF.id))
+        val off = l.toString()
+        assertEquals(Mode.OFF, Mode.of(TimeShared.readShared(off).askDetails))
         // Every other line is as it was.
         assertEquals(shared.lines().filterNot { it.startsWith("ask-details") }, off.lines().filterNot { it.startsWith("ask-details") })
     }
 
-    @Test fun modeKeepsCrlfNotes() {
-        val crlf = shared.replace("\n", "\r\n")
-        val out = Details.withMode(crlf, Mode.STOP)
-        assertTrue(out.contains("ask-details: stop\r\n"))
-        assertFalse(out.replace("\r\n", "").contains("\n"))
-    }
-
     @Test fun askColumnIsAddedForOnePathAndKeepsTheOtherCells() {
-        val on = Details.withAsk(shared, "reading", true)
-        assertEquals(setOf("reading"), Details.askPaths(on))
-        assertTrue(on.contains("| Path | Colour | Goal | Keywords | Old names | Ask |"))
-        assertTrue(on.lines().any { it.startsWith("| School/Math | #ff0000 | 1h/day | algebra |") && Details.cells(it).size == 6 })
-        assertTrue(on.contains("| Reading |  |  | book | Books | yes |"))
-        // Off again: the cell empties, the column stays (other paths may use it).
-        val off = Details.withAsk(on, "Reading", false)
-        assertEquals(emptySet<String>(), Details.askPaths(off))
-    }
-
-    @Test fun askForAPathWithNoRowAddsOne() {
-        val on = Details.withAsk(shared, "Gym", true)
-        assertEquals(setOf("gym"), Details.askPaths(on))
-        assertTrue(on.contains("| Gym |  |  |  |  | yes |"))
-    }
-
-    @Test fun askOffWithNoColumnChangesNothing() {
-        assertEquals(shared, Details.withAsk(shared, "Reading", false))
-        assertEquals("no table", Details.withAsk("no table", "Reading", false))
-    }
-
-    @Test fun askOnANoteWithNoTableMakesOne() {
-        val out = Details.withAsk("---\nrating: faces\n---\n", "Reading", true)
-        assertEquals(setOf("reading"), Details.askPaths(out))
-    }
-
-    @Test fun askReadsYesLoosely() {
-        val t = "| Path | Ask |\n| --- | --- |\n| A | Yes |\n| B | x |\n| C | no |\n| D | |\n"
-        assertEquals(setOf("a", "b"), Details.askPaths(t))
+        val l = Lines(shared)
+        val reading = TimeShared.readRows(shared).first { it.path == "Reading" }
+        TimeShared.setRow(l, reading.copy(ask = true))
+        val on = TimeShared.readRows(l.toString())
+        assertEquals(setOf("reading"), on.filter { it.ask }.map { TimePaths.keyOf(it.path) }.toSet())
+        assertEquals(listOf("Books"), on.first { it.path == "Reading" }.aliases)
+        assertEquals("#ff0000", on.first { it.path == "School/Math" }.colour)
     }
 
     // ------------------------------------------------------------ When to ask

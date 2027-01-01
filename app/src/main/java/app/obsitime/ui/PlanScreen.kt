@@ -151,6 +151,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import app.obsitime.data.WeekRules
 
 /**
  * Asks for the plan and Rate the day from anywhere (Today's card, a notification, a key, Rate's "plan tomorrow"):
@@ -251,7 +252,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     // The view a day was opened from (a day header in the week), so Back returns there.
     var cameFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val dayView = view == PlanGrid.DAY_VIEW
-    val dates = remember(view, date, phone.planWeekMonday) { PlanGrid.visibleDates(view, date, phone.planWeekMonday) }
+    val weekStart = WeekRules.jsDay(s.shared.weekStart)
+    val dates = remember(view, date, weekStart) { PlanGrid.visibleDates(view, date, weekStart) }
 
     // Today starts from what the tracker already read, so the page opens with the day in place.
     val plans = remember { mutableStateMapOf<String, List<Plan.Item>>().apply { if (s.loaded) put(today, s.plan) } }
@@ -380,7 +382,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     // Fill empty days by themselves (Settings › Plan): the days in view that are empty take their weekday's template, once.
     LaunchedEffect(phone.planFillEmpty, templates, dates, dates.map { plans[it] }) {
         if (!phone.planFillEmpty) return@LaunchedEffect
-        val todo = DayTemplates.toAutoFill(plans, dates.filter { canCreate(it) && it !in s.shared.daysOff }, today, phone.planFilled, templates)
+        val todo = DayTemplates.toAutoFill(plans, dates.filter { canCreate(it) && !s.shared.isDayOff(it) }, today, phone.planFilled, templates)
         if (todo.isEmpty()) return@LaunchedEffect
         app.phone.update { it.copy(planFilled = DayTemplates.keepFilled(it.planFilled, todo, today)) }
         val changes = todo.associateWith { d -> DayTemplates.apply(emptyList(), DayTemplates.defaultFor(templates, d)!!.blocks, fromOf(d), false) }
@@ -400,7 +402,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     val slide = remember { Animatable(0f) }
     var pageWidth by remember { mutableIntStateOf(1) }
     fun goTo(d: String, fromRight: Boolean? = null): Boolean {
-        val firstShown = PlanGrid.visibleDates(view, d, phone.planWeekMonday).first()
+        val firstShown = PlanGrid.visibleDates(view, d, weekStart).first()
         if (!PlanGrid.canPlan(today, firstShown, ahead)) { tooFar(); return false }
         selected = null
         PlanNav.day.value = PlanGrid.daysBetween(today, d)

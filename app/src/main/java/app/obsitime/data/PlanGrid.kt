@@ -186,17 +186,12 @@ object PlanGrid {
     /** How many days a view shows, and how far a swipe moves. */
     fun span(view: String): Int = when (view) { THREE_DAYS -> 3; WEEK -> 7; else -> 1 }
 
-    /** The first day of [date]'s week. */
-    fun weekStart(date: String, mondayFirst: Boolean): String {
-        val d = TimeDates.parseYmd(date) ?: return date
-        val dow = d.dayOfWeek.value // 1 Monday … 7 Sunday
-        val back = if (mondayFirst) dow - 1 else dow % 7
-        return TimeDates.addDays(date, -back)
-    }
+    /** The first day of [date]'s week; [weekStart] is the shared `week-start` (0 Sunday, 1 Monday, 6 Saturday). */
+    fun weekStart(date: String, weekStart: Int): String = if (TimeDates.parseYmd(date) == null) date else TimeDates.weekStartOf(date, weekStart)
 
     /** The days a view shows around [date]: that day; it and the next two; or its whole week. */
-    fun visibleDates(view: String, date: String, mondayFirst: Boolean): List<String> = when (view) {
-        WEEK -> weekStart(date, mondayFirst).let { s -> (0 until 7).map { TimeDates.addDays(s, it) } }
+    fun visibleDates(view: String, date: String, weekStart: Int = WeekRules.current.weekStart): List<String> = when (view) {
+        WEEK -> this.weekStart(date, weekStart).let { s -> (0 until 7).map { TimeDates.addDays(s, it) } }
         THREE_DAYS -> (0 until 3).map { TimeDates.addDays(date, it) }
         else -> listOf(date)
     }

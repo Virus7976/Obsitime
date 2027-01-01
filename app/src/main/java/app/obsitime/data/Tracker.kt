@@ -376,6 +376,7 @@ class Tracker(private val app: ObsiTimeApp) {
             vaultStore.adopt(TimeShared.readShared(cached), TimeShared.readRows(cached))
             OffClock.current = OffClock.read(cached)
             _state.update { it.copy(shared = vaultStore.shared, rows = vaultStore.rowMap(), known = vaultStore.knownPaths(), clock = OffClock.current) }
+            useSetup(vaultStore.shared, _state.value.rows)
         }
         preparePhone()
         runCatching { showLastSeen() }
@@ -439,6 +440,24 @@ class Tracker(private val app: ObsiTimeApp) {
         for ((k, d) in cache) cache[k] = OffClock.count(d, c)
         _state.update { s -> s.copy(clock = c, today = s.today?.let { OffClock.count(it, c) }) }
         _history.update { it.copy(version = it.version + 1) }
+    }
+
+    /** The week start, days off and Counts for in force, for the goals, streaks and plan math that read them. */
+    private fun useSetup(s: TimeSettings, rows: Map<String, PathRow>) {
+        WeekRules.use(s)
+        if (CountsFor.rows != rows) CountsFor.rows = rows
+    }
+
+    /**
+     * Once per phone: the old phone-only "Week starts on Sunday" becomes the shared `week-start: sun`, so Hours and
+     * every screen agree. A week start already set to something other than Monday (by Hours) is kept.
+     */
+    private fun moveWeekStart() {
+        val p = app.phone.value
+        if (p.weekStartMoved) return
+        app.phone.update { it.copy(weekStartMoved = true) }
+        val day = WeekRules.moveFrom(p.planWeekMonday, false, _state.value.shared.weekStart) ?: return
+        setShared("weekStart") { it.copy(weekStart = day) }
     }
 
     /** Days as they count: off-the-clock time leaves the totals ([OffClock.count]). */
@@ -552,7 +571,6 @@ class Tracker(private val app: ObsiTimeApp) {
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
-        val sharedText = sharedText()
         val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(days, k)?.let { k to it } }.toMap() else _state.value.usualTags
         if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
         // The plan first, then goals still open, the usual task for now, then habit: one order for every suggestion.
@@ -569,9 +587,12 @@ class Tracker(private val app: ObsiTimeApp) {
                 waiting = if (linked) runCatching { store.waitingEntries().size }.getOrDefault(0) else 0,
                 onPhone = PhoneLog.count(phoneStore), tags = tags, recentTags = recentTags, pathTags = pathTags, lastUsed = lastUsed, lastDate = lastDate, guesses = guesses, next = next, plan = plan,
                 rating = rating, counts = counts, rateAt = rateAt,
-                askDetails = Details.mode(sharedText), askPaths = Details.askPaths(sharedText), usualTags = usualTags,
+                askDetails = Details.Mode.of(it.shared.askDetails), askPaths = it.rows.values.filter { r -> r.ask }.map { r -> TimePaths.keyOf(r.path) }.toSet(),
+                usualTags = usualTags,
             )
         }
+        useSetup(_state.value.shared, _state.value.rows)
+        moveWeekStart()
         publish()
         runCatching { PlanBell.arm(app, today, plan) }
         // A plan synced in from another device: the wake alarm looks again (at most every 10 minutes from here).
@@ -653,7 +674,7 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     private fun autoFillToday(today: String, minute: Int, plan: List<Plan.Item>): List<Plan.Item> {
         val p = app.phone.value
-        if (!linked || !p.planFillEmpty || plan.isNotEmpty() || today in p.planFilled || today in store.shared.daysOff) return plan
+        if (!linked || !p.planFillEmpty || plan.isNotEmpty() || today in p.planFilled || store.shared.isDayOff(today)) return plan
         val t = DayTemplates.defaultFor(DayTemplates.parse(p.cachedShared), today) ?: return plan
         val blocks = DayTemplates.apply(emptyList(), t.blocks, minute / 30 * 30, replace = false)
         app.phone.update { it.copy(planFilled = DayTemplates.keepFilled(it.planFilled, listOf(today), today)) }
@@ -896,7 +917,7 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     private fun usualRetry(date: String, minute: Int, slots: List<UsualSlot>, asked: Set<String>): Int? {
         val s = _state.value
-        if (date in s.shared.daysOff || app.phone.value.quietDate == date) return null
+        if (s.shared.isDayOff(date) || app.phone.value.quietDate == date) return null
         val run = s.running
         val pending = UsualTimes.due(slots, minute, s.today, run?.shown, asked) ?: return null
         val settled = run == null || System.currentTimeMillis() - s.runningStartMs >= 30 * 60_000L
@@ -927,7 +948,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val slots = planSlots + if (p.usual) usualSlots(now.date) else emptyList()
             val asked = askedToday(now.date)
             val run = s.running
-            val blocked = now.date in s.shared.daysOff || !TimeActions.isAwake(now.minute, s.shared.awake) ||
+            val blocked = s.shared.isDayOff(now.date) || !TimeActions.isAwake(now.minute, s.shared.awake) ||
                 p.quietDate == now.date || DndPass.hidesNudge(app) ||
                 // The wake alarm is ringing for this block: it says it already.
                 WakeRingService.ringing.value != null
@@ -1131,27 +1152,14 @@ class Tracker(private val app: ObsiTimeApp) {
         runCatching { DetailsNotice.post(app, app.targets, date, id, path, minutes, rating, chips.distinctBy { it.lowercase() }, app.phone.value.privateLock) }
     }
 
-    /** The settings note's text as it is now: the vault's (last read) or the phone's own. */
-    private fun sharedText(): String? =
-        if (linked) app.phone.value.cachedShared.takeIf { it.isNotEmpty() } else runCatching { phoneIo.read(TimeShared.SHARED_PATH) }.getOrNull()
+    /** Settings › Paths › Ask for details (the shared `ask-details`). */
+    fun setAskDetails(mode: Details.Mode) = setShared("askDetails") { it.copy(askDetails = mode.id) }
 
-    /** Changes the settings note's text with [fn] (only its own key or column; the settings note is ours). */
-    private suspend fun editSharedText(fn: (String) -> String) {
-        if (linked) {
-            if (io.readOrNull(TimeShared.SHARED_PATH) == null) io.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(store.shared))
-            io.process(TimeShared.SHARED_PATH, fn)
-        } else {
-            if (phoneIo.read(TimeShared.SHARED_PATH) == null) phoneIo.create(TimeShared.SHARED_PATH, TimeShared.newSharedFile(phoneShared))
-            phoneIo.process(TimeShared.SHARED_PATH, fn)
-        }
+    /** A path's own "Always ask for details" (the path table's Ask column). */
+    fun setAsk(path: String, on: Boolean) = launch {
+        editSettings { st -> st.row(path).let { r -> if (r.ask != on) st.saveRow(r.copy(ask = on)) } }
         afterShared()
     }
-
-    /** Settings › Paths › Ask for details. */
-    fun setAskDetails(mode: Details.Mode) = launch { editSharedText { Details.withMode(it, mode) } }
-
-    /** A path's own "Always ask for details". */
-    fun setAsk(path: String, on: Boolean) = launch { editSharedText { Details.withAsk(it, path, on) } }
 
     /**
      * Save on the Stop sheet: the rating (null leaves it as it is) and the note as edited (tags are in it).
@@ -1307,7 +1315,7 @@ class Tracker(private val app: ObsiTimeApp) {
     fun weekSoFar(): List<Day>? {
         val s = _state.value
         val today = s.today ?: return null
-        val dates = GoalNow.weekSoFar(today.date, GoalNow.weekStart(app.phone.value.planWeekMonday))
+        val dates = GoalNow.weekSoFar(today.date, WeekRules.current.weekStart)
         if (dates.size == 1) return listOf(today)
         val yesterday = TimeDates.addDays(today.date, -1)
         val cached = cachedDays(dates.first(), yesterday)
@@ -1708,6 +1716,52 @@ class Tracker(private val app: ObsiTimeApp) {
         afterShared()
     }
 
+    /**
+     * Days off from [from] to [to], both in, as one range in the shared days off (ranges that touch join it). Turning
+     * one day of it back on later ([dayOff] with off = false) splits the range around that day.
+     */
+    fun dayOffUntil(from: String, to: String) = launch {
+        editSettings { st -> st.setSetting("daysOff") { it.copy(daysOff = WeekRules.addRange(it.daysOff, from, to)) } }
+        val today = store.nowPoint().date
+        if (today >= minOf(from, to) && today <= maxOf(from, to)) {
+            TimeNotifications.cancelNudge(app); Alarms.cancel(app, TimeActions.ALARM_NUDGE)
+            EveningCard.redraw(app) { EveningDigest.quiet(it) }
+        }
+        afterShared()
+    }
+
+    /**
+     * Learned setup, Counts for: [path] now fills [block] plan blocks. Returns the row as it was, for Undo
+     * ([undoCountsFor]); null when it already did.
+     */
+    suspend fun countFor(path: String, block: String): PathRow? = work {
+        var before: PathRow? = null
+        var had = false
+        editSettings { st ->
+            had = st.rowMap().containsKey(TimePaths.keyOf(path))
+            val row = st.row(path)
+            val next = CountsFor.toggled(row, block, true)
+            if (next != row) { before = row; st.saveRow(next) }
+        }
+        afterShared()
+        before?.let { if (had) it else it.copy(path = "") }
+    }
+
+    /**
+     * Undo of [countFor]: the row goes back as it was (a row made only for it goes again). A change undone at once is
+     * a strong No, so the offer is declined too and never comes back.
+     */
+    fun undoCountsFor(path: String, block: String, before: PathRow) = launch {
+        editSettings { st ->
+            if (before.path.isEmpty()) st.editShared { l -> TimeShared.removeRow(l, path) } else st.saveRow(before)
+        }
+        afterShared()
+        declineOffer(CountsFor.offerId(path, block))
+    }
+
+    /** A learned-setup offer answered No (or Not now): it never shows again, here or in Hours (`declined-offers`). */
+    fun declineOffer(id: String) = setShared("declinedOffers") { it.copy(declinedOffers = TimeShared.declineOffer(it.declinedOffers, id)) }
+
     /** Changes one shared setting (in Obsi/ObsiTime/ObsiTime.md). */
     fun setShared(field: String, change: (TimeSettings) -> TimeSettings) = launch {
         // On the phone the change is made to the settings as chosen, not to the pinned ones the store runs with.
@@ -1796,7 +1850,7 @@ class Tracker(private val app: ObsiTimeApp) {
         )
         val block = NotTracking.block(
             mode, running = false, everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty(),
-            dayOff = nowPoint.date in s.shared.daysOff, awake = TimeActions.isAwake(nowPoint.minute, s.shared.awake), dnd = dnd,
+            dayOff = s.shared.isDayOff(nowPoint.date), awake = TimeActions.isAwake(nowPoint.minute, s.shared.awake), dnd = dnd,
             quietToday = false, snoozedUntil = p.nudgeSnooze, nowMs = now, step = p.nudgeStep, sleeping = sleeping,
         )
         // "Not now": its own alarm brings this back when the hour is up; this step is not used up.
@@ -1839,7 +1893,7 @@ class Tracker(private val app: ObsiTimeApp) {
             val day = s.today ?: return@work null
             val p = app.phone.value
             if (p.eveningSent == day.date) return@work null
-            val quiet = p.quietDate == day.date || day.date in s.shared.daysOff
+            val quiet = p.quietDate == day.date || s.shared.isDayOff(day.date)
             val everTracked = s.known.isNotEmpty() || s.recents.isNotEmpty()
             val minute = store.nowPoint().minute
             val score = Plan.score(s.plan, day)

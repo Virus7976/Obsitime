@@ -85,8 +85,9 @@ data class GoalCover(val path: String, val words: String, val target: Int, val d
  * Goals as they stand now, for every place that shows one: the running card and its notification, the time log
  * rows, today's card, the plan and the evening nudge. No Android in it.
  *
- * Week goals count from the start of the week set in Settings › Plan ([weekStart]: 1 Monday, 0 Sunday, as
- * core's [TimeDates.weekStartOf] and Hours' goalStreak take it), and the whole target counts for the week so far.
+ * Week goals count from the shared `week-start` ([WeekRules]: 0 Sunday, 1 Monday, 6 Saturday, as core's
+ * [TimeDates.weekStartOf] and Hours' goalStreak take it), and the whole target counts for the week so far. Days off
+ * pause goals: no daily goal on one, and a week goal asks for less in a week with days off.
  */
 object GoalNow {
     /**
@@ -101,9 +102,6 @@ object GoalNow {
 
     fun countWords(g: Plan.CountGoal): String =
         (if (g.base == 1) "Once a day" else "${g.base} times a day") + (if (g.step != 0) ", +${g.step} a week" else "")
-
-    /** 1 when the week starts on Monday, 0 on Sunday. */
-    fun weekStart(mondayFirst: Boolean): Int = if (mondayFirst) 1 else 0
 
     /** The dates of [date]'s week up to and including it. */
     fun weekSoFar(date: String, weekStart: Int): List<String> {
@@ -137,15 +135,21 @@ object GoalNow {
      * (null on a weekday it does not count on), a week goal over [week] (this week so far; null while it is not
      * all in memory). Null for month goals.
      */
-    fun progress(g: Goal, path: String, today: Day?, week: List<Day>?): Pair<Int, Int>? {
+    fun progress(g: Goal, path: String, today: Day?, week: List<Day>?, rules: WeekRules.Rules = WeekRules.current): Pair<Int, Int>? {
         val key = TimePaths.keyOf(path)
         return when (g.per) {
             "day" -> {
                 val d = today ?: return null
-                if (!g.countsOn(d.date)) return null
+                // A day off pauses a daily goal, like a weekday it is not set for.
+                if (!g.countsOn(d.date) || rules.isOff(d.date)) return null
                 (d.rolled[key] ?: 0) to g.minutes
             }
-            "week" -> week?.let { w -> w.sumOf { it.rolled[key] ?: 0 } to g.minutes }
+            "week" -> week?.let { w ->
+                // A week with days off asks for less; a whole week off shows no goal.
+                val first = w.minOfOrNull { it.date } ?: today?.date ?: return null
+                val target = WeekRules.weekTarget(g, rules.weekOf(first), rules::isOff) ?: return null
+                w.sumOf { it.rolled[key] ?: 0 } to target
+            }
             else -> null
         }
     }

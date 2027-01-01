@@ -78,7 +78,7 @@ class DataTools(private val app: ObsiTimeApp) {
         val days = runCatching { app.tracker.days(from, minOf(to, today)) }.getOrDefault(emptyList())
         if (days.isEmpty()) return emptyList()
         // Weeks start as Settings › Plan says, as in Review.
-        val weekStart = GoalNow.weekStart(app.phone.value.planWeekMonday)
+        val weekStart = WeekRules.current.weekStart
         return goals.map { (path, g) ->
             val prog = Goals.progress(g, path, days)
             TimeReport.GoalLine(path, g.words, prog?.first ?: 0, prog?.second ?: 0, Goals.hits(g, path, days, today, weekStart)?.words.orEmpty())

@@ -70,15 +70,23 @@ object WakePlan {
     }
 
     /** "Mon to Fri", "Every day", "Weekends", or the short names in week order. */
-    fun daysWords(days: Set<Int>, mondayFirst: Boolean = true): String = when {
+    fun daysWords(days: Set<Int>, mondayFirst: Boolean = true): String = daysWords(days, if (mondayFirst) 1 else 0)
+
+    fun daysWords(days: Set<Int>, weekStart: Int): String = when {
         days.isEmpty() -> "No days"
         days == ALL_DAYS -> "Every day"
         days == setOf(1, 2, 3, 4, 5) -> "Mon to Fri"
         days == setOf(6, 7) -> "Weekends"
-        else -> order(mondayFirst).filter { it in days }.joinToString(" ") { short(it) }
+        else -> order(weekStart).filter { it in days }.joinToString(" ") { short(it) }
     }
 
     fun order(mondayFirst: Boolean): List<Int> = if (mondayFirst) (1..7).toList() else listOf(7) + (1..6)
+
+    /** The weekdays (1 Monday … 7 Sunday) from the shared week start: 0 Sunday, 1 Monday, 6 Saturday. */
+    fun order(weekStart: Int): List<Int> {
+        val first = if (weekStart % 7 == 0) 7 else weekStart % 7
+        return (0 until 7).map { (first - 1 + it) % 7 + 1 }
+    }
 
     fun short(d: Int): String = DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
 

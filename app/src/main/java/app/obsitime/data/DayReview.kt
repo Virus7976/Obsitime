@@ -1,6 +1,7 @@
 package app.obsitime.data
 
 import app.obsi.core.time.Day
+import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimePaths
 
 /**
@@ -35,7 +36,7 @@ object DayReview {
      * Each block of [plan] against [day]. [nowMin] is the minute now for today (blocks ending after it are ahead),
      * or null for a day that is over.
      */
-    fun blocks(plan: List<Plan.Item>, day: Day?, nowMin: Int? = null): List<Block> {
+    fun blocks(plan: List<Plan.Item>, day: Day?, nowMin: Int? = null, rows: Map<String, PathRow> = CountsFor.rows): List<Block> {
         val sorted = plan.sortedBy { it.start }
         // Minutes on each block's path that fall outside every window planned for that path: the pool moved time comes from.
         val pool = HashMap<Int, Int>()
@@ -45,8 +46,11 @@ object DayReview {
             var out = 0
             var first: Int? = null
             for (e in day?.entries.orEmpty()) {
-                if (!onPath(e.shown, p.path)) continue
-                val pieces = outside(e.start, e.until, windows.map { it.start to it.end })
+                // Time on a path that counts for this block ([CountsFor]) fills it too.
+                if (!CountsFor.fills(e.shown, p.path, rows)) continue
+                // Time inside any block the entry fills stays there: Cleaning in its own block never moves to Daily tasks.
+                val own = windows + sorted.filter { CountsFor.fills(e.shown, it.path, rows) }
+                val pieces = outside(e.start, e.until, own.map { it.start to it.end })
                 for ((a, b) in pieces) { out += b - a; if (first == null || a < first) first = a }
             }
             pool[i] = out
@@ -56,7 +60,7 @@ object DayReview {
         val used = HashMap<String, Int>()
         return sorted.mapIndexed { i, p ->
             val len = p.end - p.start
-            val inside = minOf(len, Plan.doneMinutes(p, day))
+            val inside = minOf(len, Plan.doneMinutes(p, day, rows))
             val kept = inside * 2 >= len
             val key = TimePaths.keyOf(p.path)
             val ahead = nowMin != null && p.end > nowMin
@@ -74,10 +78,10 @@ object DayReview {
     fun goals(items: List<GoalNowItem>): Pair<List<GoalNowItem>, List<GoalNowItem>> =
         items.partition { if (it.atLeast) it.reached else !it.over }
 
-    fun summary(plan: List<Plan.Item>, day: Day?, goals: List<GoalNowItem>, nowMin: Int? = null): Summary {
+    fun summary(plan: List<Plan.Item>, day: Day?, goals: List<GoalNowItem>, nowMin: Int? = null, rows: Map<String, PathRow> = CountsFor.rows): Summary {
         val (hit, open) = goals(goals)
         // Off-the-clock blocks (Sleep) are not kept or missed: they leave the review.
-        return Summary(blocks(plan.filterNot { OffClock.current.isOff(it.path) }, day, nowMin), hit, open)
+        return Summary(blocks(plan.filterNot { OffClock.current.isOff(it.path) }, day, nowMin, rows), hit, open)
     }
 
     /** Untracked stretches worth one tap: at least [min] minutes, inside the tracked part of the day, up to [nowMin]. */

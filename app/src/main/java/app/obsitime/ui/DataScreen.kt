@@ -91,6 +91,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import app.obsitime.data.WeekRules
 
 /** A back button and the page's name: core's BackRow, the way every inner Settings page starts (core's own too). */
 @Composable
@@ -361,8 +362,8 @@ private fun spanOf(s: ExportSpan, custom: DateSpan?): DateSpan {
     val ymd = TimeDates.ymd(today)
     return when (s) {
         ExportSpan.All -> DateSpan.ALL
-        ExportSpan.ThisWeek -> DateSpan(TimeDates.weekStartOf(ymd), ymd)
-        ExportSpan.LastWeek -> TimeDates.addDays(TimeDates.weekStartOf(ymd), -7).let { a -> DateSpan(a, TimeDates.addDays(a, 6)) }
+        ExportSpan.ThisWeek -> DateSpan(TimeDates.weekStartOf(ymd, WeekRules.current.weekStart), ymd)
+        ExportSpan.LastWeek -> TimeDates.addDays(TimeDates.weekStartOf(ymd, WeekRules.current.weekStart), -7).let { a -> DateSpan(a, TimeDates.addDays(a, 6)) }
         ExportSpan.ThisMonth -> DateSpan(TimeDates.ymd(today.withDayOfMonth(1)), ymd)
         ExportSpan.LastMonth -> today.minusMonths(1).let { m -> DateSpan(TimeDates.ymd(m.withDayOfMonth(1)), TimeDates.ymd(m.withDayOfMonth(m.lengthOfMonth()))) }
         ExportSpan.ThisYear -> DateSpan(TimeDates.ymd(today.withDayOfYear(1)), ymd)

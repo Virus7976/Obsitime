@@ -116,15 +116,17 @@ class PlanGridTest {
 
     @Test fun viewsShowTheRightDays() {
         // 2026-12-31 is a Thursday.
-        assertEquals(listOf("2026-12-31"), PlanGrid.visibleDates(PlanGrid.DAY_VIEW, "2026-12-31", true))
-        assertEquals(listOf("2026-12-31", "2027-01-01", "2027-01-02"), PlanGrid.visibleDates(PlanGrid.THREE_DAYS, "2026-12-31", true))
-        val mon = PlanGrid.visibleDates(PlanGrid.WEEK, "2026-12-31", true)
+        assertEquals(listOf("2026-12-31"), PlanGrid.visibleDates(PlanGrid.DAY_VIEW, "2026-12-31", 1))
+        assertEquals(listOf("2026-12-31", "2027-01-01", "2027-01-02"), PlanGrid.visibleDates(PlanGrid.THREE_DAYS, "2026-12-31", 1))
+        val mon = PlanGrid.visibleDates(PlanGrid.WEEK, "2026-12-31", 1)
         assertEquals("2026-12-28", mon.first())
         assertEquals("2027-01-03", mon.last())
-        assertEquals("2026-12-27", PlanGrid.visibleDates(PlanGrid.WEEK, "2026-12-31", false).first())
+        assertEquals("2026-12-27", PlanGrid.visibleDates(PlanGrid.WEEK, "2026-12-31", 0).first())
         // A Sunday opens its own week when weeks start on Sunday, the week before when they start on Monday.
-        assertEquals("2027-01-03", PlanGrid.weekStart("2027-01-03", mondayFirst = false))
-        assertEquals("2026-12-28", PlanGrid.weekStart("2027-01-03", mondayFirst = true))
+        assertEquals("2027-01-03", PlanGrid.weekStart("2027-01-03", weekStart = 0))
+        assertEquals("2026-12-28", PlanGrid.weekStart("2027-01-03", weekStart = 1))
+        // Saturday weeks (week-start: sat): Thursday 31 Dec is in the week from Saturday 26 Dec.
+        assertEquals("2026-12-26", PlanGrid.visibleDates(PlanGrid.WEEK, "2026-12-31", 6).first())
     }
 
     @Test fun planAheadLimit() {

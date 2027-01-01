@@ -140,16 +140,17 @@ object Goals {
      * - Weekly goals count the weeks that start inside [days]; the week still running only once reached.
      * Null for a monthly goal, or when nothing counts.
      */
-    fun hits(g: Goal, path: String, days: List<Day>, today: String, weekStart: Int = 1): GoalHits? {
+    fun hits(g: Goal, path: String, days: List<Day>, today: String, weekStart: Int = WeekRules.current.weekStart, off: (String) -> Boolean = WeekRules.current::isOff): GoalHits? {
         val key = TimePaths.keyOf(path)
         val list = days.filter { it.date <= today }
         if (list.isEmpty()) return null
-        fun kept(done: Int, tracked: Boolean) = if (g.atLeast) done >= g.minutes else tracked && done <= g.minutes
+        fun kept(done: Int, tracked: Boolean, target: Int = g.minutes) = if (g.atLeast) done >= target else tracked && done <= target
         var hit = 0
         var of = 0
         when (g.per) {
             "day" -> for (d in list) {
-                if (!g.countsOn(d.date)) continue
+                // Days off pause a goal, like a weekday it is not set for.
+                if (!g.countsOn(d.date) || off(d.date)) continue
                 val done = d.rolled[key] ?: 0
                 val tracked = d.total > 0
                 if (!g.atLeast && !tracked) continue
@@ -164,15 +165,17 @@ object Goals {
                 val last = list.maxOf { it.date }
                 val starts = list.map { TimeDates.weekStartOf(it.date, weekStart) }.distinct().filter { it >= first }
                 for (w in starts) {
+                    // A whole week off is not judged; a week with days off asks for less.
+                    val target = WeekRules.weekTarget(g, w, off) ?: continue
                     val week = (0..6).map { TimeDates.addDays(w, it) }.filter { it <= today }
                     val done = week.sumOf { by[it]?.rolled?.get(key) ?: 0 }
                     val tracked = week.any { (by[it]?.total ?: 0) > 0 }
                     if (!g.atLeast && !tracked) continue
-                    val ok = kept(done, tracked)
+                    val ok = kept(done, tracked, target)
                     val current = TimeDates.addDays(w, 6) >= today
                     // A week cut off by the end of the range is not judged on half its days.
                     if (!current && TimeDates.addDays(w, 6) > last) continue
-                    if (current && !ok && (g.atLeast || done <= g.minutes)) continue
+                    if (current && !ok && (g.atLeast || done <= target)) continue
                     of++
                     if (ok) hit++
                 }

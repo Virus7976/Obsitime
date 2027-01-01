@@ -3,8 +3,6 @@ package app.obsitime.data
 import app.obsi.core.data.Omni
 import app.obsi.core.time.Day
 import app.obsi.core.time.DayEntry
-import app.obsi.core.time.Lines
-import app.obsi.core.time.TimeFrontmatter
 import app.obsi.core.time.TimePaths
 
 /**
@@ -12,17 +10,11 @@ import app.obsi.core.time.TimePaths
  * note, so Hours reads them as it always did). This is when to ask for them, which entries still lack them, the
  * tag you usually use on a path, and the `#` completion in the note box. No Android in it.
  *
- * Two settings live in the shared settings note (Obsi/ObsiTime/ObsiTime.md), so Hours on the desktop follows them:
- * - `ask-details: off | stop | evening` (default evening): never, when an entry stops, or in Review the day.
- * - the path table's `Ask` column: `yes` means always ask when this path stops (Reading asks which book).
- *
- * Core's TimeSettings is gaining these as fields; until that lands the app reads and writes the raw key and column
- * here. Swapping to core later is a change of [mode] and [askPaths] only.
+ * Two settings live in the shared settings note (Obsi/ObsiTime/ObsiTime.md), so Hours on the desktop follows them,
+ * read and written by core: `ask-details: off | stop | evening` (core TimeSettings.askDetails, default evening), and
+ * the path table's `Ask` column (core PathRow.ask): a path that always asks when it stops (Reading asks which book).
  */
 object Details {
-    const val KEY = "ask-details"
-    const val COLUMN = "Ask"
-
     enum class Mode(val id: String, val label: String) {
         OFF("off", "Never"),
         STOP("stop", "When it stops"),
@@ -35,125 +27,6 @@ object Details {
                 else -> EVENING
             }
         }
-    }
-
-    // ---------------------------------------------------------------- The shared settings note
-
-    /** `ask-details` from the settings note's text. Missing, blank or unknown reads as the default (evening). */
-    fun mode(sharedText: String?): Mode =
-        Mode.of(sharedText?.let { runCatching { TimeFrontmatter.read(it)[KEY] as? String }.getOrNull() })
-
-    /** The settings note with `ask-details` set. Only that key's line changes. */
-    fun withMode(text: String, mode: Mode): String {
-        val l = Lines(text)
-        TimeFrontmatter.setKey(l, KEY, mode.id)
-        return l.toString()
-    }
-
-    private val YES = Regex("^(yes|true|x|on|ask|✓)$", RegexOption.IGNORE_CASE)
-    private val ROW = Regex("""^\s*\|""")
-    private val RULE = Regex("""^\s*\|?\s*:?-{2,}""")
-
-    /** A table row's cells, trimmed, `\|` read as `|` (as core reads the path table). */
-    internal fun cells(line: String): List<String> {
-        var t = line.trim()
-        if (t.startsWith("|")) t = t.substring(1)
-        if (t.endsWith("|") && !t.endsWith("\\|")) t = t.substring(0, t.length - 1)
-        val out = ArrayList<String>()
-        val cur = StringBuilder()
-        var i = 0
-        while (i < t.length) {
-            when {
-                t[i] == '\\' && i + 1 < t.length && t[i + 1] == '|' -> { cur.append('|'); i++ }
-                t[i] == '|' -> { out += cur.toString().trim(); cur.setLength(0) }
-                else -> cur.append(t[i])
-            }
-            i++
-        }
-        out += cur.toString().trim()
-        return out
-    }
-
-    /** The path table: header line, its columns (lower case), first and last row lines. Null when there is none. */
-    private data class Table(val head: Int, val cols: List<String>, val first: Int, val last: Int)
-
-    private fun table(l: Lines): Table? {
-        for (i in 0 until l.length - 1) {
-            if (!ROW.containsMatchIn(l[i])) continue
-            val head = cells(l[i]).map { it.lowercase() }
-            if ("path" !in head || !RULE.containsMatchIn(l[i + 1])) continue
-            var last = i + 1
-            while (last + 1 < l.length && ROW.containsMatchIn(l[last + 1])) last++
-            return Table(i, head, i + 2, last)
-        }
-        return null
-    }
-
-    /** The path keys whose `Ask` cell says yes. */
-    fun askPaths(sharedText: String?): Set<String> {
-        if (sharedText.isNullOrEmpty()) return emptySet()
-        return runCatching {
-            val l = Lines(sharedText)
-            val t = table(l) ?: return emptySet()
-            val p = t.cols.indexOf("path")
-            val a = t.cols.indexOf(COLUMN.lowercase())
-            if (a < 0) return emptySet()
-            (t.first..t.last).mapNotNull { i ->
-                val c = cells(l[i])
-                val path = TimePaths.cleanPath(c.getOrElse(p) { "" })
-                if (path.isNotEmpty() && YES.matches(c.getOrElse(a) { "" })) TimePaths.keyOf(path) else null
-            }.toSet()
-        }.getOrDefault(emptySet())
-    }
-
-    private fun esc(s: String) = s.replace("|", "\\|")
-
-    /**
-     * The settings note with [path]'s `Ask` cell set to yes or blank. Adds the column at the end of the table when
-     * it is missing, and a row for the path (other cells blank) when it has none. A note with no path table gets
-     * one with the usual columns. Other cells keep their text.
-     */
-    fun withAsk(text: String, path: String, on: Boolean): String {
-        val clean = TimePaths.cleanPath(path)
-        if (clean.isEmpty()) return text
-        val l = Lines(text)
-        var t = table(l)
-        if (t == null) {
-            if (!on) return text
-            var n = l.length
-            while (n > 0 && l[n - 1].isBlank()) n--
-            val add = ArrayList<String>()
-            if (n > 0 && l[n - 1] != "---") add += ""
-            add += "| Path | Colour | Goal | Keywords | Old names | $COLUMN |"
-            add += "| ---- | ------ | ---- | -------- | --------- | --- |"
-            l.insert(n, add)
-            t = table(l)!!
-        }
-        if (COLUMN.lowercase() !in t.cols) {
-            if (!on) return text
-            fun widen(line: String, cell: String) = line.trimEnd().removeSuffix("|").trimEnd() + " | $cell |"
-            l[t.head] = widen(l[t.head], COLUMN)
-            l[t.head + 1] = widen(l[t.head + 1], "---")
-            for (i in t.first..t.last) l[i] = widen(l[i], "")
-            t = table(l)!!
-        }
-        val p = t.cols.indexOf("path")
-        val a = t.cols.indexOf(COLUMN.lowercase())
-        val key = TimePaths.keyOf(clean)
-        for (i in t.first..t.last) {
-            val c = cells(l[i]).toMutableList()
-            if (TimePaths.keyOf(TimePaths.cleanPath(c.getOrElse(p) { "" })) != key) continue
-            while (c.size < t.cols.size) c += ""
-            val want = if (on) "yes" else ""
-            if (c[a] == want) return text
-            c[a] = want
-            l[i] = "| " + c.joinToString(" | ") { esc(it) } + " |"
-            return l.toString()
-        }
-        if (!on) return text
-        val row = t.cols.mapIndexed { i, _ -> when (i) { p -> esc(clean); a -> "yes"; else -> "" } }
-        l.insert(t.last + 1, "| " + row.joinToString(" | ") + " |")
-        return l.toString()
     }
 
     // ---------------------------------------------------------------- When to ask

@@ -71,6 +71,7 @@ import app.obsitime.system.WakeAlarm
 import app.obsitime.system.WakeNet
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import app.obsitime.data.WeekRules
 
 /**
  * Settings › Alarm: wake up for the plan. Off until turned on; every permission it needs is asked for at the row that
@@ -146,7 +147,7 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                     "Before the first block", LEADS.map { "$it" to if (it == 0) "As it starts" else TimeDates.duration(it) }, phone.wakeLead.toString(),
                     subtitle = "How long you have to get going",
                 ) { v -> set { it.copy(wakeLead = v.toInt()) } }
-                DaysRow(phone.wakeDays.toSet(), phone.planWeekMonday) { d -> set { it.copy(wakeDays = d.sorted()) } }
+                DaysRow(phone.wakeDays.toSet(), WeekRules.current.weekStart) { d -> set { it.copy(wakeDays = d.sorted()) } }
                 SwitchRow("Days with no plan", "Ring at a set time when nothing is planned", phone.wakeFallback) { on -> set { it.copy(wakeFallback = on) } }
                 if (phone.wakeFallback) TextRow("Ring at", phone.wakeFallbackAt, "07:00") { v ->
                     SettingChoices.clockOrNull(v)?.let { t -> set { it.copy(wakeFallbackAt = t) } }
@@ -264,13 +265,13 @@ private fun seconds(s: Int) = if (s < 60) "$s sec" else TimeDates.duration(s / 6
 
 /** The weekdays as seven round toggles, in the week order set for the plan. */
 @Composable
-private fun DaysRow(days: Set<Int>, mondayFirst: Boolean, onChange: (Set<Int>) -> Unit) {
+private fun DaysRow(days: Set<Int>, weekStart: Int, onChange: (Set<Int>) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text("Days", style = MaterialTheme.typography.bodyLarge)
-        Text(WakePlan.daysWords(days, mondayFirst), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        Text(WakePlan.daysWords(days, weekStart), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            WakePlan.order(mondayFirst).forEach { d ->
+            WakePlan.order(weekStart).forEach { d ->
                 val on = d in days
                 val name = WakePlan.short(d)
                 Box(

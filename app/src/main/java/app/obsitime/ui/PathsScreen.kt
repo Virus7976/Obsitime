@@ -32,6 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CallMerge
+import app.obsi.core.ui.RowAction
+import app.obsitime.data.CountsFor
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Palette
@@ -178,6 +181,7 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
     var page by remember { mutableStateOf(PPage.Main) }
     val week = rememberWeekSoFar(s.today)
     val fav = phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(path) }
+    var pickCounts by remember { mutableStateOf(false) }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         // Steps slide in the same sheet, like every Obsi sheet (core's SheetPages).
         SheetPages(if (page == PPage.Main) null else page, onBack = { page = PPage.Main }) { at ->
@@ -201,6 +205,19 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             value = now?.value,
                             trailing = now?.let { { GoalRing(it, Modifier.padding(start = Space.s, end = Space.s)) } },
                         )
+                        // Counts for: plan blocks this path also fills (Cleaning in a Daily tasks block keeps it).
+                        ListRow(
+                            "Counts for", icon = Icons.Rounded.CallMerge, onClick = { pickCounts = true },
+                            subtitle = if (row.countsFor.isEmpty()) "Plan blocks this also fills, like Daily tasks" else "Tap to add another plan block",
+                        )
+                        row.countsFor.forEach { b ->
+                            ListRow(TimePaths.leafOf(b).ifEmpty { b }, subtitle = b.takeIf { it.contains('/') }, trailing = {
+                                RowAction("Remove", {
+                                    app.tracker.saveRow(CountsFor.toggled(row.copy(path = path), b, false))
+                                    say.show("${TimePaths.leafOf(path)} no longer counts for ${TimePaths.leafOf(b).ifEmpty { b }}")
+                                })
+                            })
+                        }
                         ListRow("Keywords", subtitle = row.keywords.joinToString(", ").ifBlank { "Words in a note that mean this path" }, icon = Icons.Rounded.Key, onClick = { page = PPage.Keywords })
                         ListRow("Rename or merge", icon = Icons.Rounded.DriveFileRenameOutline, onClick = { page = PPage.Rename })
                         ListRow(if (row.archived) "Bring back" else "Archive", subtitle = if (row.archived) null else "Hidden from the picker; its time stays", icon = if (row.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, onClick = {
@@ -239,4 +256,18 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
             }
         }
     }
+    if (pickCounts) PathPickerSheet(
+        title = "Counts for", known = s.known, recents = s.recents, rows = s.rows,
+        onDismiss = { pickCounts = false },
+        onPick = { p, _ ->
+            pickCounts = false
+            val b = TimePaths.cleanPath(p)
+            // Itself, a path under it or above it already counts: nothing to add.
+            if (b.isEmpty() || TimePaths.isUnder(path, b) || TimePaths.isUnder(b, path)) say.show("${TimePaths.leafOf(path)} already fills ${TimePaths.leafOf(b).ifEmpty { b }} blocks")
+            else {
+                app.tracker.saveRow(CountsFor.toggled(row.copy(path = path), b, true))
+                say.show("${TimePaths.leafOf(path)} now counts for ${TimePaths.leafOf(b)}")
+            }
+        },
+    )
 }
