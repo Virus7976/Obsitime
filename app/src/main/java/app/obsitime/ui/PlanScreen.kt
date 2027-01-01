@@ -135,6 +135,9 @@ import app.obsitime.data.KeyMap
 import app.obsitime.data.Plan
 import app.obsitime.data.GoalNow
 import app.obsitime.data.PlanGrid
+import app.obsitime.data.Details
+import app.obsitime.data.Tags
+import app.obsi.core.time.DayEntry
 import app.obsitime.system.Haptics
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -298,6 +301,14 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     val bounds = remember { mutableStateMapOf<Sel, Rect>() }
     val origin = remember { SheetOrigin() }
     fun openBlock(d: String, p: Plan.Item) { origin.bounds = bounds[Sel(d, p.start)]; selected = null; open = d to p }
+    // What you tracked on the shown days, beside the plan (Settings › Plan › Show tracked): a tap opens the entry
+    // on its note and tags.
+    var editingEntry by remember { mutableStateOf<DayEntry?>(null) }
+    val pastDates = dates.filter { it <= today }
+    val trackedDays = if (pastDates.isEmpty()) null else rememberDays(pastDates.first(), pastDates.last())
+    val tracked = remember(trackedDays, s.today) {
+        buildMap { trackedDays?.forEach { put(it.date, it) }; s.today?.let { put(it.date, it) } }.filterKeys { it in dates }
+    }
 
     val cur = plans[date].orEmpty()
     val nowMin = if (isToday) nowToday else -1
@@ -656,8 +667,10 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                     }
                 }
                 if (dates.all { it in plans }) {
-                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans + ghost, if (today in dates) nowToday else -1)
-                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans + ghost, first)
+                    // What you tracked counts too, so the grid reaches your morning's entries on a day with no plan.
+                    val doneItems = if (phone.planTracked) tracked.values.flatMap { d -> d.entries.filter { it.min > 0 }.map { Plan.Item(it.start, minOf(it.until, DAY), it.shown, false, false) } } else emptyList()
+                    val first = PlanGrid.firstMinute(phone.planDayStart, shownPlans + ghost + doneItems, if (today in dates) nowToday else -1)
+                    val last = PlanGrid.lastMinute(phone.planDayEnd, shownPlans + ghost + doneItems, first)
                     PlanGridView(
                         dates = dates, plans = plans, today = today, todayDay = s.today, nowToday = nowToday, rows = s.rows,
                         slot = slot, first = first, last = last, showNow = phone.planNowLine, showTracked = phone.planTracked,
@@ -672,6 +685,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                         onFocus = { k, on -> if (on) cursor = k else if (cursor == k) cursor = null },
                         focusOf = { k -> blockFocus.getOrPut(k) { FocusRequester() } },
                         onBounds = { k, r -> bounds[k] = r },
+                        tracked = if (phone.planTracked) tracked else emptyMap(),
+                        onEntry = { e -> selected = null; editingEntry = e },
                     )
                 }
                 // Only with a keyboard plugged in: the page's keys, so none has to be guessed.
@@ -696,6 +711,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
         PillButton("Add a block", { addNext() }, Modifier.navigationBarsPadding().padding(horizontal = Space.gutter, vertical = Space.m))
     }
 
+    editingEntry?.let { e -> EntrySheet(draftOf(e), say, onClose = { editingEntry = null }) }
     if (picking) {
         val st = rememberDatePickerState(
             initialSelectedDateMillis = utcMillis(date),
@@ -895,7 +911,18 @@ private class GridInputs(
     val bottomZonePx: Float,
     val toolbar: Rect?,
     val dayView: Boolean,
+    /** The tracked lane's entries by date (start until end, minutes), and the share of a column the lane takes. */
+    val lanes: Map<String, List<IntRange>> = emptyMap(),
+    val laneShare: Float = 0f,
 ) {
+    /** True when [x], [y] fall on a tracked entry in the lane: its own tap opens it, the grid keeps out. */
+    fun inLane(x: Float, y: Float): Boolean {
+        val c = col(x) ?: return false
+        val ranges = lanes[dates[c]] ?: return false
+        if (ranges.isEmpty() || x < gutterPx + colPx * (c + 1 - laneShare)) return false
+        val m = exactMinute(y).toInt()
+        return ranges.any { m in it }
+    }
     fun y(m: Int) = (m - first) / slot.toFloat() * slotPx
     fun minute(y: Float) = (first + y / slotPx * slot).roundToInt().coerceIn(0, DAY)
     fun exactMinute(y: Float) = (first + y / slotPx * slot).coerceIn(0f, DAY.toFloat())
@@ -939,6 +966,8 @@ private fun PlanGridView(
     onFocus: (Sel, Boolean) -> Unit,
     focusOf: (Sel) -> FocusRequester,
     onBounds: (Sel, Rect) -> Unit,
+    tracked: Map<String, Day> = emptyMap(),
+    onEntry: (DayEntry) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -983,6 +1012,8 @@ private fun PlanGridView(
             GridInputs(
                 dates, plans, selected, first, slot, slotH.toPx(), HourGutter.toPx(), colW.toPx(), top ?: 0f, viewportHeight,
                 120.dp.toPx(), toolbarRect, dayView,
+                lanes = tracked.mapValues { (_, d) -> d.entries.filter { it.min > 0 }.map { it.start until it.until } }.filterValues { it.isNotEmpty() },
+                laneShare = if (dayView) 0.34f else 0.3f,
             )
         }
         val latest = rememberUpdatedState(inputs)
@@ -1037,18 +1068,24 @@ private fun PlanGridView(
                 val x = HourGutter + colW * i
                 val dayOf = if (d == today) todayDay else null
                 val nowHere = if (d == today) nowToday else -1
+                // The tracked lane on the right of the day, when it has entries; the plan keeps the rest.
+                val done = tracked[d]?.entries.orEmpty().filter { it.until > first && it.start < last && it.min > 0 }
+                val laneW = if (done.isEmpty()) 0.dp else if (dayView) colW * 0.34f else colW * 0.3f
+                val planW = colW - laneW
+                if (done.isNotEmpty()) for (e in done) TrackedBlock(e, rows, Modifier.offset(x = x + planW + 1.dp, y = y(maxOf(e.start, first)) + 1.dp)
+                    .width(laneW - 2.dp).height(maxOf(y(minOf(e.until, last)) - y(maxOf(e.start, first)) - 2.dp, 6.dp)), wide = dayView) { onEntry(e) }
                 if (dayView) {
                     for (m in slots) {
                         val covered = plan.any { it.start < m + slot && it.end > m }
                         if (!covered) Box(
-                            Modifier.offset(x = x, y = y(m)).width(colW).height(slotH).clip(RoundedCornerShape(Radius.thumb))
+                            Modifier.offset(x = x, y = y(m)).width(planW).height(slotH).clip(RoundedCornerShape(Radius.thumb))
                                 .onFocusChanged { onFocus(Sel(d, m), it.isFocused) }
                                 .clickable(onClickLabel = "Plan ${TimeDates.hhmm(m)}") { onSlot(d, m) }
                                 .semantics { contentDescription = "${TimeDates.hhmm(m)}, free. Hold and drag to plan a longer block" },
                         )
                         // The blocks that start in this slot, right after it, so the keyboard meets them in time order.
                         for (p in plan.filter { it.start >= m && it.start < m + slot }) {
-                            BlockAt(d, p, i, x, colW, ::y, slotH, slot, last, dayOf, nowHere, rows, true, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
+                            BlockAt(d, p, i, x, planW, ::y, slotH, slot, last, dayOf, nowHere, rows, true, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
                         }
                     }
                     // Blocks before the first slot line (never, as the grid starts at the earliest block) are safe anyway.
@@ -1058,7 +1095,7 @@ private fun PlanGridView(
                         Modifier.offset(x = x).width(colW).fillMaxHeight()
                             .semantics { contentDescription = "${dayTitle(d, today)}, ${blocks(plan.size)}"; onClick(label = "Open this day") { onOpenDay(d); true } },
                     )
-                    for (p in plan) BlockAt(d, p, i, x, colW, ::y, slotH, slot, last, dayOf, nowHere, rows, false, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
+                    for (p in plan) BlockAt(d, p, i, x, planW, ::y, slotH, slot, last, dayOf, nowHere, rows, false, showTracked, selected, drag, onBlock, onAction, onFocus, focusOf, onBounds)
                 }
                 if (showNow && nowHere in first until last) {
                     Row(Modifier.offset(x = x - 4.dp, y = y(nowHere) - 4.dp).width(colW + 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1150,6 +1187,40 @@ private fun PlanGridView(
     }
 }
 
+/**
+ * One tracked entry in the Plan page's tracked lane. Its details show on it: the note's first words when the block
+ * is tall and wide enough, else a small dot in its corner. A tap opens the entry on its note and tags.
+ */
+@Composable
+private fun TrackedBlock(e: DayEntry, rows: Map<String, PathRow>, modifier: Modifier, wide: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val colour = pathColour(e.shown, rows)
+    val has = Details.has(e.note)
+    val words = Tags.words(e.note).ifBlank { Tags.inNote(e.note).joinToString(" ") { "#$it" } }
+    val shape = RoundedCornerShape(Radius.thumb)
+    val said = "Tracked ${leaf(e.shown)}, ${TimeDates.hhmm(e.start)} to ${if (e.running) "now" else TimeDates.hhmm(e.until)}" +
+        if (has) ", $words" else ", no details"
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.clip(shape).background(colour.copy(alpha = if (e.running) 0.55f else 0.4f).compositeOver(scheme.surfaceContainer))
+            .clickable(onClickLabel = if (has) "Change details" else "Add details", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = said },
+    ) {
+        val h = maxHeight
+        val roomy = wide && h >= 30.dp && maxWidth >= 56.dp
+        if (roomy) Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+            Text(leaf(e.shown), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = scheme.onSurface)
+            if (has && h >= 42.dp) Text(
+                words, maxLines = ((h.value - 16f) / 12f).toInt().coerceIn(1, 4), overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = scheme.onSurfaceVariant,
+            )
+        }
+        // No room for words: a dot in the corner says it has details.
+        if (has && !(roomy && h >= 42.dp)) Box(
+            Modifier.align(Alignment.TopEnd).padding(2.dp).size(6.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.75f)),
+        )
+    }
+}
+
 /** One block placed on the grid, faded while it is being dragged (its new place shows on top). */
 @Composable
 private fun BlockAt(
@@ -1215,6 +1286,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val p0 = down.position
         if (g.toolbar?.contains(p0) == true) return@awaitEachGesture
+        if (g.inLane(p0.x, p0.y)) return@awaitEachGesture
         val col = g.col(p0.x) ?: return@awaitEachGesture
         val d = g.dates[col]
         val m0 = g.minute(p0.y)

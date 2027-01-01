@@ -8,6 +8,16 @@
 - Settings › Screens, one page for what your phone shows outside the app: the lock screen card (with a live preview, and Off to keep it off the lock screen), the wallpaper (now with Remove), and a new screen saver.
 - Screen saver: the clock, today's ring, what runs and the next block while the phone charges or sits in a dock. Dark, dim and slowly drifting so nothing burns in. Pick ObsiTime in the phone's screen saver settings; Preview shows it in the app, and Clock only keeps it simple.
 - The wallpaper works on every phone: a new Picture kind draws your day as a still picture, set again when a task starts, stops or switches, when you unlock, and every 15 min. Show it on the home screen, the lock screen or both. If the live wallpaper does not take, one line offers a picture instead; Samsung's lock screen gets a picture by itself. If a launcher or theme replaces it, Screens says so with Set it again, and never fights it.
+- Plan page: what you tracked now shows beside the plan, on every day shown. Tap an entry to open it on its note and tags. An entry with a note shows its first words, or a small dot when it is too small for words. Turn it off in Settings › Plan › Show tracked time.
+- Tapping an entry anywhere (Plan page, the day strip, the time log) opens it on its details: the note first, then your tags for that path, one tap each. The times are below.
+- Typing # in a note offers your tags under the box; a few letters in order find one, and a tap finishes it.
+- A path you nearly always tag (Math is nearly always #algebra) offers that tag first while an entry has none.
+- Ask for details, in Settings › Paths: Never, When it stops, or In the evening review (the default). Hours on the computer reads the same setting.
+- When it stops: the Stop sheet opens on the note and your tags, and Enter saves. Stopped from the notification or a widget, an Add details card comes with your tags as one-tap replies, and a typed reply keeps its #tags. Each entry is asked once, and Skip is always one tap.
+- In the evening review: Review the day lists up to five of the day's longest entries with no note. Tap one to add details or Skip it, and a skipped entry stays skipped.
+- Always ask for details, on a path's page: that path asks every time it stops (Reading can ask which book), whatever the setting says.
+- A path's page now shows its last four weeks by tag ("3h, of which #algebra 1h 40m") and the notes you wrote lately.
+- A reply typed into a notification no longer adds a tag the note already has.
 
 ## 2.0.1 (31 Dec 2026)
 

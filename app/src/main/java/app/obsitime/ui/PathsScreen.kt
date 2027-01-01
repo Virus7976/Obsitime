@@ -61,6 +61,8 @@ import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.GroupCard
+import app.obsitime.data.Details
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.PathDot
 import app.obsi.core.ui.SearchField
@@ -102,6 +104,15 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
         SearchField(query, { query = it }, "Search paths", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
         if (all.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from the Time log. Type a path like School/Math to make it.")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
+            // When to ask for an entry's note and tags. Shared with Hours (ask-details in the settings note).
+            if (query.isBlank()) item("ask") {
+                GroupCard(Modifier.padding(bottom = Space.s)) {
+                    ChoiceRow(
+                        "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
+                        subtitle = "A note and tags for each entry",
+                    ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
+                }
+            }
             // The times at the right are this week's: the header says so once.
             if (shown.isNotEmpty()) item("head") {
                 GroupLabel(if (shown.size == 1) "1 path" else "${shown.size} paths", trailing = if (totals.isNotEmpty()) "This week" else null)
@@ -132,6 +143,31 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
 }
 
 private enum class PPage { Main, Rename, Keywords, Colour, Goal }
+
+/**
+ * A path's details on its page: Always ask for details (this path asks as it stops, whatever Settings › Paths
+ * says), then its last four weeks by tag ("3h, of which #algebra 1h 40m") and its latest notes. Nothing shows for
+ * tags or notes you have not written yet; the row says what writing them gives you.
+ */
+@Composable
+private fun PathDetails(path: String, asks: Boolean, offClock: Boolean, onAsk: (Boolean) -> Unit) {
+    val s by (LocalContext.current.applicationContext as ObsiTimeApp).tracker.state.collectAsState()
+    val today = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
+    val days = rememberDays(TimeDates.addDays(today, -27), today).orEmpty()
+    val total = remember(days, path) { days.sumOf { it.rolled[TimePaths.keyOf(path)] ?: 0 } }
+    val tags = remember(days, path) { Details.tagTotals(days, path) }
+    val notes = remember(days, path) { Details.recentNotes(days, path) }
+    GroupLabel("Details", trailing = if (total > 0) "4 weeks" else null)
+    GroupCard {
+        if (!offClock) SwitchRow("Always ask for details", "Ask for a note and tags each time it stops", asks, onAsk)
+        if (tags.isEmpty()) ListRow("By tag", subtitle = "Add #tags to entries to see where this time went")
+        else {
+            ListRow(TimeDates.duration(total), subtitle = "of which " + tags.take(3).joinToString(", ") { (t, m) -> "#$t ${TimeDates.duration(m)}" })
+            tags.drop(3).take(5).forEach { (t, m) -> ListRow("#$t", value = TimeDates.duration(m)) }
+        }
+        notes.forEach { n -> ListRow(n, icon = Icons.AutoMirrored.Rounded.Notes) }
+    }
+}
 
 @Composable
 private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit) {
@@ -179,6 +215,8 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             say.show(if (on) "${TimePaths.leafOf(path)} is off the clock" else "${TimePaths.leafOf(path)} counts again")
                         }
                     }
+                    // Details pay off here: this path's time by tag, and what you wrote lately.
+                    PathDetails(path, s.asks(path), s.offClock(path), onAsk = { on -> app.tracker.setAsk(path, on) })
                 }
                 PPage.Rename -> TextStep("Rename or merge", initial = path, placeholder = "New path", saveLabel = "Rename", onBack = { page = PPage.Main }) { t ->
                     val to = TimePaths.cleanPath(t)

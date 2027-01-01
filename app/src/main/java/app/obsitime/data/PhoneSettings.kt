@@ -228,6 +228,10 @@ data class PhoneSettings(
     val wallPicKeyLock: Long = 0L,
     /** You set the wallpaper and have not removed it: when it is not on the phone, something else replaced it. */
     val wallWanted: Boolean = false,
+    /** Entries already asked for details at their stop, as "date|id" (today's and yesterday's only), so never twice. */
+    val detailsAsked: List<String> = emptyList(),
+    /** Entries skipped in the evening review's Add details, as "date|id", so the review does not offer them again. */
+    val detailsSkipped: List<String> = emptyList(),
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

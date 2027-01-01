@@ -61,7 +61,7 @@ class EntryActivity : ComponentActivity() {
                             stopped = true
                             when (val r = app.tracker.stopInApp()) {
                                 is StopResult.Ended ->
-                                    if (app.tracker.asksAfterStop()) ended = r.entry
+                                    if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); ended = r.entry }
                                     else { toast("Stopped ${TimePaths.leafOf(r.entry.shown)}"); finish() }
                                 is StopResult.Short -> { toast("Under a minute, not kept"); finish() }
                                 StopResult.NotRunning -> finish()
