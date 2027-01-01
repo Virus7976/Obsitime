@@ -1,6 +1,7 @@
 package app.obsitime.ui
 
 import app.obsitime.data.BreakNudge
+import app.obsitime.data.Details
 import app.obsitime.data.AwakeDays
 import app.obsi.core.ui.RowDivider
 import app.obsi.core.time.TimeSettings
@@ -93,6 +94,11 @@ fun RemindersScreen(onBack: () -> Unit, openAi: () -> Unit = {}, openGoals: () -
             Section("After you stop", footer = "Bad, OK or Good right on the notification, then say or type what you did. It goes away by itself.") {
                 ChoiceRow("Ask how it went", SettingChoices.ASK, s.ask) { v -> set("ask") { it.copy(ask = v) } }
                 ChoiceRow("Rate with", SettingChoices.RATING, s.rating) { v -> set("rating") { it.copy(rating = v) } }
+                // When to ask for an entry's note and tags. Shared with Hours (ask-details in the settings note).
+                ChoiceRow(
+                    "Ask for details", Details.Mode.entries.map { it.id to it.label }, st.askDetails.id,
+                    subtitle = "A note and tags, right after Stop or in Review the day",
+                ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
                 ListRow("Add tags for me", subtitle = "Auto in AI service", value = if (ai.auto) "On" else "Off", onClick = openAi)
             }
 

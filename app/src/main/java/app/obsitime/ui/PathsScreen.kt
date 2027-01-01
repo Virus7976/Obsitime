@@ -238,13 +238,10 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
             SearchField(query, { query = it }, "Search aims, paths and tasks", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
             if (all.isEmpty() && s.aims.isEmpty() && s.tasks.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from the Time log. Type a path like School/Math to make it.")
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
-                // When to ask for an entry's note and tags. Shared with Hours (ask-details in the settings note).
+                // Ask for details lives in Settings › Notifications › After you stop, next to Ask how it went. A path's
+                // own Ask (always ask when it stops) stays on its page here.
                 if (q.isEmpty()) item("ask") {
                     GroupCard(Modifier.padding(bottom = Space.s)) {
-                        ChoiceRow(
-                            "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
-                            subtitle = "A note and tags for each entry",
-                        ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
                         // Learned setup on or off, one row: the app offering a change it saw in your days.
                         SwitchRow("Setup tips", "Offer a setting when your days show a pattern", phone.setupTips) { on ->
                             app.phone.update { it.copy(setupTips = on) }

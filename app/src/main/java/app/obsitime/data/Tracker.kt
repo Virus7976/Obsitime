@@ -1701,7 +1701,7 @@ class Tracker(private val app: ObsiTimeApp) {
         runCatching { DetailsNotice.post(app, app.targets, date, id, path, minutes, rating, chips.distinctBy { it.lowercase() }, app.phone.value.privateLock) }
     }
 
-    /** Settings › Paths › Ask for details (the shared `ask-details`). */
+    /** Settings › Notifications › Ask for details (the shared `ask-details`). */
     fun setAskDetails(mode: Details.Mode) = setShared("askDetails") { it.copy(askDetails = mode.id) }
 
     /** A path's own "Runs alongside" (the path table's Alongside column, [Alongside]). */
@@ -2383,6 +2383,7 @@ class Tracker(private val app: ObsiTimeApp) {
                     "minEntry" -> s.copy(minEntry = before.minEntry)
                     "breakAfter" -> s.copy(breakAfter = before.breakAfter)
                     "learnFrom" -> s.copy(learnFrom = before.learnFrom)
+                    "askDetails" -> s.copy(askDetails = before.askDetails)
                     else -> s
                 }
             }

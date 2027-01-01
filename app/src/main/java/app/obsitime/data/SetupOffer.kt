@@ -31,6 +31,7 @@ data class SetupOffer(
             "min-entry" -> value.toIntOrNull()?.takeIf { it in MinEntry.CHOICES }?.let { "minEntry" to s.copy(minEntry = it) }
             "break-after" -> value.toIntOrNull()?.takeIf { it in BreakNudge.CHOICES }?.let { "breakAfter" to s.copy(breakAfter = it) }
             DayStart.KIND -> DayStart.clean(value)?.let { "dayStarts" to s.copy(dayStarts = it) }
+            "ask-details" -> value.takeIf { it == Details.Mode.STOP.id }?.let { "askDetails" to s.copy(askDetails = it) }
             "learn-from" -> app.obsi.core.time.TimeDates.parseYmd(value)?.let { "learnFrom" to s.copy(learnFrom = it) }
             else -> null
         }

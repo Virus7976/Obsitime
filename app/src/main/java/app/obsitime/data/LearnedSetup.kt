@@ -135,7 +135,7 @@ object LearnedSetup {
 
     /** When two offers are as strong, the one that saves more daily work goes first. */
     val KIND_ORDER = listOf(
-        SetupOffer.FRESH_START, OFF_CLOCK_KIND, SetupOffer.COUNTS_FOR, GOAL_KIND, PyramidOffers.DAILY_TASK, TEMPLATE_KIND, ASK_KIND,
+        SetupOffer.FRESH_START, OFF_CLOCK_KIND, SetupOffer.COUNTS_FOR, GOAL_KIND, PyramidOffers.DAILY_TASK, TEMPLATE_KIND, ASK_ALL_KIND, ASK_KIND,
         DayStart.KIND, AwakeDays.KIND, Alongside.KIND, BreakNudge.KIND, MinEntry.KIND, SetupOffer.DAYS_OFF, PyramidOffers.FLOOR,
     )
 
@@ -228,6 +228,7 @@ object LearnedSetup {
             { BreakNudge.evidence(days, s, today, { e -> src.clock.isOff(e) || nightOf(e.date, e).second >= OFF_CLOCK_NIGHT_MIN }, src.alongside) },
             { MinEntry.evidence(src.shortGone, s, today) },
             { OffClock.evidence(days, src.clock, s, today) },
+            { Details.everyStopEvidence(days, s, off, today) },
             { Details.evidence(days, s, src.rows, off, today) },
             { DayTemplates.evidence(days, src.templates, s, off, today, src.locale) },
             { Goals.evidence(days, s, src.rows, off, today) },

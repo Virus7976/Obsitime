@@ -21,6 +21,7 @@ import app.obsitime.data.PhoneBackup
 import app.obsitime.data.PhoneSettings
 import app.obsitime.data.SetupOffer
 import app.obsitime.data.evidence
+import app.obsitime.data.everyStopEvidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,6 +189,30 @@ class LearnedSetupTest {
         assertEquals("8 of 10 Reading entries had notes. Always ask?", o.text)
         assertNull(Details.evidence(days, TimeSettings(), mapOf("reading" to PathRow("Reading", ask = true)), { false }, today))
         assertNull(Details.evidence(days, TimeSettings(askDetails = "stop"), emptyMap(), { false }, today))
+    }
+
+    @Test fun askWhenYouStopWhenMostEntriesAcrossPathsHaveNotes() {
+        val paths = listOf("Reading", "School/Math", "Work")
+        val days = build(10) { d, i -> paths.mapIndexed { k, p -> e(d, "$k-$i", hm(9 + k * 2), hm(10 + k * 2), p, note = if ((i + k) % 5 == 0) "" else "did $i") } }
+        val o = Details.everyStopEvidence(days, TimeSettings(), { false }, today)!!
+        assertEquals("ask-details:stop", o.id)
+        assertEquals("24 of 30 entries had notes. Ask when you stop?", o.text)
+        assertTrue(LearnedSetup.wordsOk(o.text))
+        // Yes sets Ask for details to When it stops, and nothing else.
+        assertEquals("askDetails" to TimeSettings(askDetails = "stop"), o.accept(TimeSettings()))
+        // Already asked at the stop, or never asked by choice: no offer.
+        assertNull(Details.everyStopEvidence(days, TimeSettings(askDetails = "stop"), { false }, today))
+        assertNull(Details.everyStopEvidence(days, TimeSettings(askDetails = "off"), { false }, today))
+        // Declined (here or in Hours): never again.
+        assertNull(Details.everyStopEvidence(days, TimeSettings(declinedOffers = listOf("ask-details:stop")), { false }, today))
+        // Notes on one path only: that path's own "Always ask?" is the offer, not this one.
+        val one = build(30) { d, i -> listOf(e(d, "r$i", hm(21), hm(22), "Reading", note = "ch $i")) }
+        assertNull(Details.everyStopEvidence(one, TimeSettings(), { false }, today))
+        // Mostly bare entries: no offer.
+        val bare = build(10) { d, i -> paths.mapIndexed { k, p -> e(d, "$k-$i", hm(9 + k * 2), hm(10 + k * 2), p, note = if (k == 0) "x" else "") } }
+        assertNull(Details.everyStopEvidence(bare, TimeSettings(), { false }, today))
+        // Off the clock entries do not count.
+        assertNull(Details.everyStopEvidence(days, TimeSettings(), { p -> p != "Reading" }, today))
     }
 
     @Test fun aWeeklyGoalFromFourDaysAWeekForTwoWeeks() {

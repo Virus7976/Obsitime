@@ -132,6 +132,44 @@ fun Details.evidence(days: List<Day>, s: TimeSettings, rows: Map<String, PathRow
     return best
 }
 
+// ------------------------------------------------------------ Ask for details: "20 of 26 entries had notes"
+
+/** The offer kind of "Ask when you stop?": Ask for details set to When it stops, for every path. */
+const val ASK_ALL_KIND = "ask-details"
+
+/** At least this many entries in the window… */
+const val ASK_ALL_MIN_ENTRIES = 20
+
+/** …with notes on at least this many paths, so it is a habit of the day and not one path's (that is [Details.evidence]). */
+const val ASK_ALL_MIN_PATHS = 3
+
+/**
+ * "20 of 26 entries had notes. Ask when you stop?": most entries get a note anyway, across several paths, so asking
+ * right at the stop saves the trip back for the ones that did not. Only when details are asked in the evening
+ * (Never means you chose not to be asked; When it stops already asks). Same share as [Details.evidence].
+ */
+fun Details.everyStopEvidence(days: List<Day>, s: TimeSettings, offClock: (String) -> Boolean, today: LocalDate): SetupOffer? {
+    if (Details.Mode.of(s.askDetails) != Details.Mode.EVENING) return null
+    val id = "$ASK_ALL_KIND:${Details.Mode.STOP.id}"
+    if (s.hasDeclined(id)) return null
+    val from = today.minusDays(LearnedSetup.WINDOW_DAYS.toLong())
+    var all = 0
+    var noted = 0
+    val dates = HashSet<String>()
+    val paths = HashSet<String>()
+    for (d in LearnedSetup.learnable(days, s, today)) {
+        val ld = TimeDates.parseYmd(d.date) ?: continue
+        if (!ld.isAfter(from) || !ld.isBefore(today)) continue
+        for (e in d.entries) {
+            if (e.running || e.min < ASK_MIN_MINUTES || offClock(e.shown)) continue
+            all++
+            if (Details.has(e.note)) { noted++; dates += d.date; paths += TimePaths.keyOf(e.shown) }
+        }
+    }
+    if (all < ASK_ALL_MIN_ENTRIES || noted < all * ASK_SHARE || dates.size < LearnedSetup.MIN_DAYS || paths.size < ASK_ALL_MIN_PATHS) return null
+    return SetupOffer(id, ASK_ALL_KIND, "$noted of $all entries had notes. Ask when you stop?", key = "ask-details", value = Details.Mode.STOP.id, days = dates.size)
+}
+
 // ------------------------------------------------------------ Goal: "Reading: 9 of the last 14 days"
 
 const val GOAL_KIND = "goal"

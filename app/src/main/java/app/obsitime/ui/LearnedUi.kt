@@ -29,6 +29,7 @@ import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.RowAction
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.ASK_KIND
+import app.obsitime.data.ASK_ALL_KIND
 import app.obsitime.data.Alongside
 import app.obsitime.data.AwakeDays
 import app.obsitime.data.DayStart
@@ -137,6 +138,7 @@ fun offerHome(o: SetupOffer): String {
         SetupOffer.COUNTS_FOR -> "$leaf counts for ${TimePaths.leafOf(o.target).ifEmpty { o.target }}. In Paths › $leaf"
         OFF_CLOCK_KIND -> "$leaf is off the clock. In Paths › $leaf"
         ASK_KIND -> "$leaf asks for details. In Paths › $leaf"
+        ASK_ALL_KIND -> "Asks when you stop. In Settings › Notifications"
         GOAL_KIND -> "Goal set. In Paths › $leaf"
         TEMPLATE_KIND -> "Template saved. In Settings › Plan"
         SetupOffer.DAYS_OFF -> "Days off set. In Settings › Plan"
