@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.BuildConfig
 import android.content.Context
 import android.util.Log
 import app.obsi.core.time.SafTimeIo
@@ -76,7 +77,7 @@ object PhoneBackupSync {
         if (app.tracker.treeUri() == null || !app.tracker.state.value.loaded) return@withContext false
         // Debug builds run on the test phone, whose vault is real: they never write the file unless asked to
         // (adb shell run-as app.obsitime touch files/backup-on).
-        if (app.obsitime.BuildConfig.DEBUG && !java.io.File(app.filesDir, "backup-on").exists()) return@withContext false
+        if (BuildConfig.DEBUG && !java.io.File(app.filesDir, "backup-on").exists()) return@withContext false
         val io = io(app)
         val local = app.phone.value
         val me = id(app)

@@ -235,6 +235,9 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                             }
                         }
                     }
+                    // Learned setup: a saved entry's sheet may carry one offer about its path ("8 of 10 Reading
+                    // entries had notes. Always ask?"), never while it runs.
+                    if (src != null && !running) LearnedOfferRow(OfferSurface.ENTRY, say, path = src.shown, modifier = Modifier.padding(top = Space.s))
                 }
             }
         }

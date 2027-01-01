@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Opening the app answers a ramping "nothing tracked" sound.
         app.obsitime.system.Ramp.stop()
+        // Learned-setup offers never show in the first seconds of a visit.
+        OfferSession.resumed()
         // The phone's 24-hour setting may have changed while away.
         app.obsitime.data.Hm.sync(this)
         // What the desktop or another device wrote meanwhile.

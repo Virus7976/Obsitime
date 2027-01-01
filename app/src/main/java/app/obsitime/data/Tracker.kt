@@ -559,7 +559,7 @@ class Tracker(private val app: ObsiTimeApp) {
         // An entry that ran past midnight changes the day it started on too.
         _state.value.running?.date?.let { if (it != today) touch(it) }
         run?.date?.let { if (it != today) touch(it) }
-        if (recents) learnedNext = NextPaths.rank(days, nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown))
+        if (recents) learnedNext = NextPaths.rank(learning(days), nowP.date, nowP.minute, store.rowMap(), limit = 6, exclude = listOfNotNull(run?.shown))
         val rec = if (recents) store.rankRecents(days) else _state.value.recents
         val tags = if (recents) days.flatMap { d -> d.entries.flatMap { TimeTags.tagsIn(it.note) } }.distinct() else _state.value.tags
         val recentTags = if (recents) Tags.recent(days, 24) else _state.value.recentTags
@@ -575,8 +575,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
-        val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(days, k)?.let { k to it } }.toMap() else _state.value.usualTags
-        if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
+        val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(learning(days), k)?.let { k to it } }.toMap() else _state.value.usualTags
+        if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, learning(past))?.let { g.start to it } }.toMap()
         // The plan first, then goals still open, the usual task for now, then habit: one order for every suggestion.
         val next = suggestions(plan, nowP.minute, day, run?.shown, counts, learnedNext, recents = rec)
         // A gap the plan had a block in is offered as that block; else what you usually did then.
@@ -739,7 +739,7 @@ class Tracker(private val app: ObsiTimeApp) {
     /** What comes after [path] now: the plan first, then goals, then what usually follows it. The cards' actions. */
     private fun nextAfter(path: String): List<String> {
         val n = store.nowPoint()
-        val learned = NextPaths.rank(recentDays, n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
+        val learned = NextPaths.rank(learning(recentDays), n.date, n.minute, store.rowMap(), limit = 4, exclude = listOf(path), after = path)
         val s = _state.value
         return suggestions(s.plan, n.minute, s.today, path, s.counts, learned, limit = 4, usual = false)
     }
@@ -987,9 +987,9 @@ class Tracker(private val app: ObsiTimeApp) {
     fun usualSlots(date: String): List<UsualSlot> {
         val p = app.phone.value
         val rows = _state.value.rows
-        val key = "$date|${_history.value.version}|${p.usualOff}|${rows.hashCode()}"
+        val key = "$date|${_history.value.version}|${p.usualOff}|${rows.hashCode()}|${store.shared.learnFrom}"
         usualMemo?.takeIf { it.first == key }?.let { return it.second }
-        val days = (1..UsualTimes.WEEKS * 7).mapNotNull { cache[TimeDates.addDays(date, -it)] }
+        val days = learning((1..UsualTimes.WEEKS * 7).mapNotNull { cache[TimeDates.addDays(date, -it)] })
         val off = p.usualOff.map { TimePaths.keyOf(it) }.toSet()
         return UsualTimes.learn(days, date, rows, off).also { usualMemo = key to it }
     }
@@ -1071,7 +1071,7 @@ class Tracker(private val app: ObsiTimeApp) {
      */
     fun usualFor(path: String): UsualLength.Usual? {
         val today = _state.value.today?.date ?: return null
-        val days = (1..42).mapNotNull { cache[TimeDates.addDays(today, -it)] } + listOfNotNull(_state.value.today)
+        val days = learning((1..42).mapNotNull { cache[TimeDates.addDays(today, -it)] } + listOfNotNull(_state.value.today))
         return UsualLength.of(days, path)
     }
 
@@ -1871,6 +1871,85 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** A learned-setup offer answered No (or Not now): it never shows again, here or in Hours (`declined-offers`). */
     fun declineOffer(id: String) = setShared("declinedOffers") { it.copy(declinedOffers = TimeShared.declineOffer(it.declinedOffers, id)) }
+
+    /**
+     * Learned setup: Yes on [o] makes its change ([LearnedSetup]). Returns how to take it back (the row's Undo), or
+     * null when nothing changed (it was already so). A setting offer changes only its own field.
+     */
+    suspend fun acceptOffer(o: SetupOffer): (() -> Unit)? {
+        val key = TimePaths.keyOf(o.path)
+        when (o.kind) {
+            SetupOffer.COUNTS_FOR -> {
+                val before = countFor(o.path, o.target) ?: return null
+                return { undoCountsFor(o.path, o.target, before) }
+            }
+            SetupOffer.DAYS_OFF -> {
+                val before = _state.value.shared.daysOff
+                val from = store.nowPoint().date
+                dayOffUntil(from, o.target).join()
+                return { setShared("daysOff") { it.copy(daysOff = before) } }
+            }
+            OFF_CLOCK_KIND -> {
+                val was = _state.value.clock.set[key]
+                setOffClock(o.path, true).join()
+                return { setOffClock(o.path, was) }
+            }
+            ASK_KIND -> {
+                if (_state.value.rows[key]?.ask == true) return null
+                setAsk(o.path, true).join()
+                return { setAsk(o.path, false) }
+            }
+            GOAL_KIND -> {
+                val before = _state.value.rows[key]?.goal.orEmpty()
+                setGoal(o.path, Goals.parse(o.value)).join()
+                return { setGoalCell(o.path, GoalCell.parse(before)) }
+            }
+            TEMPLATE_KIND -> {
+                val list = runCatching { DayTemplates.parse(app.phone.value.cachedShared) }.getOrDefault(emptyList())
+                val day = runCatching { java.time.DayOfWeek.valueOf(o.target) }.getOrNull() ?: return null
+                val name = generateSequence(1) { it + 1 }.map { n -> if (n == 1) o.value else "${o.value} $n" }
+                    .first { DayTemplates.nameProblem(list, it) == null }
+                saveTemplates(DayTemplates.setDays(DayTemplates.save(list, name, o.plan), name, setOf(day)))
+                return { launch { saveTemplates(list) } }
+            }
+        }
+        val field = o.accept(_state.value.shared)?.first ?: return null
+        val before = _state.value.shared
+        setShared(field) { s -> o.accept(s)?.second ?: s }.join()
+        return {
+            setShared(field) { s ->
+                when (field) {
+                    "awakeDays" -> s.copy(awakeDays = before.awakeDays)
+                    "minEntry" -> s.copy(minEntry = before.minEntry)
+                    "breakAfter" -> s.copy(breakAfter = before.breakAfter)
+                    "learnFrom" -> s.copy(learnFrom = before.learnFrom)
+                    else -> s
+                }
+            }
+        }
+    }
+
+    /** A kind of learned-setup offer that should never come again ("Don't suggest this kind"): declined as a whole. */
+    fun declineKind(kind: String) = declineOffer(kind)
+
+    /**
+     * Fresh start: usual times, suggestions and learned setup learn only from [from] on (the shared `learn-from`;
+     * null = all days again). The time log is never touched. Undo ([undoFreshStart]) works for a day.
+     */
+    fun freshStart(from: LocalDate?) {
+        val before = _state.value.shared.learnFrom?.let { TimeDates.ymd(it) }.orEmpty()
+        app.phone.update { it.copy(freshAt = if (from == null) 0L else System.currentTimeMillis(), freshBefore = before) }
+        setShared("learnFrom") { it.copy(learnFrom = from) }
+    }
+
+    fun undoFreshStart() {
+        val before = TimeDates.parseYmd(app.phone.value.freshBefore)
+        app.phone.update { it.copy(freshAt = 0L, freshBefore = "") }
+        setShared("learnFrom") { it.copy(learnFrom = before) }
+    }
+
+    /** [days] from the shared `learn-from` on (Fresh start): what usual times and suggestions learn from. */
+    private fun learning(days: List<Day>): List<Day> = FreshStart.since(days, store.shared.learnFrom)
 
     /** Changes one shared setting (in Obsi/ObsiTime/ObsiTime.md). */
     fun setShared(field: String, change: (TimeSettings) -> TimeSettings) = launch {

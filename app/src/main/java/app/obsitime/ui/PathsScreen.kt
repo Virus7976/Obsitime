@@ -117,6 +117,10 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
                         "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
                         subtitle = "A note and tags for each entry",
                     ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
+                    // Learned setup on or off, one row: the app offering a change it saw in your days.
+                    SwitchRow("Setup tips", "Offer a setting when your days show a pattern", phone.setupTips) { on ->
+                        app.phone.update { it.copy(setupTips = on) }
+                    }
                 }
             }
             // The times at the right are this week's: the header says so once.
@@ -254,6 +258,8 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                     }
                     // Details pay off here: this path's time by tag, and what you wrote lately.
                     PathDetails(path, s.asks(path), s.offClock(path), onAsk = { on -> app.tracker.setAsk(path, on) })
+                    // Learned setup, at the foot of the page: an offer about this path only, when one may show today.
+                    LearnedOfferRow(OfferSurface.PATH, say, path = path, modifier = Modifier.padding(top = Space.m))
                 }
                 PPage.Rename -> TextStep("Rename or merge", initial = path, placeholder = "New path", saveLabel = "Rename", onBack = { page = PPage.Main }) { t ->
                     val to = TimePaths.cleanPath(t)
