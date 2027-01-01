@@ -69,6 +69,7 @@ object WakeAlarm {
     private const val RC_SNOOZE = 7312
     private const val RC_NOTICE = 7313
     private const val RC_SHOW = 7314
+    private const val RC_TEST = 7316
     private const val TAG = "ObsiTimeWake"
 
     private var pending: Job? = null
@@ -91,6 +92,41 @@ object WakeAlarm {
         runCatching { context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true }.getOrDefault(true)
 
     fun canNotify(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /**
+     * The "Alarm ringing" notice kind is on at high importance. Lowered or off (by a long press on a notice, or in
+     * Android's settings), it can't open the ring screen. Channels keep what the user set, so this is read, never reset.
+     */
+    fun ringChannelOn(context: Context): Boolean {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return true
+        val ch = nm.getNotificationChannel(CH_RING) ?: return true
+        val groupOff = Build.VERSION.SDK_INT >= 28 && ch.group?.let { g -> nm.getNotificationChannelGroup(g)?.isBlocked } == true
+        return ch.importance >= NotificationManager.IMPORTANCE_HIGH && !groupOff
+    }
+
+    /** "Appear on top": lets the ring screen open by itself when the full-screen notice can't. */
+    fun canOverlay(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** The ring screen opens on its own over the lock screen: notices on, the ringing kind on, and full screen allowed. */
+    fun ringScreenAllowed(context: Context): Boolean = canNotify(context) && ringChannelOn(context) && canFullScreen(context)
+
+    /** What Settings › Alarm says is in the way of the ring screen, with its one-tap fix; null when nothing is. */
+    fun ringScreenBlock(context: Context): RingBlock? = when {
+        !canNotify(context) -> RingBlock.NOTICES
+        !ringChannelOn(context) -> RingBlock.CHANNEL
+        !canFullScreen(context) -> RingBlock.FULL_SCREEN
+        else -> null
+    }
+
+    enum class RingBlock { NOTICES, CHANNEL, FULL_SCREEN }
+
+    fun openOverlaySettings(context: Context) =
+        open(context, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}")))
+
+    fun openRingChannel(context: Context) {
+        channels(context)
+        open(context, Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, CH_RING))
+    }
 
     fun openExactSettings(context: Context) {
         if (Build.VERSION.SDK_INT < 31) return
@@ -195,6 +231,7 @@ object WakeAlarm {
         }
         schedule(app, next)
         app.phone.update { it.copy(wakeNext = next) }
+        sayRingScreen(app)
 
         Log.i(TAG, "alarm ${next.date} at ${java.time.Instant.ofEpochMilli(next.at)} for '${next.path}' exact=${next.exact}")
     }
@@ -294,6 +331,44 @@ object WakeAlarm {
         runCatching { if (canNotify(context)) NotificationManagerCompat.from(context).notify(ID_NO_EXACT_TAG, ID_MISSED, b.build()) }
     }
 
+    private const val ID_NO_SCREEN_TAG = "ringscreen"
+
+    /**
+     * The alarm is set but its ring screen can't open on its own (full screen not allowed, or the ringing notices
+     * lowered): one notice with the fix, said once until it is fixed. It still rings, with a heads-up notice.
+     */
+    private fun sayRingScreen(app: ObsiTimeApp) {
+        val block = ringScreenBlock(app)?.takeIf { !canOverlay(app) }
+        val said = app.phone.value.wakeFullSaid
+        if (block == null) {
+            if (said) {
+                app.phone.update { it.copy(wakeFullSaid = false) }
+                runCatching { NotificationManagerCompat.from(app).cancel(ID_NO_SCREEN_TAG, ID_MISSED) }
+            }
+            return
+        }
+        // Notices off: nothing can say it; Settings › Alarm does.
+        if (said || block == RingBlock.NOTICES) return
+        postNoRingScreen(app, block)
+        app.phone.update { it.copy(wakeFullSaid = true) }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    internal fun postNoRingScreen(context: Context, block: RingBlock) {
+        channels(context)
+        val fix = if (block == RingBlock.CHANNEL)
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, CH_RING)
+        else if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.parse("package:${context.packageName}"))
+        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+        val pi = PendingIntent.getActivity(context, 7317, fix, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = NotificationCompat.Builder(context, CH_AWAY).setSmallIcon(R.drawable.ic_stat_time_alarm)
+            .setCategory(NotificationCompat.CATEGORY_ERROR).setAutoCancel(true).setContentIntent(showIntent(context))
+            .setContentTitle("Your alarm can't cover the lock screen")
+            .setContentText(if (block == RingBlock.CHANNEL) "Alarm ringing notices are turned down, so it rings with only a notice." else "It rings with only a notice and the screen stays off.")
+            .addAction(0, if (block == RingBlock.CHANNEL) "Turn them up" else "Allow full screen", pi)
+        runCatching { if (canNotify(context)) NotificationManagerCompat.from(context).notify(ID_NO_SCREEN_TAG, ID_MISSED, b.build()) }
+    }
+
     fun cancelNotice(context: Context) = runCatching { NotificationManagerCompat.from(context).cancel(ID_NOTICE) }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -371,6 +446,17 @@ object WakeAlarm {
         WakeRingService.start(app, date, n?.path.orEmpty(), n?.blockStart ?: -1, test)
     }
 
+    /**
+     * Debug builds only (app.obsitime.debug.TestRing): a test ring in [seconds] through setAlarmClock, the same path
+     * as the morning's, so it can be checked with the app closed and the phone locked. A test ring writes nothing.
+     */
+    fun testIn(context: Context, seconds: Int): Boolean {
+        if (!app.obsitime.BuildConfig.DEBUG) return false
+        val n = (context.applicationContext as? ObsiTimeApp)?.phone?.value?.wakeNext
+        val pi = ringIntent(context, n?.date ?: LocalDate.now().toString(), snooze = false, test = true, rc = RC_TEST)
+        return at(context, System.currentTimeMillis() + seconds.coerceAtLeast(1) * 1_000L, pi)
+    }
+
     /** Settings › Alarm › Test: rings now the way it will in the morning, and stops on its own after a minute. */
     fun test(context: Context) {
         val app = context.applicationContext as? ObsiTimeApp ?: return
@@ -385,7 +471,10 @@ class WakeReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ObsiTimeApp ?: return
         val date = intent.getStringExtra(WakeAlarm.EXTRA_DATE).orEmpty()
         if (intent.action == WakeAlarm.RING) {
-            runCatching { WakeAlarm.fired(app, date, intent.getBooleanExtra(WakeAlarm.EXTRA_SNOOZE, false), intent.getBooleanExtra(WakeAlarm.EXTRA_TEST, false)) }
+            val test = intent.getBooleanExtra(WakeAlarm.EXTRA_TEST, false)
+            runCatching { WakeAlarm.fired(app, date, intent.getBooleanExtra(WakeAlarm.EXTRA_SNOOZE, false), test) }
+            // A test ring leaves the real alarm as it is.
+            if (test) return
         }
         val done = goAsync()
         app.tracker.scope.launch {

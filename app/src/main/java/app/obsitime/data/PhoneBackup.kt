@@ -40,7 +40,7 @@ object PhoneBackup {
         // State of the moment, not a choice.
         "dismissedId", "lastStop", "nudgeStep", "gapSince", "quietDate", "focusId", "focusMinutes", "eveningSent", "onboarded",
         "cachedShared", "usualAsked", "dndByUs", "goalNudgeSent", "nudgeSnooze", "planFilled", "wakeSkip", "wakeNext", "wakeAway",
-        "wakeAwayOk", "wakeSnoozed", "eveningCard", "wakeWokeAt", "notifyAsked", "wakeRang", "wakeExactSaid", "wallWanted",
+        "wakeAwayOk", "wakeSnoozed", "eveningCard", "wakeWokeAt", "notifyAsked", "wakeRang", "wakeExactSaid", "wakeFullSaid", "wallWanted",
         "detailsAsked", "detailsSkipped", "alongRuns", "alongDone", "freshAt", "freshBefore", "oneThingFor", "autoHeld",
     )
 

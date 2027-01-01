@@ -90,7 +90,9 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
     val exact = remember(tick) { WakeAlarm.canExact(ctx) }
     // Back from Android's Alarms and reminders with it on: set the alarm now.
     androidx.compose.runtime.LaunchedEffect(exact) { if (exact && phone.wakeOn) WakeAlarm.soon(app) }
-    val full = remember(tick) { WakeAlarm.canFullScreen(ctx) }
+    // What keeps the ring screen from opening on its own; "Appear on top" gets round all of them.
+    val overlay = remember(tick) { WakeAlarm.canOverlay(ctx) }
+    val block = remember(tick) { WakeAlarm.ringScreenBlock(ctx)?.takeIf { !overlay } }
     val notify = remember(tick) { WakeAlarm.canNotify(ctx) }
     val net = remember(tick) { WakeNet.now(ctx) }
     var scanning by remember { mutableStateOf(false) }
@@ -138,7 +140,20 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                     if (!notify) ListRow("Allow notifications", subtitle = "The alarm can't show without them", titleColor = MaterialTheme.colorScheme.error, onClick = {
                         if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) else WakeAlarm.openNotificationSettings(ctx)
                     })
-                    if (!full) ListRow("Allow full screen", subtitle = "So the alarm shows over the lock screen, not only as a notice", titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openFullScreenSettings(ctx) })
+                    // After a fix, set it again so the one notice about it goes away.
+                    var wasBlocked by remember { mutableStateOf(false) }
+                    androidx.compose.runtime.LaunchedEffect(block) { if (block != null) wasBlocked = true else if (wasBlocked) { wasBlocked = false; WakeAlarm.soon(app) } }
+                    when (block) {
+                        WakeAlarm.RingBlock.FULL_SCREEN -> ListRow(
+                            "Allow full screen", subtitle = "Now it rings with only a notice and the screen stays off",
+                            titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openFullScreenSettings(ctx) },
+                        )
+                        WakeAlarm.RingBlock.CHANNEL -> ListRow(
+                            "Turn up Alarm ringing notices", subtitle = "They're turned down, so it rings with only a notice",
+                            titleColor = MaterialTheme.colorScheme.error, onClick = { WakeAlarm.openRingChannel(ctx) },
+                        )
+                        else -> Unit
+                    }
                 }
             }
             if (!phone.wakeOn) return@Column
@@ -181,6 +196,10 @@ fun AlarmScreen(onBack: () -> Unit, say: Say? = null) {
                 ChoiceRow("Stops on its own after", LIMITS.map { "$it" to TimeDates.duration(it) }, phone.wakeLimit.toString(), subtitle = "Then a notice says it rang") { v ->
                     set { it.copy(wakeLimit = v.toInt()) }
                 }
+                ListRow(
+                    "Open over other apps", value = if (overlay) "On" else "Off",
+                    subtitle = "The alarm screen opens even while you use the phone", onClick = { WakeAlarm.openOverlaySettings(ctx) },
+                )
                 ListRow("Test the alarm", subtitle = "Rings now as it will, for a minute", onClick = { WakeAlarm.test(ctx) })
             }
 

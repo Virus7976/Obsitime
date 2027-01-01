@@ -131,6 +131,9 @@ class WakeRingService : Service() {
             else startForeground(WakeAlarm.ID_RING, n)
         }.onFailure { Log.w(TAG, "foreground failed: ${it.message}") }.isSuccess
         if (!ok) { _ringing.value = null; stopSelf(); return }
+        // "Appear on top" allowed: the ring screen opens itself, over another app too, like a clock's. Without it the
+        // full-screen notice opens it; when that is not allowed either, this is tried anyway and Android may block it.
+        if (WakeAlarm.canOverlay(this) || !WakeAlarm.ringScreenAllowed(this)) openRingScreen()
         val limitMs = if (r.test) TEST_LIMIT_MS else p.wakeLimit.coerceIn(1, 120) * 60_000L
         wake = runCatching {
             getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ObsiTime:wake")?.apply { acquire(limitMs + 60_000L) }
@@ -142,6 +145,16 @@ class WakeRingService : Service() {
         }
         handler.postDelayed({ limitReached(r, limitMs) }, limitMs)
         Log.i(TAG, "ringing ${r.date} '${r.path}' test=${r.test}")
+    }
+
+    /**
+     * Opens the ring screen straight away. Android lets a background app do that only with "Appear on top" allowed
+     * (as Fossify Clock asks for); without it the start is blocked, and the sound and the heads-up notice are left.
+     */
+    private fun openRingScreen() {
+        val i = Intent(this, WakeRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        runCatching { startActivity(i) }.onFailure { Log.w(TAG, "ring screen could not open: ${it.message}") }
+        Log.i(TAG, "ring screen asked to open, overlay=${WakeAlarm.canOverlay(this)}")
     }
 
     private fun buildNotification(r: Ringing): Notification {

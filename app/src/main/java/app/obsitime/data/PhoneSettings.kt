@@ -214,6 +214,8 @@ data class PhoneSettings(
     val wakeRang: String = "",
     /** "Your alarm is off: allow alarms" was said, so it is said once until alarms are allowed again. */
     val wakeExactSaid: Boolean = false,
+    /** "Your alarm can't cover the lock screen" was said, so it is said once until the ring screen can open again. */
+    val wakeFullSaid: Boolean = false,
     /** Settings › Screens › Lock screen › Off: the running card never shows on the lock screen ([LockScreen.OFF]). */
     val lockHidden: Boolean = false,
     /** Settings › Screens › Screen saver: on, so picking ObsiTime in the phone's screen saver settings just works. */
