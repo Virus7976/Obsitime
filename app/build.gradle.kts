@@ -91,6 +91,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    // Settings › Screens › Wallpaper › Picture: the quarter-hour refresh (periodic, inexact, batched by the phone).
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

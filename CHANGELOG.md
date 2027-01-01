@@ -5,6 +5,9 @@
 - Off the clock: a path can fill the day without counting. Sleep and Nap are off the clock until you switch them (Paths › a path, or hold an entry). Off-the-clock time still shows on the time log, strip, plan and wallpaper in a quieter colour and still covers the day, but it stays out of totals, Review, goals, plan kept and the report. Tag one entry #off to do the same for just that entry.
 - While something off the clock runs there is no "Still Sleep?", no goal card and no "How was it?" when it ends; suggestions only offer it near its usual time or at night.
 - The wake alarm rings even when Sleep is running, and stopping it ends Sleep and starts the block it woke you for, with one buzz.
+- Settings › Screens, one page for what your phone shows outside the app: the lock screen card (with a live preview, and Off to keep it off the lock screen), the wallpaper (now with Remove), and a new screen saver.
+- Screen saver: the clock, today's ring, what runs and the next block while the phone charges or sits in a dock. Dark, dim and slowly drifting so nothing burns in. Pick ObsiTime in the phone's screen saver settings; Preview shows it in the app, and Clock only keeps it simple.
+- The wallpaper works on every phone: a new Picture kind draws your day as a still picture, set again when a task starts, stops or switches, when you unlock, and every 15 min. Show it on the home screen, the lock screen or both. If the live wallpaper does not take, one line offers a picture instead; Samsung's lock screen gets a picture by itself. If a launcher or theme replaces it, Screens says so with Set it again, and never fights it.
 
 ## 2.0.1 (31 Dec 2026)
 

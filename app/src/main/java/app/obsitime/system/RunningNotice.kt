@@ -102,6 +102,8 @@ object RunningNotice {
             ({ action(android.R.drawable.ic_media_play, TimeActions.startLabel(p), pi).build() })
         }
         val category = if (Build.VERSION.SDK_INT >= 31) "stopwatch" else Notification.CATEGORY_STATUS
+        // Settings › Screens › Lock screen › Off: kept off the lock screen altogether, still in the shade.
+        val hidden = runCatching { (context.applicationContext as? app.obsitime.ObsiTimeApp)?.phone?.value?.lockHidden == true }.getOrDefault(false)
         fun timer() = Notification.Builder(context, TimeChannels.RUNNING)
             .setSmallIcon(t.smallIcon)
             .setColor(TimeNotifications.accent(context))
@@ -115,7 +117,7 @@ object RunningNotice {
         val b = timer()
             .setContentTitle(run.shown)
             .setContentText(text(run, earlier, goal, plan))
-            .setVisibility(if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
+            .setVisibility(if (hidden) Notification.VISIBILITY_SECRET else if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())
             .apply {
@@ -131,7 +133,7 @@ object RunningNotice {
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),
             )
-        if (!full) b.setPublicVersion(lockVersion(timer(), context, run.shown, private, live, stop, switch))
+        if (!full && !hidden) b.setPublicVersion(lockVersion(timer(), context, run.shown, private, live, stop, switch))
         val key = "path:" + TimePaths.keyOf(run.shown)
         if (Build.VERSION.SDK_INT >= 29) b.setLocusId(LocusId(key))
         b.setShortcutId(key)

@@ -99,6 +99,8 @@ class ObsiTimeApp : Application(), ObsiHost {
         if (BuildConfig.DEBUG && java.io.File(filesDir, "sync-dry-run").exists()) SyncTriggers.dryRun = true
         // "Add tags for me" moved to Auto in AI service: an old switch that was on turns Auto on, once.
         tracker.scope.launch { runCatching { AutoTag.migrate(this@ObsiTimeApp) } }
+        // Picture wallpaper (Settings › Screens): set again when a task changes, and the quarter-hour refresh after a restart.
+        app.obsitime.wallpaper.WallPicture.start(this)
         // A vault linked (or changed, or unlinked) anywhere, in the first run or in Settings: read it again. The
         // time kept on the phone until now moves into it then.
         tracker.scope.launch {

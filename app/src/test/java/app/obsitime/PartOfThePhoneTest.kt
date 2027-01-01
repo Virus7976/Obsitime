@@ -81,7 +81,7 @@ class PartOfThePhoneTest {
     @Test fun lockScreenChoiceRoundTrips() {
         LockScreen.CHOICES.forEach { (style, _) ->
             val p = LockScreen.apply(style, PhoneSettings())
-            assertEquals(style, LockScreen.styleOf(p.privateLock, p.lockFull))
+            assertEquals(style, LockScreen.styleOf(p))
         }
     }
 
