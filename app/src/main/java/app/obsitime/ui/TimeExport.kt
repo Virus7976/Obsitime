@@ -46,7 +46,8 @@ object TimeExports {
         val from = span.from
         val to = span.to
         // The report carries each goal's progress and how many days made it (a month's report is "Hit 18 of 30 days").
-        suspend fun summary() = TimeReport.summarize(once.get(), from, to, tools.options().resolve)
+        // Rounded and with money when Settings › Storage › Round times covers exports and a path has a rate.
+        suspend fun summary() = tools.options().let { o -> TimeReport.summarize(once.get(), from, to, o.resolve, rows = o.rows, step = o.step) }
             .let { s -> s.copy(goals = runCatching { tools.goalLines(s.from, s.to) }.getOrDefault(emptyList())) }
         fun report(s: TimeReport.Summary) = Export.baseName(s.from, s.to, "report")
         val reportName = Export.baseName(from, to, "report")

@@ -101,6 +101,8 @@ import app.obsitime.data.Goals
 import app.obsitime.data.YearMath
 import app.obsi.core.ui.pathColour
 import app.obsitime.data.Streaks
+import app.obsitime.data.Money
+import app.obsitime.data.Rounding
 
 /**
  * Review (brief "Review"): was the time worth it? A range you step or swipe (day, week, month, year or your own
@@ -274,6 +276,17 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
     val cmpWords = cmp?.let { Compare.words(it, r, today) }
     // Each path's minutes now and in the range before, for the "+2h vs last week" under its row.
     val nowBy = remember(list) { Compare.byPath(list) }
+    // Round times (when it covers Review) and money (only when some path has a rate). Entries stay exact.
+    val step = Rounding.step(s.shared, Rounding.REVIEW)
+    val money = Money.any(s.rows)
+    val byFull = remember(list, money) { if (money) Money.byPath(list) else emptyMap() }
+    fun moneyUnder(p: String): Double? {
+        if (!money) return null
+        val under = Money.under(byFull, p)
+        if (under.keys.none { Money.rateOf(it, s.rows) != null }) return null
+        return Money.amount(under, s.rows, step)
+    }
+    fun shown(p: String, m: Int): String = Rounding.duration(m, step).let { d -> moneyUnder(p)?.let { Money.format(it) + " · " + d } ?: d }
     val wasBy = remember(priorDays, r, today) { priorDays?.let { Compare.priorByPath(r, it, today, minuteNow(System.currentTimeMillis())) } }
 
     val scroll = rememberScrollState()
@@ -296,8 +309,9 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(TimeDates.duration(total), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
-                Text(if (cmpWords != null) "tracked · " + cmpWords.replaceFirstChar { it.lowercase() } else "tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Rounding.duration(total, step), style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = Tabular))
+                val earned = moneyUnder("")?.let { Money.format(it) + " · " }.orEmpty()
+                Text(earned + if (cmpWords != null) "tracked · " + cmpWords.replaceFirstChar { it.lowercase() } else "tracked", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The ring says what it counts: the share of rated time that was good.
             if (rated > 0) Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -315,10 +329,10 @@ private fun RangeReview(r: Range, today: String, onLog: (LogFilter) -> Unit, onD
             action = if (open.isEmpty()) null else ({ RowAction("Up", { open = TimePaths.parentOf(open) }) }),
         ) {
             val sum = (if (open.isEmpty()) total else list.sumOf { it.rolled[TimePaths.keyOf(open)] ?: 0 }).coerceAtLeast(1)
-            if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = TimeDates.duration(sum), onClick = { onLog(LogFilter(path = open, range = r)) })
+            if (open.isNotEmpty()) ListRow("All of ${TimePaths.leafOf(open)}", value = shown(open, sum), onClick = { onLog(LogFilter(path = open, range = r)) })
             where.forEach { p ->
                 val change = wasBy?.takeIf { it.isNotEmpty() }?.let { w -> Compare.pathWords(Compare.under(nowBy, p.path), Compare.under(w, p.path), r, today) }
-                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) }, change = change, onGoal = onGoal?.let { g -> { g(p.path) } })
+                PathShareRow(p.path, p.minutes, sum, list, s.rows, onClick = { if (p.hasKids) open = p.path else onLog(LogFilter(path = p.path, range = r)) }, onColour = { PathColour.open(p.path) }, change = change, onGoal = onGoal?.let { g -> { g(p.path) } }, valueText = shown(p.path, p.minutes))
             }
         }
 

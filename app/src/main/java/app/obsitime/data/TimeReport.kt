@@ -2,6 +2,7 @@ package app.obsitime.data
 
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.time.Entry
+import app.obsi.core.time.PathRow
 import app.obsi.core.time.TimeDates
 import app.obsi.core.time.TimePaths
 import java.time.LocalDate
@@ -41,6 +42,12 @@ object TimeReport {
         val entries: List<Line>,
         /** Each goal in the range, when the report was made with them ([GoalLine]). */
         val goals: List<GoalLine> = emptyList(),
+        /** Minutes rounded to this step (Settings › Storage › Round times, when it covers exports); 1 = exact. */
+        val step: Int = 1,
+        /** The money for the range when some path has a rate, else null (no money shown anywhere). */
+        val amount: Double? = null,
+        /** Money per area and per path, by the names in [byArea] and [byPath]; only those with a rate. */
+        val amounts: Map<String, Double> = emptyMap(),
     ) {
         val isDay: Boolean get() = from == to
         val isEmpty: Boolean get() = total == 0
@@ -64,7 +71,10 @@ object TimeReport {
      * The summary of [entries] between [from] and [to] (both included; null = from the first or to the last entry).
      * Paths go through [resolve] (old names count under their new ones).
      */
-    fun summarize(entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }, clock: OffClock.Clock = OffClock.current): Summary {
+    fun summarize(
+        entries: List<Entry>, from: String?, to: String?, resolve: (String) -> String = { it }, clock: OffClock.Clock = OffClock.current,
+        rows: Map<String, PathRow> = emptyMap(), step: Int = 1,
+    ): Summary {
         val done = entries.filter { it.end != null && (from == null || it.date >= from) && (to == null || it.date <= to) }
             .map { it.copy(path = TimePaths.cleanPath(resolve(it.path))) }
             // Off the clock (sleep, #off): it never counts in a report.
@@ -73,7 +83,18 @@ object TimeReport {
         val a = from ?: done.firstOrNull()?.date ?: TimeDates.ymd(LocalDate.now())
         val b = to ?: done.lastOrNull()?.date ?: a
         fun min(e: Entry) = ((e.end ?: e.start) - e.start).coerceAtLeast(0)
-        val total = done.sumOf { min(it) }
+        // Rounding goes by path: each path's time is rounded once, and areas and the total add those up, so a
+        // table always adds up (and so does an invoice). With step 1 this is the exact time.
+        val exactByPath = LinkedHashMap<String, Int>()
+        val pathName = HashMap<String, String>()
+        for (e in done) {
+            val k = e.path.lowercase()
+            pathName.putIfAbsent(k, e.path)
+            exactByPath[k] = (exactByPath[k] ?: 0) + min(e)
+        }
+        val named = exactByPath.mapKeys { pathName.getValue(it.key) }
+        val roundedByPath = exactByPath.mapValues { Rounding.round(it.value, step) }
+        val total = if (step <= 1) done.sumOf { min(it) } else roundedByPath.values.sum()
 
         // Names keep the first way they were written; counting goes by the lower-case key.
         fun totals(keys: (Entry) -> List<String>): List<Total> {
@@ -88,6 +109,31 @@ object TimeReport {
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                 .map { Total(shown.getValue(it.key), it.value, percent(it.value, total)) }
         }
+        // The same, built from the rounded paths: [group] names what a path counts under.
+        fun roundedTotals(group: (String) -> String): List<Total> {
+            val sum = LinkedHashMap<String, Int>()
+            val shown = HashMap<String, String>()
+            for ((k, m) in roundedByPath) {
+                val name = group(pathName.getValue(k))
+                val g = name.lowercase()
+                shown.putIfAbsent(g, name)
+                sum[g] = (sum[g] ?: 0) + m
+            }
+            return sum.entries.filter { it.value > 0 }
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .map { Total(shown.getValue(it.key), it.value, percent(it.value, total)) }
+        }
+        fun areaOf(p: String) = TimePaths.segments(p).firstOrNull() ?: "(no path)"
+        // Money only when some path has a rate: per path, per area and in all, from the same rounded time.
+        val hasRate = Money.any(rows)
+        val amounts = LinkedHashMap<String, Double>()
+        if (hasRate) {
+            for (p in named.keys) if (Money.rateOf(p, rows) != null) amounts[p] = Money.amount(mapOf(p to named.getValue(p)), rows, step)
+            for ((area, paths) in named.keys.groupBy { areaOf(it).lowercase() }) {
+                if (paths.none { Money.rateOf(it, rows) != null }) continue
+                amounts.putIfAbsent(areaOf(paths.first()), Money.amount(named.filterKeys { it in paths }, rows, step))
+            }
+        }
 
         val byDate = done.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { min(it) } }
         val length = TimeDates.daysBetween(a, b) + 1
@@ -96,15 +142,21 @@ object TimeReport {
             from = a, to = b, total = total,
             trackedDays = byDate.count { it.value > 0 },
             days = length,
-            byArea = totals { e -> listOf(TimePaths.segments(e.path).firstOrNull() ?: "(no path)") },
-            byPath = totals { e -> listOf(e.path.ifEmpty { "(no path)" }) },
-            byTag = totals { e -> Export.tagsIn(e.note) },
-            byDay = byDay,
+            byArea = if (step <= 1) totals { e -> listOf(areaOf(e.path)) } else roundedTotals(::areaOf),
+            byPath = if (step <= 1) totals { e -> listOf(e.path.ifEmpty { "(no path)" }) } else roundedTotals { it.ifEmpty { "(no path)" } },
+            byTag = totals { e -> Export.tagsIn(e.note) }.map { it.copy(minutes = Rounding.round(it.minutes, step)) }.filter { it.minutes > 0 },
+            byDay = byDay.map { (d, m) -> d to Rounding.round(m, step) },
             good = done.filter { good(it.rating) }.sumOf { min(it) },
             rated = done.filter { it.rating != null }.sumOf { min(it) },
             entries = done.map { Line(it.date, it.start, it.end ?: it.start, it.path, it.rating, it.note) },
+            step = step,
+            amount = if (hasRate) Money.amount(named, rows, step) else null,
+            amounts = amounts,
         )
     }
+
+    /** The money for a total row, by its name ("Work", "Work/Acme"), or null when it has no rate. */
+    fun amountOf(s: Summary, name: String): Double? = s.amounts[name] ?: s.amounts.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
     // ------------------------------------------------------------ Words
 
@@ -134,7 +186,9 @@ object TimeReport {
             if (s.trackedDays > 1) sb.append(", ").append(TimeDates.duration(s.total / s.trackedDays)).append(" a day")
         }
         sb.append('.')
+        if (s.amount != null) sb.append(' ').append(Money.format(s.amount)).append(" billable.")
         if (s.rated > 0) sb.append(' ').append(percent(s.good, s.rated)).append("% of rated time was good.")
+        if (s.step > 1) sb.append(" Rounded to ").append(s.step).append(" min.")
         return sb.toString()
     }
 
@@ -162,6 +216,7 @@ object TimeReport {
         append("tracked: \"").append(TimeDates.duration(s.total)).append("\"\n")
         append("hours: ").append(hours(s.total)).append('\n')
         if (s.rated > 0) append("good: ").append(percent(s.good, s.rated)).append('\n')
+        if (s.amount != null) append("amount: ").append(Money.plain(s.amount)).append('\n')
         append("---\n\n")
         append("# ").append(title(s, locale)).append("\n\n")
         append(lead(s)).append('\n')
@@ -170,10 +225,18 @@ object TimeReport {
         fun table(heading: String, first: String, rows: List<Total>, name: (String) -> String = { cell(it) }) {
             if (rows.isEmpty()) return
             append("\n## ").append(heading).append("\n\n")
-            append("| ").append(first).append(" | Time | Hours | Share |\n")
-            append("| --- | ---: | ---: | ---: |\n")
-            for (r in rows) append("| ").append(name(r.name)).append(" | ").append(TimeDates.duration(r.minutes)).append(" | ").append(hours(r.minutes)).append(" | ").append(r.share).append("% |\n")
-            append("| **Total** | **").append(TimeDates.duration(s.total)).append("** | **").append(hours(s.total)).append("** | |\n")
+            // A Money column only when some path has a rate.
+            val money = s.amount != null
+            append("| ").append(first).append(" | Time | Hours | Share |").append(if (money) " Money |" else "").append('\n')
+            append("| --- | ---: | ---: | ---: |").append(if (money) " ---: |" else "").append('\n')
+            for (r in rows) {
+                append("| ").append(name(r.name)).append(" | ").append(TimeDates.duration(r.minutes)).append(" | ").append(hours(r.minutes)).append(" | ").append(r.share).append("% |")
+                if (money) append(' ').append(amountOf(s, r.name)?.let { Money.format(it) }.orEmpty()).append(" |")
+                append('\n')
+            }
+            append("| **Total** | **").append(TimeDates.duration(s.total)).append("** | **").append(hours(s.total)).append("** | |")
+            if (money) append(" **").append(Money.format(s.amount!!)).append("** |")
+            append('\n')
         }
         table("By area", "Area", s.byArea)
         // With one level only, the paths say the same as the areas.
@@ -208,10 +271,11 @@ object TimeReport {
     /** The report as a neutral document: the kit's PDF writer lays it out. */
     fun doc(s: Summary, locale: Locale = Locale.getDefault()): ExportDoc {
         val blocks = ArrayList<ExportDoc.Block>()
-        fun list(heading: String, rows: List<Total>, name: (String) -> String = { it }) {
+        fun list(heading: String, rows: List<Total>, money: Boolean = true, name: (String) -> String = { it }) {
             if (rows.isEmpty()) return
             blocks += ExportDoc.Block.Heading(heading)
-            for (r in rows) blocks += ExportDoc.Block.Bullet("${name(r.name)}:  ${TimeDates.duration(r.minutes)}  (${r.share}%, ${hours(r.minutes)} h)")
+            for (r in rows) blocks += ExportDoc.Block.Bullet("${name(r.name)}:  ${TimeDates.duration(r.minutes)}  (${r.share}%, ${hours(r.minutes)} h)" +
+                (amountOf(s, r.name)?.takeIf { money }?.let { "  ${Money.format(it)}" } ?: ""))
         }
         if (!s.isEmpty) {
             list("By area", s.byArea)
@@ -223,7 +287,7 @@ object TimeReport {
                     blocks += ExportDoc.Block.Bullet("${g.path.replace("/", " / ")}:  ${g.goal}" + if (parts.isEmpty()) "" else "  (" + parts.joinToString(", ") + ")")
                 }
             }
-            list("By tag", s.byTag) { "#$it" }
+            list("By tag", s.byTag, money = false) { "#$it" }
             if (s.isDay) {
                 blocks += ExportDoc.Block.Heading("Entries")
                 for (e in s.entries) {

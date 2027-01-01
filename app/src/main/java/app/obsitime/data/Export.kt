@@ -38,6 +38,10 @@ data class ExportOptions(
     val zone: ZoneId,
     val devices: Map<String, String> = emptyMap(),
     val resolve: (String) -> String = { it },
+    /** Minutes rounded to this step in the CSV's extra column (Round times, when it covers exports); 1 = none. */
+    val step: Int = 1,
+    /** The path rows, for each entry's rate. A rate and amount column come only when some path has a rate. */
+    val rows: Map<String, PathRow> = emptyMap(),
 )
 
 /**
@@ -86,9 +90,23 @@ object Export {
         return if (needs) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 
-    /** One row per entry, CRLF line ends, UTF-8 with no BOM. */
+    /** Added after [CSV_HEADER] when rounding covers exports: each entry's minutes, rounded. */
+    const val CSV_ROUNDED = "rounded_minutes"
+
+    /** Added last when some path has a rate: the entry's rate per hour and its money (rounded time when rounding is on). */
+    const val CSV_MONEY = "rate,amount"
+
+    /**
+     * One row per entry, CRLF line ends, UTF-8 with no BOM. The first 15 columns never change; rounding and
+     * rates add columns at the end, only when they are in use, so other tools reading the file are not thrown.
+     */
     fun csv(entries: List<Entry>, o: ExportOptions): String {
-        val sb = StringBuilder(CSV_HEADER).append("\r\n")
+        val rounded = o.step > 1
+        val money = Money.any(o.rows)
+        val sb = StringBuilder(CSV_HEADER)
+        if (rounded) sb.append(',').append(CSV_ROUNDED)
+        if (money) sb.append(',').append(CSV_MONEY)
+        sb.append("\r\n")
         for (e in sorted(entries)) {
             val path = TimePaths.cleanPath(o.resolve(e.path))
             val seg = TimePaths.segments(path)
@@ -111,7 +129,14 @@ object Export {
                 e.id,
                 iso(startOf(e), zone),
                 end?.let { iso(it, zone) }.orEmpty(),
-            )
+            ).toMutableList()
+            val min = e.end?.let { it - e.start }
+            if (rounded) cells += min?.let { Rounding.round(it, o.step).toString() }.orEmpty()
+            if (money) {
+                val rate = Money.rateOf(path, o.rows)
+                cells += rate?.let { Money.cell(it) }.orEmpty()
+                cells += if (rate != null && min != null) Money.plain(Money.amount(mapOf(path to min), o.rows, o.step)) else ""
+            }
             sb.append(cells.joinToString(",") { csvCell(it) }).append("\r\n")
         }
         return sb.toString()
@@ -142,6 +167,11 @@ object Export {
         put("keywords", JsonArray(r.keywords.map { JsonPrimitive(it) }))
         put("aliases", JsonArray(r.aliases.map { JsonPrimitive(it) }))
         put("archived", r.archived)
+        // Written only when set, so older files stay the same.
+        if (r.alongside) put("alongside", true)
+        r.rate?.let { put("rate", it) }
+        if (r.ask) put("ask", true)
+        if (r.countsFor.isNotEmpty()) put("countsFor", JsonArray(r.countsFor.map { JsonPrimitive(it) }))
     }
 
     fun entryJson(e: Entry, o: ExportOptions): JsonObject {
