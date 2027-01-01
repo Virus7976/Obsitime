@@ -1,5 +1,9 @@
 # Changelog
 
+## Next version (unreleased)
+
+- Switching task now asks what Stop asks. Start something else while a path runs (Start, Switch task, Then, a path's Start) and the one that ended gets "How was it?" and Add details, when your settings ask for them after a stop. One question at a time in one sheet: tap a rating and the next slides in, Skip on each, and it closes after the last. Stop uses the same sheet. The new task runs from the tap; Off the clock paths are never asked. Before, a switch in the app skipped the note and tags, and the rating only showed as a small card.
+
 ## 2.1.4 (1 Jan 2027)
 
 - Ask for details moved to Settings › Notifications › After you stop, next to Ask how it went. Set it to When it stops and Stop asks for a note and your tags right away: a sheet in the app, a card in the shade after a stop from a widget or the notification. Before, it sat at the top of Paths, where it was hard to find.

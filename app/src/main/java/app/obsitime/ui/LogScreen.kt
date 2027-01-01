@@ -96,7 +96,6 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
     var picked by remember { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<EntryDraft?>(null) }
     var choose by remember { mutableStateOf<String?>(null) }
-    var stopSheet by remember { mutableStateOf<DayEntry?>(null) }
     var holdRun by remember { mutableStateOf<DayEntry?>(null) }
     val tick = rememberTickState(if (s.running != null) 1000L else 60_000L)
     val nowMs = remember(tick) { { tick.value } }
@@ -183,13 +182,13 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
     holdRun?.let { e ->
         EntryHoldSheet(e, say, onDismiss = { holdRun = null }, onEdit = { editing = draftOf(it) }, onStopped = { r ->
             when (r) {
-                is StopResult.Ended -> if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); stopSheet = r.entry }
+                // The app's after-stop sheet asks what the settings ask; with nothing to ask, a word says it stopped.
+                is StopResult.Ended -> if (app.tracker.asking.value?.entry?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
                 is StopResult.Short -> say.show(MinEntry.words(r.min), "Keep") { app.tracker.keepShort(r.run, r.minutes) }
                 StopResult.NotRunning -> {}
             }
         })
     }
-    stopSheet?.let { e -> StopSheet(e, say, onClose = { stopSheet = null }) }
 }
 
 /** Which of the range chip's choices [r] is. */

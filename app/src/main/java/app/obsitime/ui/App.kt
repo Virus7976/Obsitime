@@ -294,6 +294,8 @@ fun TimeApp() {
                 Page.Alarm -> AlarmScreen(onBack = back, say = say)
             }
         }
+        // Stop or a switch anywhere in the app: its questions, one at a time.
+        AfterStopHost(say)
         // The tab you are on tapped again: back to the top of that tab.
         if (stack.isEmpty()) Dock(
             tab, onTab = { tab = it },

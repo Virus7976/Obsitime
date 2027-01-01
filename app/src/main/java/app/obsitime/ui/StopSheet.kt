@@ -45,6 +45,26 @@ import app.obsi.core.ui.Space
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.Tags
 import app.obsitime.data.Details
+import app.obsitime.data.AfterStop
+import app.obsi.core.ui.SheetOrigin
+import app.obsi.core.ui.reduceMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardActions
@@ -109,59 +129,131 @@ fun NoteField(
 }
 
 /**
- * The Stop sheet (brief "Stop"): opens after Stop in the app. The entry is already saved; this only adds how it
- * went, tags and a note. Save, a swipe down or Back keep what you chose; Skip keeps the entry as it was.
+ * Where the after-stop sheet grows from: Today's running card and Start, where Stop, Switch task and Then are.
+ * Null bounds (another page) open it plain.
+ */
+val AskOrigin = SheetOrigin()
+
+/**
+ * Shows the after-stop sheet whenever a Stop or a switch in the app asks ([app.obsitime.data.Tracker.asking]).
+ * One host per window: the app's shell and the stop-from-a-widget screen. [onClose] runs after it closes.
  */
 @Composable
-fun StopSheet(e: DayEntry, say: Say, onClose: () -> Unit) {
+fun AfterStopHost(say: Say, onClose: () -> Unit = {}) {
+    val app = LocalContext.current.applicationContext as ObsiTimeApp
+    val ask by app.tracker.asking.collectAsState()
+    ask?.let { a ->
+        key(a.entry.date, a.entry.id) {
+            StopSheet(a.entry, a.steps, say, origin = AskOrigin.takeIf { it.bounds != null }, onClose = { app.tracker.doneAsking(a.entry.id); onClose() })
+        }
+    }
+}
+
+/** Material's emphasized easing: quick out of the gate, a long soft landing. */
+private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/**
+ * The after-stop sheet: opens after Stop or a switch in the app, about the entry that just ended (the new one
+ * already runs). One question at a time, each sliding in from the right: [AfterStop.Step.RATE] "How was Math?"
+ * (a tap answers and moves on), then [AfterStop.Step.DETAILS] the note and tags. Only the [steps] given are
+ * asked. Skip leaves that step as it was; Save, a swipe down or Back keep what was chosen. The time is saved already.
+ */
+@Composable
+fun StopSheet(e: DayEntry, steps: List<AfterStop.Step>, say: Say, onClose: () -> Unit, origin: SheetOrigin? = null) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val still = reduceMotion()
     var rating by remember { mutableStateOf(e.rating) }
     var note by remember { mutableStateOf(e.note) }
     // Stopped the wrong one ("school" when it was Math): change it right here.
     var path by remember { mutableStateOf(e.shown) }
-    var step by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf<String?>(null) }
+    var at by remember { mutableIntStateOf(0) }
     var typing by remember { mutableStateOf<String?>(null) }
-    val rates = s.shared.rating != "off"
+    var closing by remember { mutableStateOf(false) }
+    val leaf = TimePaths.leafOf(path).ifEmpty { path }
+    fun changed() = rating != e.rating || note.trim() != e.note.trim() || path != e.shown
     fun save() {
         val moved = TimePaths.keyOf(path) != TimePaths.keyOf(e.shown)
-        app.tracker.saveStop(e.date, e.id, rating, note, e.note, path.takeIf { moved })
-        onClose()
+        if (changed()) app.tracker.saveStop(e.date, e.id, rating, note, e.note, path.takeIf { moved })
     }
+    // Save and Skip close it themselves: it slides away, then goes.
+    fun finish() {
+        if (closing) return
+        closing = true
+        save()
+        scope.launch { runCatching { sheet.hide() }; onClose() }
+    }
+    fun next() { if (at < steps.lastIndex) at++ else finish() }
     fun dismiss() {
         // The sheet is already hiding here, so never keep it open: keep what was chosen, then close.
-        if (rating != e.rating || note.trim() != e.note.trim() || path != e.shown) save() else onClose()
+        if (closing) return
+        closing = true
+        save()
+        onClose()
     }
-    SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet) {
-        SheetPages(step, onBack = { step = null }) { page ->
-            when (page) {
+    fun counted(words: String) = if (steps.size > 1) "$words · ${at + 1} of ${steps.size}" else words
+    SmoothSheet(onDismissRequest = ::dismiss, sheetState = sheet, origin = origin) {
+        SheetPages(page, onBack = { page = null }) { sub ->
+            when (sub) {
                 "path" -> TimePathPicker(
                     known = s.known, recents = s.recents, rows = s.rows, title = "Path",
-                    today = s.today?.rolled.orEmpty(), onBack = { step = null },
-                    onPick = { p, _ -> path = TimePaths.cleanPath(p).ifBlank { path }; step = null },
+                    today = s.today?.rolled.orEmpty(), onBack = { page = null },
+                    onPick = { p, _ -> path = TimePaths.cleanPath(p).ifBlank { path }; page = null },
                 )
-                "tag" -> TagPickPanel(s.allTagsFor(path), onPick = { t -> note = Tags.add(note, t); step = null }, onBack = { step = null })
-                else -> Column(
-                    Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    SheetHeader(
-                        if (rates) "How was it?" else "What did you do?",
-                        subtitle = TimeDates.duration(e.min),
-                        trailing = { TextButton(onClick = onClose) { Text("Skip") } },
-                    )
-                    GroupCard {
-                        ListRow(
-                            "Path", value = breadcrumb(path), icon = Icons.Rounded.Route, onClick = { step = "path" },
-                            trailing = { PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) },
-                        )
+                "tag" -> TagPickPanel(s.allTagsFor(path), onPick = { t -> note = Tags.add(note, t); page = null }, onBack = { page = null })
+                // One step after the other on a shared axis: the next comes in from the right as this one leaves left.
+                else -> AnimatedContent(
+                    at,
+                    transitionSpec = {
+                        if (still) (EnterTransition.None togetherWith ExitTransition.None).using(SizeTransform { _, _ -> snap() })
+                        else {
+                            val on = targetState > initialState
+                            (slideInHorizontally(tween(300, easing = Emphasized)) { w -> if (on) w / 5 else -w / 5 } + fadeIn(tween(210, delayMillis = 90))) togetherWith
+                                (slideOutHorizontally(tween(300, easing = Emphasized)) { w -> if (on) -w / 5 else w / 5 } + fadeOut(tween(90))) using
+                                SizeTransform(clip = false) { _, _ -> tween(300, easing = Emphasized) }
+                        }
+                    },
+                    label = "askStep",
+                ) { i ->
+                    Column(
+                        Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),
+                        verticalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        when (steps.getOrNull(i)) {
+                            AfterStop.Step.RATE -> {
+                                var moving by remember { mutableStateOf(false) }
+                                SheetHeader(
+                                    "How was $leaf?", subtitle = counted(TimeDates.duration(e.min)),
+                                    trailing = { TextButton(onClick = { rating = e.rating; next() }) { Text("Skip") } },
+                                )
+                                // A tap answers: the pick shows for a beat, then the next question (or it closes).
+                                RatingRow(rating, { r ->
+                                    rating = r
+                                    if (r != null && !moving) { moving = true; scope.launch { if (!still) delay(160); next() } }
+                                })
+                            }
+                            AfterStop.Step.DETAILS -> {
+                                SheetHeader(
+                                    "Add details", subtitle = counted("$leaf · ${TimeDates.duration(e.min)}"),
+                                    trailing = { TextButton(onClick = { note = e.note; path = e.shown; finish() }) { Text("Skip") } },
+                                )
+                                GroupCard {
+                                    ListRow(
+                                        "Path", value = breadcrumb(path), icon = Icons.Rounded.Route, onClick = { page = "path" },
+                                        trailing = { PathDot(pathColour(path, s.rows), Modifier.padding(end = Space.s), size = 12) },
+                                    )
+                                }
+                                NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = ::finish, onTyping = { typing = it })
+                                TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { page = "tag" }, known = s.tags, usual = s.usualTag(path), typing = typing)
+                                PillButton("Save", ::finish, Modifier.padding(top = Space.s))
+                                Caption("The time is already saved.")
+                            }
+                            null -> {}
+                        }
                     }
-                    if (rates) RatingRow(rating, { rating = it })
-                    NoteField(note, { note = it }, tags = s.allTagsFor(path), onDone = ::save, onTyping = { typing = it })
-                    TagChips(note, s.tagsFor(path), { note = it }, onAddTag = { step = "tag" }, known = s.tags, usual = s.usualTag(path), typing = typing)
-                    PillButton("Save", ::save, Modifier.padding(top = Space.s))
-                    Caption("The time is already saved.")
                 }
             }
         }

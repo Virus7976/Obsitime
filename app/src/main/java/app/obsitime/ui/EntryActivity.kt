@@ -56,19 +56,20 @@ class EntryActivity : ComponentActivity() {
                 val say = remember { Say(SnackbarHostState(), scope) { toast(it) } }
                 when (mode) {
                     MODE_STOP -> {
-                        var ended by remember { mutableStateOf<DayEntry?>(null) }
+                        var asking by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
                             if (stopDone) { finish(); return@LaunchedEffect }
                             stopped = true
                             when (val r = app.tracker.stopInApp()) {
                                 is StopResult.Ended ->
-                                    if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); ended = r.entry }
+                                    if (app.tracker.asking.value?.entry?.id == r.entry.id) asking = true
                                     else { toast("Stopped ${TimePaths.leafOf(r.entry.shown)}"); finish() }
                                 is StopResult.Short -> { toast(MinEntry.words(r.min)); finish() }
                                 StopResult.NotRunning -> finish()
                             }
                         }
-                        ended?.let { e -> StopSheet(e, say, onClose = { finish() }) }
+                        // The same one-step-at-a-time questions as a Stop in the app.
+                        if (asking) AfterStopHost(say, onClose = { finish() })
                     }
                     else -> {
                         // Waits for the first read, so a cold start does not close before it knows what runs.

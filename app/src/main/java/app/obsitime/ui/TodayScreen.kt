@@ -1,5 +1,7 @@
 package app.obsitime.ui
 
+import app.obsitime.data.AfterStop
+import app.obsi.core.ui.sheetOrigin
 import app.obsitime.data.MinEntry
 import app.obsitime.data.Alongside
 import app.obsitime.data.Hm
@@ -199,6 +201,8 @@ fun TodayScreen(
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val s by app.tracker.state.collectAsState()
     val scope = rememberCoroutineScope()
+    // Off this screen the after-stop sheet opens plain, not out of a card that is not there.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AskOrigin.bounds = null } }
     val today = s.today?.date ?: todayYmd()
     val list = rememberLazyListState()
 
@@ -240,7 +244,6 @@ fun TodayScreen(
     var picked by remember { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<EntryDraft?>(null) }
     var holding by remember { mutableStateOf<DayEntry?>(null) }
-    var stopSheet by remember { mutableStateOf<DayEntry?>(null) }
     var stopHold by remember { mutableStateOf(false) }
     var startHold by remember { mutableStateOf(false) }
     var switchBack by remember { mutableStateOf(false) }
@@ -293,13 +296,9 @@ fun TodayScreen(
         // A light tick on stop, from wherever it was stopped on this screen; a refusal when nothing ran.
         if (r == StopResult.NotRunning) Haptics.no(view) else Haptics.taskStop(view)
         when (r) {
-            // "How was it?" grows up out of Start as the same small card as after a switch: Stop is one tap.
-            // Ask for details when it stops: the Stop sheet opens with the note and your tags (its rating row too).
-            is StopResult.Ended -> if (app.tracker.asksDetails(r.entry)) {
-                app.tracker.markAsked(r.entry.date, r.entry.id)
-                app.phone.update { it.copy(lastStop = null) }
-                stopSheet = r.entry
-            } else if (!app.tracker.asksAfterStop() || app.phone.value.lastStop?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
+            // What the settings ask after a stop comes one step at a time in the after-stop sheet (the app's
+            // AfterStopHost), the same as after a switch. With nothing to ask, a word says it stopped.
+            is StopResult.Ended -> if (app.tracker.asking.value?.entry?.id != r.entry.id) say.show("Stopped ${TimePaths.leafOf(r.entry.shown)}")
             is StopResult.Short -> say.show(MinEntry.words(r.min), "Keep") { app.tracker.keepShort(r.run, r.minutes) }
             StopResult.NotRunning -> {}
         }
@@ -390,7 +389,7 @@ fun TodayScreen(
         // What runs now, in one block in thumb reach: the task, how long, since when, then Stop and Switch task.
         // With nothing running the same spot holds Start, so the main action never moves.
         val run = s.running
-        // After a switch: "How was it?" for the one that ended, right above what runs now, for two minutes. It
+        // After a stop outside the app (a widget, the notification): "How was it?", right above what runs now, for two minutes. It
         // grows up out of the panel, so the panel and Stop never move.
         val phone by app.phone.state.collectAsState()
         val last = phone.lastStop
@@ -455,7 +454,7 @@ fun TodayScreen(
         }
         Column(
             Modifier.align(Alignment.BottomCenter).zIndex(1f).navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = ControlsLift)
-                .onSizeChanged { controlsPx = it.height },
+                .onSizeChanged { controlsPx = it.height }.sheetOrigin(AskOrigin),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             AnimatedVisibility(ask, enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()) {
@@ -464,7 +463,7 @@ fun TodayScreen(
                     onRate = { r -> if (r != null) app.tracker.rate(last.date, last.id, r) },
                     onMore = {
                         val e = todayDay?.entries?.firstOrNull { it.id == last.id && it.date == last.date }
-                        if (e != null) stopSheet = e
+                        if (e != null) app.tracker.askAbout(e, listOf(AfterStop.Step.DETAILS))
                     },
                     onClose = {
                         app.phone.update { it.copy(lastStop = null) }
@@ -767,7 +766,6 @@ fun TodayScreen(
     fill?.let { g ->
         FillSheet(today, g, s.guesses[g.start]?.path ?: runCatching { GapGuess.guess(today, Gap(g.start, g.end), pastDays)?.path }.getOrNull(), say, onClose = { fill = null }, onDetails = { draft -> fill = null; editing = draft })
     }
-    stopSheet?.let { e -> StopSheet(e, say, onClose = { stopSheet = null }) }
 }
 
 /** Opens the note a day's time lives in, in Obsidian. Says why when it cannot. */

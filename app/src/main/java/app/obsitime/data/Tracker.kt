@@ -1517,7 +1517,7 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     /**
-     * [inApp]: started on the app's own screen, where Today asks "How was it?" in place, so no notification.
+     * [inApp]: started on the app's own screen, where the after-stop sheet asks about the one it ended, so no notification.
      * Tapping the path that already runs does nothing: it would only split it in two.
      */
     suspend fun startNow(path: String, tap: LocalDateTime = LocalDateTime.now(), inApp: Boolean = false) = work {
@@ -1594,8 +1594,14 @@ class Tracker(private val app: ObsiTimeApp) {
         val off = OffClock.current.isOff(e)
         val ask = !off && AfterStop.askRating(e.min, e.rating, store.shared)
         val now = System.currentTimeMillis()
+        // In the app the questions come one at a time in the after-stop sheet ([asking]), for a Stop and a switch alike.
+        if (inApp) {
+            app.phone.update { it.copy(lastStop = null) }
+            val steps = stepsAfter(e)
+            if (steps.isNotEmpty()) askAbout(e, steps)
+            return
+        }
         app.phone.update { it.copy(lastStop = if (ask) LastStop(e.date, e.id, e.shown, e.min, now) else null) }
-        if (inApp) return
         if (ask) {
             TimeNotifications.reflect(app, app.targets, e, app.phone.value.privateLock, nextAfter(e.shown))
             Alarms.set(app, TimeActions.ALARM_WIDGET, now + WidgetState.RATE_MS + 1_000, wake = false)
@@ -1605,6 +1611,28 @@ class Tracker(private val app: ObsiTimeApp) {
             TimeNotifications.askNote(app, app.targets, e.date, e.id, null, app.phone.value.privateLock, nextAfter(e.shown), e.shown)
         }
     }
+
+    /** What the app asks, one step at a time, about an entry that just ended there: the after-stop sheet. */
+    data class Ask(val entry: DayEntry, val steps: List<AfterStop.Step>)
+
+    private val _asking = MutableStateFlow<Ask?>(null)
+
+    /** The after-stop sheet's entry and steps, or null. Set by a Stop or a switch in the app; the app shows it. */
+    val asking: StateFlow<Ask?> = _asking.asStateFlow()
+
+    /** What a Stop or a switch of [e] asks ([AfterStop.steps]). */
+    fun stepsAfter(e: DayEntry): List<AfterStop.Step> =
+        AfterStop.steps(e.min, e.rating, e.note, store.shared, OffClock.current.isOff(e), asksDetails(e))
+
+    /** Opens the after-stop sheet on [e] with [steps]. Details asked here are never asked again. */
+    fun askAbout(e: DayEntry, steps: List<AfterStop.Step>) {
+        if (steps.isEmpty()) return
+        if (AfterStop.Step.DETAILS in steps) markAsked(e.date, e.id)
+        _asking.value = Ask(e, steps)
+    }
+
+    /** The after-stop sheet on [id] closed (or its entry runs again). */
+    fun doneAsking(id: String) = _asking.update { if (it?.entry?.id == id) null else it }
 
     /** The 1×1 widget: stop when this path runs, else start it. */
     fun toggle(path: String) = launch {
@@ -2092,6 +2120,7 @@ class Tracker(private val app: ObsiTimeApp) {
             Alarms.cancel(app, TimeActions.ALARM_NUDGE)
             app.phone.update { it.copy(dismissedId = "", gapSince = 0L, nudgeStep = 0, nudgeSnooze = 0L, lastStop = null) }
             sEdit(e.date, e.id, Edit(clearEnd = true))
+            doneAsking(e.id)
             Buzzer.play(app, Buzz.Event.START)
             refreshNow()
         } else {
@@ -2127,6 +2156,7 @@ class Tracker(private val app: ObsiTimeApp) {
             // A run under a minute was dropped by the start: put it back, still running.
             if (find(oldDate, old.id) != null) sEdit(oldDate, old.id, Edit(clearEnd = true))
             else sAdd(oldDate, old.copy(end = null, device = "", date = "", line = -1), old.id)
+            doneAsking(old.id)
             app.phone.value.lastStop?.takeIf { it.id == old.id }?.let { l ->
                 TimeNotifications.cancelEntry(app, l.date, l.id)
                 app.phone.update { it.copy(lastStop = null) }
