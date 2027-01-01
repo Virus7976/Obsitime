@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.6 (1 Jan 2027)
 
 - The Plan grid zooms. Pinch it, double tap the hours, or use Zoom in and Zoom out in the view menu (Day, 3 days, Week). The time under your fingers stays put, from half size to 8 times, and the phone remembers your zoom. Before, it could not zoom at all.
 - Many switches in one block read well. Each tracked entry shows as at least a thin sliver and never covers the next, names show only when they fit, and short entries close together stack into one group: tap it for the list, and tap one to open it. Entries from two phones at once sit side by side. Before, short entries piled on top of each other.
