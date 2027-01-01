@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import app.obsi.core.time.PathRow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
@@ -181,7 +182,7 @@ fun DayView(
                         }, onBoundary = { l, r, m ->
                             scope.launch {
                                 app.tracker.moveBoundary(d, l, r, m)
-                                say.show("${TimePaths.leafOf(r.shown).ifEmpty { r.shown }} now starts ${TimeDates.hhmm(m)}", "Undo") {
+                                say.show("${TimePaths.leafOf(r.shown).ifEmpty { r.shown }} now starts ${Hm.of(m)}", "Undo") {
                                     scope.launch { app.tracker.moveBoundary(d, l, r, l.until) }
                                 }
                             }
@@ -352,10 +353,10 @@ fun FillSheet(date: String, seg: Seg, guess: String?, say: Say, onClose: () -> U
                 known = s.known, recents = s.recents, rows = s.rows, title = calPick?.title ?: "Event",
                 onBack = { step = null }, onPick = { p, _ -> calPick?.let { fillEvent(it, p) } ?: fillWith(p) },
             ) else if (page == "pick") TimePathPicker(
-                known = s.known, recents = s.recents, rows = s.rows, title = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)}",
+                known = s.known, recents = s.recents, rows = s.rows, title = "${Hm.of(seg.start)}–${Hm.of(seg.end)}",
                 onBack = { step = null }, onPick = { p, _ -> fillWith(p) },
             ) else Column(Modifier.navigationBarsPadding().padding(horizontal = Space.gutter).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                SheetHeader("What were you doing?", subtitle = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)} · ${TimeDates.duration(seg.minutes)}")
+                SheetHeader("What were you doing?", subtitle = "${Hm.of(seg.start)}–${Hm.of(seg.end)} · ${TimeDates.duration(seg.minutes)}")
                 GroupCard {
                     picks.forEach { p ->
                         ListRow(

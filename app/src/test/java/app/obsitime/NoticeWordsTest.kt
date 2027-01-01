@@ -29,7 +29,7 @@ class NoticeWordsTest {
         "so_far" to "1h 10m", "usual" to "50m", "left" to "30m", "target" to "1h", "words" to "at least 1h a day", "streak" to "4",
         "minutes" to "25", "gap" to "40m", "last" to "Email", "untracked" to "2h", "kept" to "1h of 2h", "part" to "evening",
         "why" to "Planned at 14:00", "count" to "2", "list" to "Reading 30m to go, Pushups 5 more", "plannedAt" to "19:00",
-        "goalLeft" to "20m",
+        "goalLeft" to "20m", "long" to "2h",
     )
 
     // ------------------------------------------------------------ The shared picker
@@ -110,6 +110,7 @@ class NoticeWordsTest {
             NoticeWords.FOCUS to setOf("task", "minutes"), NoticeWords.NUDGE to setOf("gap"),
             NoticeWords.NUDGE_PLAN to setOf("task", "gap"), NoticeWords.EVENING to setOf("untracked"),
             NoticeWords.BEHIND to setOf("task", "left", "words"), NoticeWords.BEHIND_MANY to setOf("count", "list"),
+            NoticeWords.BREAK to setOf("long", "task"),
         )
         assertEquals(NoticeWords.ALL.keys, always.keys)
         for ((kind, keys) in always) assertTrue(kind, keys.containsAll(VariedWords.needs(NoticeWords.ALL.getValue(kind).first())))

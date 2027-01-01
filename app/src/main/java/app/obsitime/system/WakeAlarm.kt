@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import android.app.AlarmManager
 import android.app.Notification
@@ -238,7 +239,7 @@ object WakeAlarm {
 
     /** "6:30". */
     fun clock(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime()
-        .let { TimeDates.hhmm(it.hour * 60 + it.minute) }
+        .let { Hm.of(it.hour * 60 + it.minute) }
 
     /** "Alarm at 6:30 for Gym", or "Alarm at 7:00" on a day with no plan. */
     fun title(n: WakeNext): String = "Alarm at ${clock(n.at)}" + (leaf(n.path)?.let { " for $it" } ?: "")
@@ -247,7 +248,7 @@ object WakeAlarm {
     fun line(n: WakeNext, lead: Int): String {
         val day = WakePlan.dayWord(n.date, LocalDate.now())
         val block = leaf(n.path) ?: return "$day, no plan yet"
-        val at = if (n.blockStart >= 0) TimeDates.hhmm(n.blockStart) else ""
+        val at = if (n.blockStart >= 0) Hm.of(n.blockStart) else ""
         return if (lead <= 0) "$day, as $block starts" else "$day, ${TimeDates.duration(lead)} before $block at $at"
     }
 

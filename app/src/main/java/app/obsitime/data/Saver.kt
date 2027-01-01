@@ -38,7 +38,7 @@ object Saver {
         plan.filter { !it.done && it.end > it.start && it.start > nowMin }.minByOrNull { it.start }
 
     /** "Next: Reading at 14:00", or null when nothing is left on the plan. [clock] writes a minute of the day. */
-    fun nextLine(plan: List<WallLayout.Part>, nowMin: Int, clock: (Int) -> String = TimeDates::hhmm): String? =
+    fun nextLine(plan: List<WallLayout.Part>, nowMin: Int, clock: (Int) -> String = { Hm.of(it) }): String? =
         nextBlock(plan, nowMin)?.let { "Next: ${WallLayout.name(it.path)} at ${clock(it.start)}" }
 
     /** A minute of the day as the phone writes it: "14:05" or "2:05". */

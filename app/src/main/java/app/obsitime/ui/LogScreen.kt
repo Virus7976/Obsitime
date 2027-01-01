@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.MinEntry
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,7 +184,7 @@ fun LogScreen(say: Say, initial: LogFilter? = null, onBack: (() -> Unit)? = null
         EntryHoldSheet(e, say, onDismiss = { holdRun = null }, onEdit = { editing = draftOf(it) }, onStopped = { r ->
             when (r) {
                 is StopResult.Ended -> if (app.tracker.asksAfterStop(r.entry)) { app.tracker.markAsked(r.entry.date, r.entry.id); stopSheet = r.entry }
-                is StopResult.Short -> say.show("Under a minute, not kept", "Keep") { app.tracker.keepShort(r.run) }
+                is StopResult.Short -> say.show(MinEntry.words(r.min), "Keep") { app.tracker.keepShort(r.run, r.minutes) }
                 StopResult.NotRunning -> {}
             }
         })

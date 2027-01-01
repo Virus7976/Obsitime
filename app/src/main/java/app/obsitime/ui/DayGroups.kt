@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.PathText
@@ -209,7 +210,7 @@ fun DayStripBar(
             drawLine(handle, Offset(x, h * (if (live) 0.1f else 0.3f)), Offset(x, h * (if (live) 0.9f else 0.7f)), (if (live) 3.dp else 2.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
         if (d != null) {
-            val label = measurer.measure(TimeDates.hhmm(d.second), bubbleStyle)
+            val label = measurer.measure(Hm.of(d.second), bubbleStyle)
             val pad = 6.dp.toPx()
             val bw = label.size.width + pad * 2
             val bh = label.size.height + pad
@@ -405,11 +406,11 @@ fun EntryRow(e: DayEntry, rows: Map<String, PathRow>, live: (() -> String)?, pic
     val face = faceName(e.rating)
     val words = Tags.words(e.note)
     val tags = Tags.inNote(e.note)
-    val time = "${TimeDates.hhmm(e.start)}–${if (e.running) "now" else TimeDates.hhmm(e.until)}"
+    val time = "${Hm.of(e.start)}–${if (e.running) "now" else Hm.of(e.until)}"
     val line = listOfNotNull(time, face, tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" }, words.ifBlank { null }).joinToString(" · ")
     val spoken = listOfNotNull(
         TimePaths.segments(e.shown).joinToString(", "),
-        "${TimeDates.hhmm(e.start)} to ${if (e.running) "now" else TimeDates.hhmm(e.until)}",
+        "${Hm.of(e.start)} to ${if (e.running) "now" else Hm.of(e.until)}",
         face, if (e.running) "running" else null,
         goal?.let { "goal ${it.value}" + if (it.per == "week") " this week" else " that day" },
         if (picked == true) "picked" else null,
@@ -457,7 +458,7 @@ fun GapRow(s: Seg, guess: String?, onFill: () -> Unit, onGuess: (() -> Unit)?) {
         }
         Column(Modifier.weight(1f).padding(start = Space.l, top = 10.dp, bottom = 10.dp)) {
             Text("Untracked", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
-            Text("${TimeDates.hhmm(s.start)}–${TimeDates.hhmm(s.end)}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Text("${Hm.of(s.start)}–${Hm.of(s.end)}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
         if (guess != null && onGuess != null) RowAction("${TimePaths.leafOf(guess)}?", onGuess)
         RowValue(TimeDates.duration(s.minutes))
@@ -475,7 +476,7 @@ fun todayYmd(): String = TimeDates.ymd(LocalDate.now())
  * overnight says so instead of looking like it started this evening.
  */
 fun startedAt(date: String, minute: Int): String {
-    val d = TimeDates.parseYmd(date) ?: return TimeDates.hhmm(minute)
+    val d = TimeDates.parseYmd(date) ?: return Hm.of(minute)
     val days = java.time.temporal.ChronoUnit.DAYS.between(d, LocalDate.now())
     val day = when {
         days <= 0L -> ""
@@ -483,5 +484,5 @@ fun startedAt(date: String, minute: Int): String {
         days < 7L -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " "
         else -> d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + d.dayOfMonth + " "
     }
-    return day + TimeDates.hhmm(minute)
+    return day + Hm.of(minute)
 }

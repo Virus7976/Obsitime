@@ -71,6 +71,8 @@ class ObsiTimeApp : Application(), ObsiHost {
         SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         SharedSettings.source = { settings.value }
         phone = PhoneStore(this)
+        // Times shown follow the phone's 24-hour setting (Hm); read before anything draws one.
+        app.obsitime.data.Hm.sync(this)
         tracker = Tracker(this)
         // The other Obsi apps: what runs now, and their "Track this" and Stop.
         // A cold start (a tag tap, another app asking) reads the vault first, so "nothing runs" is never said before it

@@ -4,9 +4,33 @@ package app.obsitime.data
  * One learned-setup offer: a change the app could make for you, with the evidence already checked. Each kind's
  * evidence function ([CountsFor.evidence], [WeekRules.evidence]) returns one or null; the offer engine (learned
  * setup) picks at most one a day from them. [id] is what `declined-offers` stores (core TimeShared.offerId cleans
- * it), so a "Not now" is never asked again, on this phone or in Hours. [target] is what Yes changes.
+ * it), so a "Not now" is never asked again, on this phone or in Hours. [target] is what Yes changes; a setting
+ * offer ([AwakeDays.evidence], [BreakNudge.evidence], [MinEntry.evidence]) says it with [key]/[value] and [accept].
  */
-data class SetupOffer(val id: String, val kind: String, val text: String, val path: String = "", val target: String = "") {
+data class SetupOffer(
+    val id: String,
+    val kind: String,
+    val text: String,
+    val path: String = "",
+    val target: String = "",
+    /** The shared setting one tap on Yes writes, as the ObsiTime.md key and its value ("min-entry", "2"), when the offer is a setting. */
+    val key: String = "",
+    val value: String = "",
+    /** How many days the evidence rests on. */
+    val days: Int = 0,
+) {
+    /** (TimeSettings field for Tracker.setShared, the settings with this offer taken), or null for an unknown key. */
+    fun accept(s: app.obsi.core.time.TimeSettings): Pair<String, app.obsi.core.time.TimeSettings>? {
+        app.obsi.core.time.TimeShared.AWAKE_KEY_OF.entries.firstOrNull { it.value == key }?.let { (day, _) ->
+            return "awakeDays" to s.copy(awakeDays = AwakeDays.with(s.awakeDays, day, value))
+        }
+        return when (key) {
+            "min-entry" -> value.toIntOrNull()?.takeIf { it in MinEntry.CHOICES }?.let { "minEntry" to s.copy(minEntry = it) }
+            "break-after" -> value.toIntOrNull()?.takeIf { it in BreakNudge.CHOICES }?.let { "breakAfter" to s.copy(breakAfter = it) }
+            else -> null
+        }
+    }
+
     companion object {
         const val COUNTS_FOR = "counts-for"
         const val DAYS_OFF = "days-off"

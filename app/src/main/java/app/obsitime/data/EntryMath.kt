@@ -75,9 +75,9 @@ object EntryMath {
         val o = t.other
         val name = app.obsi.core.time.TimePaths.leafOf(o.shown).ifEmpty { o.shown }
         return when (t) {
-            is Trim.End -> "$name ends at ${TimeDates.hhmm(t.end)}"
-            is Trim.Start -> "$name starts at ${TimeDates.hhmm(t.start)}"
-            is Trim.Remove -> "$name ${TimeDates.hhmm(o.start)}–${TimeDates.hhmm(o.until)} goes"
+            is Trim.End -> "$name ends at ${Hm.of(t.end)}"
+            is Trim.Start -> "$name starts at ${Hm.of(t.start)}"
+            is Trim.Remove -> "$name ${Hm.of(o.start)}–${Hm.of(o.until)} goes"
             is Trim.Cut -> "$name is cut in two around it"
         }
     }

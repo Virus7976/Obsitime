@@ -219,7 +219,7 @@ object GoalNow {
         val startDay = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
         // A week goal that cannot be reached today says nothing rather than a far-off time.
         if (g.per == "week" && t.toLocalDate() != startDay) return null
-        val clock = TimeDates.hhmm(t.hour * 60 + t.minute)
+        val clock = Hm.of(t.hour * 60 + t.minute)
         return if (g.atLeast) "$amount $name at $clock" else "$amount limit at $clock"
     }
 

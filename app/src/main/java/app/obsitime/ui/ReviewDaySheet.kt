@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import app.obsitime.data.Details
 import app.obsi.core.time.DayEntry
 import androidx.compose.material.icons.rounded.EditNote
@@ -243,13 +244,13 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                         val o = offer?.takeIf { TimePaths.keyOf(it.target) == TimePaths.keyOf(p.path) && b.status == DayReview.Status.MISSED }
                         val done = accepted?.takeIf { (a, _) -> TimePaths.keyOf(a.target) == TimePaths.keyOf(p.path) }
                         if (o != null) ListRow(
-                            "${TimeDates.hhmm(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Remove, subtitle = o.text,
+                            "${Hm.of(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Remove, subtitle = o.text,
                             trailing = {
                                 RowAction("Yes", { countIt(o) })
                                 RowAction("Not now", { tracker.declineOffer(o.id) })
                             },
                         ) else if (done != null) ListRow(
-                            "${TimeDates.hhmm(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Check,
+                            "${Hm.of(p.start)} ${leafName(p.path)}", icon = Icons.Rounded.Check,
                             subtitle = "Done. ${leafName(done.first.path)} counts for it now",
                             trailing = {
                                 RowAction("Undo", {
@@ -259,7 +260,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                                 })
                             },
                         ) else ListRow(
-                            "${TimeDates.hhmm(p.start)} ${leafName(p.path)}",
+                            "${Hm.of(p.start)} ${leafName(p.path)}",
                             icon = when (b.status) {
                                 DayReview.Status.KEPT -> Icons.Rounded.Check
                                 DayReview.Status.MOVED -> Icons.Rounded.SwapHoriz
@@ -268,7 +269,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                             },
                             subtitle = when (b.status) {
                                 DayReview.Status.KEPT -> "Kept"
-                                DayReview.Status.MOVED -> "Moved" + (b.movedTo?.let { " to ${TimeDates.hhmm(it)}" } ?: "")
+                                DayReview.Status.MOVED -> "Moved" + (b.movedTo?.let { " to ${Hm.of(it)}" } ?: "")
                                 DayReview.Status.MISSED -> "Missed"
                                 DayReview.Status.AHEAD -> "Still to come"
                             } + if (p.critical) " · critical" else "",
@@ -294,7 +295,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                 GroupCard {
                     filled.forEach { (seg, p, id) ->
                         ListRow(
-                            "Filled with ${leafName(p)}", subtitle = "${TimeDates.hhmm(seg.start)}–${TimeDates.hhmm(seg.end)}", icon = Icons.Rounded.Check,
+                            "Filled with ${leafName(p)}", subtitle = "${Hm.of(seg.start)}–${Hm.of(seg.end)}", icon = Icons.Rounded.Check,
                             trailing = {
                                 RowAction("Undo", {
                                     filled.removeAll { it.third == id }
@@ -321,7 +322,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                         bare.forEach { e ->
                             val usual = s.usualTag(e.shown)
                             ListRow(
-                                "${TimeDates.hhmm(e.start)} ${leafName(e.shown)}", icon = Icons.Rounded.EditNote,
+                                "${Hm.of(e.start)} ${leafName(e.shown)}", icon = Icons.Rounded.EditNote,
                                 subtitle = TimeDates.duration(e.min) + (usual?.let { " · usually #$it" } ?: ""),
                                 onClick = { detailsFor = e },
                                 trailing = { RowAction("Skip", { tracker.markAsked(e.date.ifEmpty { date }, e.id, skipped = true) }) },
@@ -444,6 +445,7 @@ fun ReviewDayRow(modifier: Modifier = Modifier) {
 fun ReviewDaySettingRows() {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val phone by app.phone.state.collectAsState()
+    // A hint of what to type, so 24-hour like the value itself.
     val shared = TimeDates.hhmm(DayNote.rateMinute(phone.cachedShared))
     TextRow("Evening notice at", phone.reviewAt, shared, subtitle = "Empty uses Rate the day from Hours") { v ->
         val t = if (v.isBlank()) "" else SettingChoices.clockOrNull(v) ?: return@TextRow

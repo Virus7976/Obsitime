@@ -1,5 +1,6 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.Hm
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -232,7 +233,7 @@ class SaverView(context: Context) : View(context) {
         val model = WallSource.model(s)
         val colour = WallSource.colourer(context, s, bg)
         val show = WallLayout.Show(plan = true, running = true, name = true, alpha = 0.62f)
-        val next = Saver.nextLine(model.plan, model.nowMin) { Saver.clock(it, h24) }
+        val next = Saver.nextLine(model.plan, model.nowMin) { Hm.of(it, h24) }
         val ring: WallLayout.Ring
         val textX: Float
         val clockY: Float

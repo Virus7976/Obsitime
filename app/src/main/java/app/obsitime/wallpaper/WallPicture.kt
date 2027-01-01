@@ -1,5 +1,6 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.Hm
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -157,7 +158,7 @@ object WallPicture {
         val model = WallSource.model(s)
         val show = WallLayout.show(p.wallPlan, p.wallRunning, p.wallDimLock, p.privateLock, lock)
         // A still picture says when the task started, so it is never out of date between refreshes.
-        val since = s.running?.let { "Since ${TimeDates.hhmm(it.start)}" }
+        val since = s.running?.let { "Since ${Hm.of(it.start)}" }
         val key = WallPick.key(model.copy(nowMin = 0, runningMin = 0), show, p.wallStyle, bg, p.wallSize, p.wallPos, w, h, sw, sh, lock, since, nowMin = model.nowMin)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)

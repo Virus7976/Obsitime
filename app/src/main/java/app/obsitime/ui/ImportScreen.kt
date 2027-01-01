@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -214,7 +215,7 @@ fun ImportScreen(say: Say, onBack: () -> Unit) {
                 result.entries.take(5).forEach { im ->
                     val e = im.entry
                     val end = e.end ?: e.start
-                    ListRow(e.path, subtitle = e.note.takeIf { it.isNotBlank() }, value = "${im.date.substring(5)}  ${TimeDates.hhmm(e.start)}–${TimeDates.hhmm(end)}${if (end >= TimeDates.DAY) "+1" else ""}")
+                    ListRow(e.path, subtitle = e.note.takeIf { it.isNotBlank() }, value = "${im.date.substring(5)}  ${Hm.of(e.start)}–${Hm.of(end)}${if (end >= TimeDates.DAY) "+1" else ""}")
                 }
             } else Caption("Nothing to import with these columns yet.")
 

@@ -242,6 +242,16 @@ data class PhoneSettings(
     val offerDate: String = "",
     val offerId: String = "",
     val offerShows: Int = 0,
+    /** Break reminders ([BreakNudge]): the stretch (its start, ms) the "2h without a break" line was shown for. */
+    val breakShownFor: Long = 0L,
+    /** Snooze 15 on the break line: quiet until then, ms. */
+    val breakSnooze: Long = 0L,
+    /** The break line is on the running card now. */
+    val breakShowing: Boolean = false,
+    /** The words of that line, picked when it came, so it reads the same each time the card redraws. */
+    val breakText: String = "",
+    /** Dates of very short entries you deleted or did not keep (last 60), for the "Shortest entry" setup tip ([MinEntry]). */
+    val shortGone: List<String> = emptyList(),
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import app.obsitime.data.Plan
 import android.app.Notification
 import android.app.NotificationManager
@@ -65,8 +66,8 @@ object UsualNudge {
         val goalLeft = runCatching { GoalNow.forPath(slot.path, s.rows, s.today, null) }.getOrNull()?.takeIf { it.atLeast && !it.reached && it.per == "day" }
         val vars = buildMap {
             put("task", Notices.leaf(slot.path))
-            put("at", TimeDates.hhmm(slot.minute))
-            block?.let { put("until", TimeDates.hhmm(it.end)) }
+            put("at", Hm.of(slot.minute))
+            block?.let { put("until", Hm.of(it.end)) }
             put("part", NoticeWords.partOf(minute))
             put("why", UsualTimes.why(slot, date))
             PlanNotice.keptSoFar(s.plan, s.today, minute)?.let { put("kept", it) }

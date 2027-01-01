@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -118,12 +119,12 @@ private fun RingScreen(onGone: () -> Unit) {
     ) {
         Spacer(Modifier.height(24.dp))
         Text(
-            TimeDates.hhmm(now.hour * 60 + now.minute), style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, fontWeight = FontWeight.Light),
-            modifier = Modifier.semantics { contentDescription = "It's ${TimeDates.hhmm(now.hour * 60 + now.minute)}" },
+            Hm.of(now.hour * 60 + now.minute), style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, fontWeight = FontWeight.Light),
+            modifier = Modifier.semantics { contentDescription = "It's ${Hm.of(now.hour * 60 + now.minute)}" },
         )
         val block = WakeAlarm.leaf(r.path)
         Text(
-            if (block != null && r.blockStart >= 0) "$block at ${TimeDates.hhmm(r.blockStart)}" else "Time to get up",
+            if (block != null && r.blockStart >= 0) "$block at ${Hm.of(r.blockStart)}" else "Time to get up",
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
         )
         if (r.test) Text("Test ring. It stops on its own in a minute.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)

@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.MinEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,6 +78,9 @@ fun StorageScreen(say: Say, onBack: () -> Unit) {
                     if (s.storage == StorageMode.Month) TextRow("File name", s.monthName, "YYYY-MM") { v -> set("monthName") { it.copy(monthName = v.ifEmpty { "YYYY-MM" }) } }
                     else TextRow("File name", s.yearName, "YYYY") { v -> set("yearName") { it.copy(yearName = v.ifEmpty { "YYYY" }) } }
                 }
+                // core min-entry: a stop shorter than this is a mis-tap and is not kept (Keep on the stop undoes it).
+                ChoiceRow("Shortest entry to keep", MinEntry.ROWS, MinEntry.of(s).toString(),
+                    subtitle = "Shorter stops are not kept, with Keep to undo") { v -> set("minEntry") { it.copy(minEntry = v.toInt()) } }
             }
 
             if (s.storage == StorageMode.DailyNote) Section("Daily notes", footer = "Empty fields use Obsidian's own daily note settings" + when (daily.source) {

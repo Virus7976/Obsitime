@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -81,7 +82,7 @@ object Notices {
         val block = PlanNotice.holding(plan, minute)
         val gap = TimeDates.duration(minutes)
         val vars = mapOf("gap" to gap, "part" to NoticeWords.partOf(minute), "last" to last?.let(::leaf).orEmpty()) +
-            (block?.let { mapOf("task" to leaf(it.path), "until" to TimeDates.hhmm(it.end)) } ?: emptyMap())
+            (block?.let { mapOf("task" to leaf(it.path), "until" to Hm.of(it.end)) } ?: emptyMap())
         val words = if (block != null) say(app, NoticeWords.NUDGE_PLAN, vars, Phrase("Planned now: ${leaf(block.path)}", "Nothing tracked for $gap"))
         else say(app, NoticeWords.NUDGE, vars, Phrase("Nothing tracked for $gap", "What are you doing?"))
         // Start the best pick (the plan's block when there is one), Switch for anything else, Not now for an hour.

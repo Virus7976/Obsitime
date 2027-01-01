@@ -1,5 +1,6 @@
 package app.obsitime.system
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import android.app.Notification
 import android.app.PendingIntent
@@ -151,7 +152,7 @@ class WakeRingService : Service() {
         val repost = PendingIntent.getService(this, 7332, Intent(this, WakeRingService::class.java).setAction(REPOST), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val p = app().phone.value
         val block = WakeAlarm.leaf(r.path)
-        val title = if (block != null && r.blockStart >= 0) "$block at ${TimeDates.hhmm(r.blockStart)}" else "Time to get up"
+        val title = if (block != null && r.blockStart >= 0) "$block at ${Hm.of(r.blockStart)}" else "Time to get up"
         val mission = WakeMission.effective(p.wakeMission, p.wakeCode)
         val text = when (mission) {
             WakeMission.CODE -> "Scan your code to stop it"

@@ -23,6 +23,7 @@ object NoticeWords {
     const val EVENING = "evening"
     const val BEHIND = "behind"
     const val BEHIND_MANY = "behind-many"
+    const val BREAK = "break"
 
     /** A planned block starts and nothing runs. */
     val planStart = listOf(
@@ -214,11 +215,24 @@ object NoticeWords {
         Phrase("{count} to go", "{list}"),
     )
 
+    /** Break reminders: the one line on the running card after {long} with no gap ([BreakNudge]). */
+    val breakLine = listOf(
+        Phrase("{long} without a break"),
+        Phrase("{long} on the go. Time for a break?"),
+        Phrase("{long} straight. Stretch your legs?"),
+        Phrase("No break for {long}"),
+        Phrase("{long} in a row. A short break helps."),
+        Phrase("Still going after {long}. Break?"),
+        Phrase("{long} of {task}. Rest your eyes?"),
+        Phrase("{long} nonstop. Ten minutes off?"),
+        Phrase("Break time? {long} without one"),
+    )
+
     /** Every pool by kind, for tests and the debug samples. */
     val ALL: Map<String, List<Phrase>> = mapOf(
         PLAN_START to planStart, PLAN_SWITCH to planSwitch, PLAN_END to planEnd, PLAN_END_LAST to planEndLast,
         USUAL to usual, LEFT to left, GOAL to goal, LIMIT to limit, FOCUS to focus, NUDGE to nudge,
-        NUDGE_PLAN to nudgePlan, EVENING to evening, BEHIND to behind, BEHIND_MANY to behindMany,
+        NUDGE_PLAN to nudgePlan, EVENING to evening, BEHIND to behind, BEHIND_MANY to behindMany, BREAK to breakLine,
     )
 
     /**

@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import app.obsitime.data.OffClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -179,7 +180,7 @@ private fun slotHeight(slot: Int, fontScale: Float = 1f): Dp =
     (when (slot) { 15 -> 30.dp; 60 -> 60.dp; else -> 44.dp }) * fontScale.coerceIn(1f, 1.5f)
 
 /** "09:00 – 10:30". */
-private fun span(p: Plan.Item) = "${TimeDates.hhmm(p.start)} – ${TimeDates.hhmm(p.end)}"
+private fun span(p: Plan.Item) = "${Hm.of(p.start)} – ${Hm.of(p.end)}"
 
 private fun leaf(path: String) = TimePaths.leafOf(path).ifEmpty { path }
 
@@ -468,7 +469,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
             "earlier", "later" -> {
                 val st = (p.start + if (a == "later") slot else -slot).coerceIn(0, DAY - len)
                 if (st != p.start) {
-                    change(d, PlanGrid.replaced(list, p, p.copy(start = st, end = st + len)), "Moved to ${TimeDates.hhmm(st)}")
+                    change(d, PlanGrid.replaced(list, p, p.copy(start = st, end = st + len)), "Moved to ${Hm.of(st)}")
                     if (selected != null) selected = Sel(d, st)
                 }
             }
@@ -502,7 +503,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                 if (!canCreate(g.to)) { tooFar(); return }
                 changeAll(
                     PlanGrid.moveAcross(plans, g.from, g.to, g.item, g.start),
-                    if (g.to == g.from) "Moved to ${TimeDates.hhmm(g.start)}" else "Moved to ${dayWords(g.to, today)} ${TimeDates.hhmm(g.start)}",
+                    if (g.to == g.from) "Moved to ${Hm.of(g.start)}" else "Moved to ${dayWords(g.to, today)} ${Hm.of(g.start)}",
                 )
                 selected = Sel(g.to, g.start)
                 Haptics.start(view0)
@@ -749,7 +750,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
 
     pick?.let { k ->
         PathPickerSheet(
-            title = "Plan ${if (k.date == today) "" else dayWords(k.date, today) + " "}${TimeDates.hhmm(k.start)} – ${TimeDates.hhmm(minOf(DAY, k.start + k.len))}",
+            title = "Plan ${if (k.date == today) "" else dayWords(k.date, today) + " "}${Hm.of(k.start)} – ${Hm.of(minOf(DAY, k.start + k.len))}",
             known = s.known,
             recents = remember(s.recents, usual, k) {
                 // Goals the plan does not cover yet first, then what you usually do from about then, then the recents.
@@ -764,7 +765,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                 val list = plans[k.date].orEmpty()
                 // Never joins the block before it, even one of the same path: a new block stays its own block.
                 val next = PlanGrid.created(list, clean, k.start, k.len)
-                change(k.date, next, "Planned ${leaf(clean)} at ${TimeDates.hhmm(k.start)}")
+                change(k.date, next, "Planned ${leaf(clean)} at ${Hm.of(k.start)}")
                 Haptics.start(view0)
                 // The new block is held: drag its handles to change its length, or use its bar.
                 selected = Sel(k.date, k.start)
@@ -805,7 +806,7 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                 onStartAt = { m ->
                     val len = p.end - p.start
                     val start = m.coerceIn(0, DAY - 5)
-                    change(d, PlanGrid.replaced(list, p, p.copy(start = start, end = start + len)), "Moved to ${TimeDates.hhmm(start)}")
+                    change(d, PlanGrid.replaced(list, p, p.copy(start = start, end = start + len)), "Moved to ${Hm.of(start)}")
                 },
                 onLength = { len -> change(d, PlanGrid.replaced(list, p, p.copy(end = p.start + len)), "${leaf(p.path)} for ${TimeDates.duration(len)}") },
                 onDuplicate = { open = null; act(d, p, "duplicate") },
@@ -1045,7 +1046,7 @@ private fun PlanGridView(
         ) {
             // The hours down the left.
             for (m in slots) if (m % 60 == 0) Text(
-                TimeDates.hhmm(m),
+                Hm.short(m),
                 Modifier.width(HourGutter).offset(y = y(m) - 8.dp),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
             )
@@ -1082,8 +1083,8 @@ private fun PlanGridView(
                         if (!covered) Box(
                             Modifier.offset(x = x, y = y(m)).width(planW).height(slotH).clip(RoundedCornerShape(Radius.thumb))
                                 .onFocusChanged { onFocus(Sel(d, m), it.isFocused) }
-                                .clickable(onClickLabel = "Plan ${TimeDates.hhmm(m)}") { onSlot(d, m) }
-                                .semantics { contentDescription = "${TimeDates.hhmm(m)}, free. Hold and drag to plan a longer block" },
+                                .clickable(onClickLabel = "Plan ${Hm.of(m)}") { onSlot(d, m) }
+                                .semantics { contentDescription = "${Hm.of(m)}, free. Hold and drag to plan a longer block" },
                         )
                         // The blocks that start in this slot, right after it, so the keyboard meets them in time order.
                         for (p in plan.filter { it.start >= m && it.start < m + slot }) {
@@ -1117,7 +1118,7 @@ private fun PlanGridView(
                             .border(2.dp, scheme.primary, RoundedCornerShape(Radius.thumb)).padding(horizontal = Space.s, vertical = 2.dp),
                     ) {
                         Text(
-                            if (dayView) "New block · ${TimeDates.hhmm(g.start)} – ${TimeDates.hhmm(g.end)} · ${TimeDates.duration(g.end - g.start)}" else TimeDates.hhmm(g.start),
+                            if (dayView) "New block · ${Hm.of(g.start)} – ${Hm.of(g.end)} · ${TimeDates.duration(g.end - g.start)}" else Hm.of(g.start),
                             style = MaterialTheme.typography.labelMedium, color = scheme.primary, maxLines = 2,
                         )
                     }
@@ -1200,7 +1201,7 @@ private fun TrackedBlock(e: DayEntry, rows: Map<String, PathRow>, modifier: Modi
     val has = Details.has(e.note)
     val words = Tags.words(e.note).ifBlank { Tags.inNote(e.note).joinToString(" ") { "#$it" } }
     val shape = RoundedCornerShape(Radius.thumb)
-    val said = "Tracked ${leaf(e.shown)}, ${TimeDates.hhmm(e.start)} to ${if (e.running) "now" else TimeDates.hhmm(e.until)}" +
+    val said = "Tracked ${leaf(e.shown)}, ${Hm.of(e.start)} to ${if (e.running) "now" else Hm.of(e.until)}" +
         if (has) ", $words" else ", no details"
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier.clip(shape).background(colour.copy(alpha = if (e.running) 0.55f else 0.4f).compositeOver(scheme.surfaceContainer))
@@ -1463,7 +1464,7 @@ private fun PlanBlock(
                     if (len > 30) Row(verticalAlignment = Alignment.CenterVertically) {
                         if (alarm != null) AlarmMark(10.dp)
                         Text(
-                            TimeDates.hhmm(p.start), maxLines = 1,
+                            Hm.of(p.start), maxLines = 1,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
                         )
                     } else if (alarm != null) AlarmMark(10.dp)
@@ -1475,7 +1476,7 @@ private fun PlanBlock(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (alarm != null) AlarmMark(14.dp)
                             Text(
-                                "${leaf(p.path)} · ${TimeDates.hhmm(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                "${leaf(p.path)} · ${Hm.of(p.start)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall, color = if (p.done) scheme.onSurfaceVariant else scheme.onSurface,
                             )
                         }
@@ -1539,7 +1540,7 @@ private fun BlockSheet(
             if (canStart) HoldTile("Start", Icons.Rounded.PlayArrow, run = onStart) else null,
         ),
         rows = listOf(
-            HoldRow("Start time", Icons.Rounded.Schedule, value = TimeDates.hhmm(p.start), step = "start"),
+            HoldRow("Start time", Icons.Rounded.Schedule, value = Hm.of(p.start), step = "start"),
             HoldRow("Length", Icons.Rounded.Timelapse, value = TimeDates.duration(len), step = "length"),
             HoldRow("Change path", Icons.Rounded.Edit, run = onPath),
             HoldRow("Copy after it", Icons.Rounded.ContentCopy, run = onDuplicate),
@@ -1554,7 +1555,7 @@ private fun BlockSheet(
                     GroupCard {
                         (PlanGrid.LENGTHS + listOf(150, 180, 240) + len).distinct().sorted().forEach { l ->
                             ListRow(
-                                TimeDates.duration(l), value = "until ${TimeDates.hhmm(p.start + l)}",
+                                TimeDates.duration(l), value = "until ${Hm.of(p.start + l)}",
                                 trailing = if (l == len) { { Icon(Icons.Rounded.Check, "Now", tint = MaterialTheme.colorScheme.primary) } } else null,
                                 onClick = { onLength(l); close() },
                             )
@@ -1591,8 +1592,8 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
                 subtitle = when {
                     at == null && s.plan.all { it.done } -> "Every block ticked. Tap to plan more"
                     at == null -> "Nothing more planned. Tap to add more"
-                    at.second -> "Now ${leaf(at.first.path)} until ${TimeDates.hhmm(at.first.end)}"
-                    else -> "Next ${TimeDates.hhmm(at.first.start)} ${leaf(at.first.path)}"
+                    at.second -> "Now ${leaf(at.first.path)} until ${Hm.of(at.first.end)}"
+                    else -> "Next ${Hm.of(at.first.start)} ${leaf(at.first.path)}"
                 },
                 icon = Icons.Rounded.Schedule,
                 value = if (sc.done > 0) "${sc.percent}% kept" else TimeDates.duration(sc.planned),

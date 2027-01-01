@@ -1,5 +1,6 @@
 package app.obsitime.ui
 
+import app.obsitime.data.Hm
 import androidx.compose.material.icons.rounded.Today
 import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPickPanel
@@ -151,12 +152,12 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                 }
                 "split" -> ClockStep(
                     "Split at", EntryMath.middle(start, end ?: start), onBack = { step = null }, saveLabel = "Split",
-                    caption = "${TimeDates.hhmm(start)}–${TimeDates.hhmm(end ?: start)}",
+                    caption = "${Hm.of(start)}–${Hm.of(end ?: start)}",
                 ) { m, _ ->
                     val e = src
                     val at = e?.let { EntryMath.splitAt(start, end ?: it.until, m) }
                     if (e == null || at == null) say.show("Pick a time inside the entry") else {
-                        app.tracker.split(draft.date, e, at); onClose(); say.show("Split at ${TimeDates.hhmm(m)}")
+                        app.tracker.split(draft.date, e, at); onClose(); say.show("Split at ${Hm.of(m)}")
                     }
                 }
                 "day" -> {
@@ -200,16 +201,16 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         val snapFrom = snap.from
                         val snapTo = snap.to
                         ListRow(
-                            "From", value = TimeDates.hhmm(start), icon = Icons.Rounded.Schedule, onClick = { step = "start" },
-                            subtitle = snapFrom?.let { "Previous ended ${TimeDates.hhmm(it)}" },
-                            trailing = if (snapFrom != null) ({ RowAction("Use ${TimeDates.hhmm(snapFrom)}", { start = snapFrom }) }) else null,
+                            "From", value = Hm.of(start), icon = Icons.Rounded.Schedule, onClick = { step = "start" },
+                            subtitle = snapFrom?.let { "Previous ended ${Hm.of(it)}" },
+                            trailing = if (snapFrom != null) ({ RowAction("Use ${Hm.of(snapFrom)}", { start = snapFrom }) }) else null,
                         )
                         if (running) ListRow("To", value = "Running", icon = Icons.Rounded.Timer)
                         else ListRow(
-                            "To", value = end?.let { TimeDates.hhmm(it) + if (EntryMath.isNextDay(it)) " +1 day" else "" } ?: "Pick a time",
+                            "To", value = end?.let { Hm.of(it) + if (EntryMath.isNextDay(it)) " +1 day" else "" } ?: "Pick a time",
                             icon = Icons.Rounded.Schedule, onClick = { step = "end" },
-                            subtitle = snapTo?.let { "Next starts ${TimeDates.hhmm(it)}" },
-                            trailing = if (snapTo != null) ({ RowAction("Use ${TimeDates.hhmm(snapTo)}", { end = snapTo }) }) else null,
+                            subtitle = snapTo?.let { "Next starts ${Hm.of(it)}" },
+                            trailing = if (snapTo != null) ({ RowAction("Use ${Hm.of(snapTo)}", { end = snapTo }) }) else null,
                         )
                     }
                     if (trims.isNotEmpty()) NoticeCard("Saving changes other entries: " + trims.joinToString("; ") { EntryMath.words(it) } + ".")
