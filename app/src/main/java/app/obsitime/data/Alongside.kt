@@ -24,8 +24,12 @@ object Alongside {
     /** One alongside run: its path, its calendar date and minute, and when it started (ms) for the live count. */
     data class Run(val path: String, val date: String, val start: Int, val startMs: Long)
 
-    /** A finished alongside run waiting to be written: [date] and [start]..[end] as the notes store them. */
-    data class Done(val path: String, val date: String, val start: Int, val end: Int)
+    /**
+     * A finished alongside run waiting to be written: [date] and [start]..[end] as the notes store them. [id] is the
+     * entry id it is written with, fixed when it stops, so a write cut short by the app being killed is never
+     * written twice (an entry with that id already there means it went in).
+     */
+    data class Done(val path: String, val date: String, val start: Int, val end: Int, val id: String = "")
 
     /** True when [path], or a path it sits under, runs alongside. */
     fun isOn(path: String, rows: Map<String, PathRow>): Boolean =
@@ -47,11 +51,13 @@ object Alongside {
         if (p.size != 4 || p[0].isBlank() || TimeDates.parseYmd(p[1]) == null) null else Run(p[0], p[1], p[2].toInt(), p[3].toLong())
     }.getOrNull()
 
-    fun encodeDone(d: Done): String = listOf(d.path, d.date, d.start.toString(), d.end.toString()).joinToString(SEP)
+    fun encodeDone(d: Done): String =
+        (listOf(d.path, d.date, d.start.toString(), d.end.toString()) + listOfNotNull(d.id.ifBlank { null })).joinToString(SEP)
 
     fun decodeDone(s: String): Done? = runCatching {
         val p = s.split(SEP)
-        if (p.size != 4 || p[0].isBlank() || TimeDates.parseYmd(p[1]) == null) null else Done(p[0], p[1], p[2].toInt(), p[3].toInt()).takeIf { it.end > it.start }
+        if (p.size !in 4..5 || p[0].isBlank() || TimeDates.parseYmd(p[1]) == null) null
+        else Done(p[0], p[1], p[2].toInt(), p[3].toInt(), p.getOrNull(4).orEmpty()).takeIf { it.end > it.start }
     }.getOrNull()
 
     fun runs(list: List<String>): List<Run> = list.mapNotNull(::decodeRun)
@@ -72,6 +78,19 @@ object Alongside {
         val length = end - run.start
         if (length < 1 || MinEntry.drops(length, min)) return null
         return Done(run.path, run.date, run.start, end)
+    }
+
+    /**
+     * Stopping [path] on the phone's lists in one step, so the app killed in between never loses the run: the
+     * [runs] without it, the [dones] with its finished entry (given [id]) when long enough to keep, and that entry.
+     * Nothing changes when [path] does not run.
+     */
+    fun stopIn(runs: List<String>, dones: List<String>, path: String, date: String, minute: Int, min: Int, id: String): Triple<List<String>, List<String>, Done?> {
+        val r = find(runs(runs), path) ?: return Triple(runs, dones, null)
+        val key = TimePaths.keyOf(r.path)
+        val left = runs.filter { s -> decodeRun(s)?.let { TimePaths.keyOf(it.path) != key } ?: false }
+        val d = stop(r, date, minute, min)?.copy(id = id)
+        return Triple(left, if (d == null) dones else dones + encodeDone(d), d)
     }
 
     /** Minutes [run] has run at calendar [date]/[minute]. */

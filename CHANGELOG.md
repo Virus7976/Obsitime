@@ -2,6 +2,13 @@
 
 ## Next version (unreleased)
 
+- Two phones on one vault keep their own settings backup: Phone settings.json holds one entry per phone, so one phone never writes over the other's. A new phone is offered the newest one.
+- A daily task you untick after tracked time ticked it stays unticked for the day, even after the app restarts or when you untick it in Obsidian.
+- With Day starts at set, editing or adding an entry in the small hours no longer trims an entry of the next date that only shares the clock time, and a new entry at 01:30 goes in the right night.
+- An alongside path stopped just as the app is closed is never lost or written twice.
+- Reports: an area that is also a path (Work and Work/Acme) shows the money for the whole area.
+- Off the clock travels in Export everything and merges on import.
+- No goal reminder on a day off.
 - Setup tips: one engine for every offer. The pyramid offers (a habit as a daily task, your lowest week as a minimum), "Start your day at 04:00?" and "Let it run alongside?" now follow the same rules as the rest: one a day at most, quiet at first, backing off after a No. A path page shows at most one.
 - Tracking late most nights now gives one offer, "You track until 00:50 most nights. Remind until 01:30?", instead of one for each weekday. A weekday rule waits until five of that weekday were tracked, so a rotating shift is not mistaken for one. A daily task is offered only for a habit you keep on most days of three weeks. Only No for two months and tips rest.
 - ObsiTime and Hours never both offer on the same day.

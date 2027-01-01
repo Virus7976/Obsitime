@@ -1,6 +1,7 @@
 package app.obsitime.data
 
 import app.obsi.core.time.TimeOffClock
+import app.obsi.core.time.TimeLine
 import app.obsitime.notify.shared.Phrase
 import app.obsitime.system.WakeRingService
 import app.obsitime.system.WakeAlarm
@@ -833,8 +834,6 @@ class Tracker(private val app: ObsiTimeApp) {
 
     /** How the vault writes tasks, from the Tasks plugin's settings (read at each [load]). */
     @Volatile private var taskFormat = TaskFormat.EMOJI
-    /** Tasks with `⏱` that you unticked by hand today, by key, so the tracked time does not tick them again. */
-    @Volatile private var untickedAuto: Pair<String, Set<String>> = "" to emptySet()
     /** Yesterday's one thing and Try next, read once a day: (today, one thing, first improve line). */
     @Volatile private var yesterdayRead: Triple<String, OneThing, String>? = null
 
@@ -842,7 +841,11 @@ class Tracker(private val app: ObsiTimeApp) {
 
     private fun isOff(d: LocalDate): Boolean = sharedNow().isDayOff(d)
 
-    private fun unticked(date: String): Set<String> = untickedAuto.takeIf { it.first == date }?.second.orEmpty()
+    /**
+     * Tasks with `⏱` that tracked time must not tick on [date]: unticked by hand, or ticked by it once already
+     * ([Pyramid.held], kept on the phone so a restart never ticks again what you unticked).
+     */
+    private fun unticked(date: String): Set<String> = Pyramid.held(app.phone.value.autoHeld, date)
 
     /** Today's tasks as [noteText] has them. */
     private fun tasksIn(date: String, noteText: String?, tasks: List<DailyTask>, day: Day?): List<Pyramid.TodayTask> {
@@ -894,10 +897,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val due = DailyTasks.dueOn(tasks, d, ::isOff)
         val k = DailyTasks.key(task.name)
         // An untick of a task done by tracked time stays unticked today.
-        if (task.minutes > 0) {
-            val was = unticked(date)
-            untickedAuto = date to (if (op == TaskOp.Untick) was + k else was - k)
-        }
+        if (task.minutes > 0 && op == TaskOp.Untick) app.phone.update { it.copy(autoHeld = Pyramid.hold(it.autoHeld, date, listOf(k))) }
         val path = dailyOrThrow(date)
         noteEdit.edit(path, TaskBlock::onlyTaskLinesChanged) { t -> TaskBlock.apply(t, task, op, d, taskFormat, due) }
         io.clear()
@@ -918,8 +918,15 @@ class Tracker(private val app: ObsiTimeApp) {
             if (io.readOrNull(path) == null) return
             val d = TimeDates.parseYmd(date) ?: return
             val day = _state.value.today?.takeIf { it.date == date }
-            noteEdit.edit(path, TaskBlock::onlyTaskLinesChanged) { t -> Pyramid.writeAlong(t, tasksIn(date, t, tasks, day), d, taskFormat) }
+            var ticked: List<String> = emptyList()
+            noteEdit.edit(path, TaskBlock::onlyTaskLinesChanged) { t ->
+                val list = tasksIn(date, t, tasks, day)
+                ticked = list.filter { it.auto }.map { it.key }
+                Pyramid.writeAlong(t, list, d, taskFormat)
+            }
             io.clear()
+            // Ticked by tracked time once: if it is open later, you unticked it, so it is never ticked again today.
+            if (ticked.isNotEmpty()) app.phone.update { it.copy(autoHeld = Pyramid.hold(it.autoHeld, date, ticked)) }
         }
     }
 
@@ -1442,26 +1449,35 @@ class Tracker(private val app: ObsiTimeApp) {
     }
 
     private fun alongStop(path: String, at: LocalDateTime): Alongside.Done? {
-        val r = Alongside.find(Alongside.runs(app.phone.value.alongRuns), path) ?: return null
-        val key = TimePaths.keyOf(r.path)
-        app.phone.update { p -> p.copy(alongRuns = p.alongRuns.filter { s -> Alongside.decodeRun(s)?.let { TimePaths.keyOf(it.path) != key } ?: false }) }
+        if (Alongside.find(Alongside.runs(app.phone.value.alongRuns), path) == null) return null
+        // The run leaves and its entry joins the waiting list in one write: killed in between, nothing is lost.
+        var d: Alongside.Done? = null
+        val id = TimeLine.newId()
+        app.phone.update { p ->
+            val (runs, dones, got) = Alongside.stopIn(p.alongRuns, p.alongDone, path, TimeDates.ymd(at), TimeDates.minuteOf(at), MinEntry.of(store.shared), id)
+            d = got
+            p.copy(alongRuns = runs, alongDone = dones)
+        }
         Buzzer.play(app, Buzz.Event.STOP)
-        val d = Alongside.stop(r, TimeDates.ymd(at), TimeDates.minuteOf(at), MinEntry.of(store.shared)) ?: return null
-        app.phone.update { it.copy(alongDone = it.alongDone + Alongside.encodeDone(d)) }
         flushAlong()
         return d
     }
 
-    /** Writes the finished alongside runs that no open entry in the log would be cut by; the rest wait. */
+    /**
+     * Writes the finished alongside runs that no open entry in the log would be cut by; the rest wait. Each leaves
+     * the list as soon as it is in; one whose id is already in its note went in before the app was stopped.
+     */
     private fun flushAlong() {
         val waiting = app.phone.value.alongDone
         if (waiting.isEmpty()) return
         val run = runCatching { store.running() }.getOrNull()
-        val left = waiting.filter { s ->
-            val d = Alongside.decodeDone(s) ?: return@filter false
-            !(Alongside.writable(d, run?.date, run?.start) && runCatching { sAdd(d.date, Entry("", d.start, d.end, d.path, null, "")) }.isSuccess)
+        for (s in waiting) {
+            val d = Alongside.decodeDone(s)
+            val written = d == null || (Alongside.writable(d, run?.date, run?.start) && runCatching {
+                if (d.id.isEmpty() || find(d.date, d.id) == null) sAdd(d.date, Entry("", d.start, d.end, d.path, null, ""), d.id)
+            }.isSuccess)
+            if (written) app.phone.update { p -> p.copy(alongDone = p.alongDone - s) }
         }
-        app.phone.update { it.copy(alongDone = left) }
     }
 
     /** Today as you see it (Day starts at): with a 04:00 start, 01:30 is still yesterday. */

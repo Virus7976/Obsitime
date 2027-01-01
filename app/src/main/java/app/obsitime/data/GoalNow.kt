@@ -206,7 +206,7 @@ object GoalNow {
         val key = TimePaths.keyOf(at)
         val todayOthers = day.entries.filter { it.id != run.id && TimePaths.isUnder(it.shown, at) && (offClock.isOff(at) || !offClock.isOff(it)) }.sumOf { it.min }
         val others = when (g.per) {
-            "day" -> if (g.countsOn(day.date)) todayOthers else return null
+            "day" -> if (g.countsOn(day.date) && !WeekRules.current.isOff(day.date)) todayOthers else return null
             "week" -> (week ?: return null).filter { it.date < day.date }.sumOf { it.rolled[key] ?: 0 } + todayOthers
             else -> return null
         }

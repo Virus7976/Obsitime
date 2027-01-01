@@ -32,6 +32,44 @@ class DayStartTest {
     @Before fun h24() { Hm.h24 = true; DayStart.current = 0 }
     @After fun reset() { DayStart.current = 0 }
 
+    @Test fun anEditNeverTrimsAnEntryOfAnotherDateAtTheSameClockTime() {
+        // Day starts at 04:00. The logical day d2 holds d3's 01:00-02:00 (its small hours). Editing d2's own
+        // 01:00-01:30 entry (it belongs to d1 as you see it) must not touch d3's entry, though both read 01:00.
+        val cal = days(listOf(d1, d2, d3), listOf(
+            e(d2, "mine", hm(1), hm(1, 30), "Work"),
+            e(d2, "eve", hm(20), hm(22), "Read"),
+            e(d3, "late", hm(1), hm(2), "Game"),
+        ))
+        val logical = DayStart.days(cal, d2, d2, four)
+        val others = logical.flatMap { it.entries }
+        assertTrue("the logical day holds d3's small hours", others.any { it.id == "late" })
+        // Moving "mine" to 00:30-01:50 on d2: nothing of d3 overlaps it.
+        assertTrue(DayStart.overlaps(others, "mine", d2, hm(0, 30), hm(1, 50)).isEmpty())
+        // A new entry on the logical day d2 at 01:15-01:45 (lifted to d2 + 1440, in d3's note) does cut d3's Game,
+        // and the trim is in d3's own minutes.
+        val trims = DayStart.overlaps(others, null, d2, DayStart.lift(hm(1, 15), four), DayStart.endFrom(DayStart.lift(hm(1, 15), four), hm(1, 45)))
+        assertEquals(1, trims.size)
+        val t = trims.single()
+        assertEquals("late", t.other.id)
+        assertTrue(t is app.obsitime.data.Trim.Cut)
+        assertEquals(hm(1, 15), (t as app.obsitime.data.Trim.Cut).cutFrom)
+        // An evening entry of the day before still trims across midnight (its own date, its own minutes).
+        val prev = DayStart.overlaps(cal.flatMap { it.entries }, null, d3, hm(0, 0), hm(0, 30))
+        assertTrue(prev.none { it.other.id == "late" })
+    }
+
+    @Test fun aNewEntrysClockTimeGoesAfterTheDayStart() {
+        assertEquals(hm(1, 30) + 1440, DayStart.lift(hm(1, 30), four))
+        assertEquals(hm(5), DayStart.lift(hm(5), four))
+        assertEquals(hm(1, 30), DayStart.lift(hm(1, 30), 0))
+        // The end of a lifted start stays after it, in the same night.
+        assertEquals(hm(2) + 1440, DayStart.endFrom(hm(1, 30) + 1440, hm(2)))
+        assertEquals(hm(23), DayStart.endFrom(hm(22), hm(23)))
+        assertEquals(hm(1) + 1440, DayStart.endFrom(hm(22), hm(1)))
+        // Back on the calendar: the next date's note at its clock time.
+        assertEquals(Now(d3, hm(1, 30)), DayStart.calendar(d2, DayStart.lift(hm(1, 30), four)))
+    }
+
     @Test fun smallHoursBelongToTheDayBefore() {
         assertEquals(d1, DayStart.today(LocalDateTime.of(2027, 3, 14, 1, 30), four))
         assertEquals(d2, DayStart.today(LocalDateTime.of(2027, 3, 14, 4, 0), four))

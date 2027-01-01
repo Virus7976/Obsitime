@@ -54,10 +54,10 @@ object PhoneBackupSync {
 
     private fun declined(app: ObsiTimeApp): (String) -> Boolean = { id -> app.tracker.state.value.shared.hasDeclined(id) }
 
-    /** The backup in the vault, or null (no vault, no file, or not one). */
+    /** Another phone's newest backup in the vault (not declined), or null (no vault, no file, or none). */
     fun read(app: ObsiTimeApp): PhoneBackup.Read? {
         if (app.tracker.treeUri() == null) return null
-        return PhoneBackup.read(io(app).readOrNull(PhoneBackup.PATH))
+        return PhoneBackup.newestOther(PhoneBackup.readAll(io(app).readOrNull(PhoneBackup.PATH)), id(app), declined(app))
     }
 
     /** Starts following this phone's settings. Called once from the app. */
@@ -81,10 +81,14 @@ object PhoneBackupSync {
         val io = io(app)
         val local = app.phone.value
         val me = id(app)
-        val r = PhoneBackup.read(io.readOrNull(PhoneBackup.PATH))
-        if (!PhoneBackup.mayWrite(local, r, me, declined(app), answered(app))) return@withContext false
-        val text = PhoneBackup.text(local, me, now())
-        if (io.readOrNull(PhoneBackup.PATH) == null) io.create(PhoneBackup.PATH, text) else io.process(PhoneBackup.PATH) { text }
+        val had = io.readOrNull(PhoneBackup.PATH)
+        val all = PhoneBackup.readAll(had)
+        val other = PhoneBackup.newestOther(all, me, declined(app))
+        if (!PhoneBackup.mayWrite(local, PhoneBackup.mine(all, me), other, me, declined(app), answered(app))) return@withContext false
+        val saved = now()
+        // Only this phone's entry changes: another phone's settings in the same file stay as they are.
+        if (had == null) io.create(PhoneBackup.PATH, PhoneBackup.withPhone(null, local, me, saved))
+        else io.process(PhoneBackup.PATH) { t -> PhoneBackup.withPhone(t, local, me, saved) }
         true
     }
 

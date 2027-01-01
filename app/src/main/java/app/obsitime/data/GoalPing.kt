@@ -20,9 +20,11 @@ object GoalPing {
      * Null when there is no daily goal for today, or it was reached more than [lateMs] before [nowMs] (no ping
      * for a goal long passed; an alarm that fires a little late still finds its goal with a small [lateMs]).
      */
-    fun next(run: DayEntry, rows: Map<String, PathRow>, today: Day?, startMs: Long, nowMs: Long, lateMs: Long = 0L): Ping? {
+    fun next(run: DayEntry, rows: Map<String, PathRow>, today: Day?, startMs: Long, nowMs: Long, lateMs: Long = 0L, off: (String) -> Boolean = WeekRules.current::isOff): Ping? {
         val day = today ?: return null
         if (run.date != day.date) return null
+        // A day off pauses daily goals (as Today and the goal rows show): no ping for one.
+        if (off(day.date)) return null
         // Off the clock (sleep): never a goal ping while it runs.
         val clock = OffClock.current
         if (clock.isOff(run)) return null

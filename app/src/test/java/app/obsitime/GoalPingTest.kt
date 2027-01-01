@@ -27,6 +27,13 @@ class GoalPingTest {
         assertEquals("Read: 1h today", GoalPing.title(p))
     }
 
+    @Test fun noPingOnADayOff() {
+        val x = day(d, listOf(e(d, "r", hm(10), null, "Read")), Now(d, hm(10, 5)))
+        val run = x.entries.single()
+        assertNull(GoalPing.next(run, rows("Read" to "1h day"), x, start, start, off = { it == d }))
+        assertTrue(GoalPing.next(run, rows("Read" to "1h day"), x, start, start, off = { false }) != null)
+    }
+
     @Test fun aParentsGoalCountsEverythingUnderIt() {
         val x = day(d, listOf(e(d, "a", hm(8), hm(9), "School/Math"), e(d, "r", hm(10), null, "School/Read")), Now(d, hm(10)))
         val run = x.entries.first { it.running }

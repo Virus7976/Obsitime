@@ -172,6 +172,8 @@ object Export {
         r.rate?.let { put("rate", it) }
         if (r.ask) put("ask", true)
         if (r.countsFor.isNotEmpty()) put("countsFor", JsonArray(r.countsFor.map { JsonPrimitive(it) }))
+        // Off the clock: yes, no, or not written for an empty cell (it follows its parent).
+        r.offClock?.let { put("offClock", it) }
     }
 
     fun entryJson(e: Entry, o: ExportOptions): JsonObject {

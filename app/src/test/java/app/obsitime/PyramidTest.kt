@@ -122,6 +122,25 @@ class PyramidTest {
         assertEquals(note, Pyramid.writeAlong(note, emptyList(), thu, TaskFormat.EMOJI))
     }
 
+    @Test fun aTaskUntickedAfterTrackedTimeTickedItIsNeverTickedAgain() {
+        // Tracked time ticks Read once (writeAlong). You untick it (here or in Obsidian). The next write, even after a
+        // restart, must leave it open: the phone keeps the held keys.
+        val read = DailyTasks.key("Read")
+        val date = "2026-12-31"
+        val note = "# Day\n"
+        val first = Pyramid.today(tasks, thu, { false }, emptyMap(), { 30 })
+        val ticked = Pyramid.writeAlong(note, first, thu, TaskFormat.EMOJI)
+        val held = Pyramid.hold(emptyList(), date, first.filter { it.auto }.map { it.key })
+        val unticked = TaskBlock.apply(ticked, tasks.first { it.name == "Read" }, TaskOp.Untick, thu, TaskFormat.EMOJI)
+        assertEquals(TaskState.Open, TaskBlock.read(unticked, tasks, TaskFormat.EMOJI)[read]?.state)
+        val again = Pyramid.today(tasks, thu, { false }, TaskBlock.read(unticked, tasks, TaskFormat.EMOJI), { 30 }, Pyramid.held(held, date))
+        val out = Pyramid.writeAlong(unticked, again, thu, TaskFormat.EMOJI)
+        assertEquals(TaskState.Open, TaskBlock.read(out, tasks, TaskFormat.EMOJI)[read]?.state)
+        // Held keys are per day: tomorrow it may tick again, and old days never pile up.
+        assertTrue(Pyramid.held(held, "2027-01-01").isEmpty())
+        assertEquals(listOf("2027-01-01|x"), Pyramid.hold(held, "2027-01-01", listOf("x")))
+    }
+
     @Test fun theUsersOwnTasksLineIsTickedInPlace() {
         // A line written by hand in Obsidian, outside the block, with its own date, priority, tag and block id.
         val note = "# Day\n\n- [ ] Stretch #health ⏫ 📅 2026-12-31 ^stretch1\n"

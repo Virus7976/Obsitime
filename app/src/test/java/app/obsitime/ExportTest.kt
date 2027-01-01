@@ -111,6 +111,16 @@ class ExportTest {
         assertEquals(settings, file.settings)
     }
 
+    @Test fun offTheClockTravelsInTheBackupAndMerges() {
+        // Sleep set to count (no) and Work set off the clock (yes): an import into another vault keeps both.
+        val r = listOf(PathRow("Sleep", offClock = false), PathRow("Work/Commute", offClock = true), PathRow("Body"))
+        val file = Backup.read(Export.json(listOf(math), settings, r, "x", o))
+        assertEquals(r, file.rows)
+        // A row here with an empty cell takes the backup's; one set here keeps its own.
+        assertEquals(false, Backup.mergeRow(PathRow("Sleep"), PathRow("Sleep", offClock = false))?.offClock)
+        assertEquals(true, Backup.mergeRow(PathRow("Sleep", offClock = true), PathRow("Sleep", offClock = false))?.offClock ?: true)
+    }
+
     @Test fun jsonHasTheDocumentedShape() {
         val text = Export.json(listOf(math), settings, rows, "2026-12-19T22:00:00-07:00", o)
         for (k in listOf("\"format\": \"obsitime\"", "\"version\": 1", "\"exported\"", "\"settings\"", "\"paths\"", "\"entries\"", "\"tags\": [", "\"minutes\": 118", "\"start\": \"2026-12-19T07:05:00-07:00\"", "\"key-depth\": 2")) {

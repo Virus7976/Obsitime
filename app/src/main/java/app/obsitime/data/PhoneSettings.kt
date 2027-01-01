@@ -267,6 +267,8 @@ data class PhoneSettings(
     val oneThingFor: String = "",
     /** Settings › Screens: the day's one thing shows on the wallpaper, the screen saver and the alarm screen. */
     val screensOneThing: Boolean = true,
+    /** Daily tasks done by tracked time that must not be ticked again today, as "date|key" ([Pyramid.held]). */
+    val autoHeld: List<String> = emptyList(),
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

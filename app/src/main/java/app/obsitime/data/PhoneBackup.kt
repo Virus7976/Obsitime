@@ -9,7 +9,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * This phone's own settings ([PhoneSettings]) as a file in the vault, `Obsi/ObsiTime/Phone settings.json`, so a new
+ * This phone's own settings ([PhoneSettings]) in a file in the vault, `Obsi/ObsiTime/Phone settings.json` (one entry per
+ * phone, so two phones never write over each other), so a new
  * phone that opens the same vault can take them in one tap ("Use the settings from your other phone?"), and so
  * Export everything carries them. Pure: the writing and the offer live in system/PhoneBackupSync.
  *
@@ -40,7 +41,7 @@ object PhoneBackup {
         "dismissedId", "lastStop", "nudgeStep", "gapSince", "quietDate", "focusId", "focusMinutes", "eveningSent", "onboarded",
         "cachedShared", "usualAsked", "dndByUs", "goalNudgeSent", "nudgeSnooze", "planFilled", "wakeSkip", "wakeNext", "wakeAway",
         "wakeAwayOk", "wakeSnoozed", "eveningCard", "wakeWokeAt", "notifyAsked", "wakeRang", "wakeExactSaid", "wallWanted",
-        "detailsAsked", "detailsSkipped", "alongRuns", "alongDone", "freshAt", "freshBefore", "oneThingFor",
+        "detailsAsked", "detailsSkipped", "alongRuns", "alongDone", "freshAt", "freshBefore", "oneThingFor", "autoHeld",
     )
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }
@@ -89,6 +90,52 @@ object PhoneBackup {
     /** True when the file holds the same settings that [p] would write: nothing to write. */
     fun same(p: PhoneSettings, r: Read?): Boolean = r != null && r.settings == part(p)
 
+    // ------------------------------------------------------------ The vault file: one entry per phone
+
+    /**
+     * Every phone's backup in the vault file. The file keeps one entry per install (`phones`), so two phones on one
+     * vault never write over each other's settings; a file with one phone's settings at its root (as Export
+     * everything writes it) reads as that one. Bad entries are skipped.
+     */
+    fun readAll(text: String?): List<Read> {
+        if (text.isNullOrBlank()) return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text.removePrefix("\uFEFF")).jsonObject }.getOrNull() ?: return emptyList()
+        if ((root["format"] as? JsonPrimitive)?.contentOrNull != FORMAT) return emptyList()
+        if (((root["version"] as? JsonPrimitive)?.intOrNull ?: 1) > VERSION) return emptyList()
+        val phones = root["phones"] as? kotlinx.serialization.json.JsonArray ?: return listOfNotNull(read(text))
+        return phones.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val s = o["settings"] as? JsonObject ?: return@mapNotNull null
+            Read((o["from"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (o["saved"] as? JsonPrimitive)?.contentOrNull.orEmpty(), s)
+        }
+    }
+
+    /** The vault file [text] with this phone's entry ([from]) replaced by [p]'s settings; every other phone's is kept. */
+    fun withPhone(text: String?, p: PhoneSettings, from: String, saved: String): String {
+        val others = readAll(text).filter { it.from != from }
+        val entries = (others.map { it.from to it } + (from to Read(from, saved, part(p)))).map { (_, r) ->
+            JsonObject(linkedMapOf("from" to JsonPrimitive(r.from), "saved" to JsonPrimitive(r.saved), "settings" to r.settings))
+        }
+        val root = JsonObject(
+            linkedMapOf(
+                "format" to JsonPrimitive(FORMAT),
+                "version" to JsonPrimitive(VERSION),
+                "phones" to kotlinx.serialization.json.JsonArray(entries),
+            ),
+        )
+        return json.encodeToString(JsonObject.serializer(), root) + "\n"
+    }
+
+    /** This install's own entry in [all], or null. */
+    fun mine(all: List<Read>, myId: String): Read? = all.lastOrNull { it.from == myId }
+
+    /** The newest entry of another install that was not declined: the one a new phone is offered. */
+    fun newestOther(all: List<Read>, myId: String, declined: (String) -> Boolean): Read? =
+        all.filter { it.from != myId && !declined(offerId(it.from)) }.maxByOrNull { savedKey(it.saved) }
+
+    private fun savedKey(s: String): String =
+        runCatching { java.time.OffsetDateTime.parse(s).toInstant().toString() }.getOrDefault(s)
+
     /** The offer id for a backup written by install [from]. */
     fun offerId(from: String): String = if (from.isBlank()) OFFER else "$OFFER:$from"
 
@@ -119,9 +166,10 @@ object PhoneBackup {
         r != null && r.from != myId && !answered && isDefault(local) && !declined(offerId(r.from)) && part(local) != r.settings
 
     /**
-     * Whether this phone may write its settings to the vault now: never while the offer waits for an answer, so a
-     * new phone's fresh settings do not replace the other phone's before it is asked; and only when they differ.
+     * Whether this phone may write its own entry to the vault now: never while the offer of [other] (another phone's
+     * entry) waits for an answer, so a new phone's fresh settings are not there first; and only when its own entry
+     * ([mine]) differs. Writing never touches another phone's entry ([withPhone]).
      */
-    fun mayWrite(local: PhoneSettings, r: Read?, myId: String, declined: (String) -> Boolean, answered: Boolean): Boolean =
-        !offers(local, r, myId, declined, answered) && !same(local, r)
+    fun mayWrite(local: PhoneSettings, mine: Read?, other: Read?, myId: String, declined: (String) -> Boolean, answered: Boolean): Boolean =
+        !offers(local, other, myId, declined, answered) && !same(local, mine)
 }

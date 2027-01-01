@@ -23,6 +23,21 @@ class AlongsideTest {
 
     @After fun reset() { Alongside.rows = emptyMap() }
 
+    @Test fun stoppingMovesTheRunToTheWaitingListInOneStepWithAFixedId() {
+        val runs = listOf(Alongside.encodeRun(Alongside.Run("Podcast", "2026-12-20", 600, 0L)), Alongside.encodeRun(Alongside.Run("Drive", "2026-12-20", 610, 0L)))
+        val (left, dones, d) = Alongside.stopIn(runs, emptyList(), "podcast", "2026-12-20", 640, 1, "t123456")
+        assertEquals(listOf("Drive"), Alongside.runs(left).map { it.path })
+        assertEquals(Alongside.Done("Podcast", "2026-12-20", 600, 640, "t123456"), d)
+        // The id survives the phone file, so a second flush finds the entry already written.
+        assertEquals(d, Alongside.decodeDone(dones.single()))
+        // Lines from before ids still read.
+        assertEquals(Alongside.Done("Podcast", "2026-12-20", 600, 640), Alongside.decodeDone("Podcast\t2026-12-20\t600\t640"))
+        // Too short: the run goes, nothing waits. Not running: nothing changes.
+        val (left2, dones2, d2) = Alongside.stopIn(runs, emptyList(), "Drive", "2026-12-20", 610, 1, "x")
+        assertEquals(1, left2.size); assertTrue(dones2.isEmpty()); assertNull(d2)
+        assertEquals(Triple(runs, emptyList<String>(), null), Alongside.stopIn(runs, emptyList(), "Gym", "2026-12-20", 700, 1, "x"))
+    }
+
     @Test fun aPathAndThoseUnderItRunAlongside() {
         assertTrue(Alongside.isOn("Podcast", rows))
         assertTrue(Alongside.isOn("Podcast/History", rows))

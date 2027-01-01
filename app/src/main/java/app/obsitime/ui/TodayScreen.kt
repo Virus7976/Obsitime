@@ -87,6 +87,7 @@ import app.obsi.core.ui.rememberGitSyncInfo
 import app.obsi.core.obsidian.GitSync
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.EntryMath
+import app.obsitime.data.DayStart
 import app.obsitime.data.StopResult
 import app.obsitime.system.Haptics
 import app.obsitime.system.Shortcuts
@@ -1216,14 +1217,15 @@ fun StartTimeSheet(run: DayEntry, say: Say, onClose: () -> Unit) {
     val app = LocalContext.current.applicationContext as ObsiTimeApp
     val scope = rememberCoroutineScope()
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val others = rememberDay(run.date)?.entries.orEmpty()
+    val others = rememberNear(run.date)
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         ClockStep("Started at", run.start, onBack = null, caption = breadcrumb(run.shown)) { m, _ ->
-            if (run.date == todayYmd() && m > minuteNow(System.currentTimeMillis())) {
+            // The run's own note date and the wall clock (not the day as you see it): both are calendar times.
+            if (run.date == TimeDates.ymd(java.time.LocalDate.now()) && m > clockNow()) {
                 say.show("Pick a time before now")
                 return@ClockStep
             }
-            val trims = EntryMath.overlaps(others, run.id, m, maxOf(m + 1, run.until))
+            val trims = DayStart.overlaps(others, run.id, run.date, m, maxOf(m + 1, run.until))
             scope.launch {
                 val gone = app.tracker.saveEntry(run.date, run.id, run.path, m, null, run.rating, run.note, trims)
                 onClose()

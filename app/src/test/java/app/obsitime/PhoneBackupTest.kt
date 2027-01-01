@@ -75,14 +75,36 @@ class PhoneBackupTest {
     @Test fun aNewPhoneNeverWritesOverTheOtherPhonesFileBeforeItIsAsked() {
         val theirs = PhoneBackup.read(PhoneBackup.text(PhoneSettings(planSlot = 15), "aaaa", "t"))
         val none: (String) -> Boolean = { false }
-        assertFalse(PhoneBackup.mayWrite(PhoneSettings(), theirs, "bbbb", none, answered = false))
+        assertFalse(PhoneBackup.mayWrite(PhoneSettings(), null, theirs, "bbbb", none, answered = false))
         // Once answered (or this phone is set up), its own settings go in.
-        assertTrue(PhoneBackup.mayWrite(PhoneSettings(), theirs, "bbbb", none, answered = true))
-        assertTrue(PhoneBackup.mayWrite(PhoneSettings(buzz = "off"), theirs, "bbbb", none, answered = false))
+        assertTrue(PhoneBackup.mayWrite(PhoneSettings(), null, theirs, "bbbb", none, answered = true))
+        assertTrue(PhoneBackup.mayWrite(PhoneSettings(buzz = "off"), null, theirs, "bbbb", none, answered = false))
         // With no file yet, it writes; with the same settings there, it does not.
-        assertTrue(PhoneBackup.mayWrite(PhoneSettings(), null, "bbbb", none, answered = false))
+        assertTrue(PhoneBackup.mayWrite(PhoneSettings(), null, null, "bbbb", none, answered = false))
         val mine = PhoneBackup.read(PhoneBackup.text(PhoneSettings(buzz = "off"), "bbbb", "t"))
-        assertFalse(PhoneBackup.mayWrite(PhoneSettings(buzz = "off"), mine, "bbbb", none, answered = false))
+        assertFalse(PhoneBackup.mayWrite(PhoneSettings(buzz = "off"), mine, theirs, "bbbb", none, answered = false))
+    }
+
+    @Test fun twoPhonesOnOneVaultNeverWriteOverEachOther() {
+        // Phone A writes, then phone B (set up, so it writes at once): A's settings must still be in the file.
+        val a = PhoneSettings(planSlot = 15, buzz = "strong")
+        val b = PhoneSettings(planSlot = 30, buzz = "off")
+        val afterA = PhoneBackup.withPhone(null, a, "aaaa", "2026-12-20T12:00:00Z")
+        val afterB = PhoneBackup.withPhone(afterA, b, "bbbb", "2026-12-21T12:00:00Z")
+        val all = PhoneBackup.readAll(afterB)
+        assertEquals(setOf("aaaa", "bbbb"), all.map { it.from }.toSet())
+        assertEquals(PhoneBackup.part(a), PhoneBackup.mine(all, "aaaa")!!.settings)
+        // A writes again: still one entry each, B's kept.
+        val again = PhoneBackup.readAll(PhoneBackup.withPhone(afterB, a.copy(buzz = "soft"), "aaaa", "2026-12-22T12:00:00Z"))
+        assertEquals(2, again.size)
+        assertEquals(PhoneBackup.part(b), PhoneBackup.mine(again, "bbbb")!!.settings)
+        // A new phone is offered the newest other phone, never its own, never a declined one.
+        val none: (String) -> Boolean = { false }
+        assertEquals("aaaa", PhoneBackup.newestOther(again, "cccc", none)!!.from)
+        assertEquals("bbbb", PhoneBackup.newestOther(again, "aaaa", none)!!.from)
+        assertEquals("bbbb", PhoneBackup.newestOther(again, "cccc") { it == "new-phone:aaaa" }!!.from)
+        // A file in the export's one-phone form still reads.
+        assertEquals("aaaa", PhoneBackup.readAll(PhoneBackup.text(a, "aaaa", "t")).single().from)
     }
 
     @Test fun defaultsAreDefault() {

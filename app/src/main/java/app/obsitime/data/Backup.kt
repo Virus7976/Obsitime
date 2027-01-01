@@ -109,6 +109,7 @@ object Backup {
             rate = (o["rate"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.let { Money.parse(it) }?.takeIf { it.first }?.second,
             ask = (o["ask"] as? JsonPrimitive)?.booleanOrNull ?: false,
             countsFor = strings(o["countsFor"]).map { TimePaths.cleanPath(it) }.filter { it.isNotEmpty() },
+            offClock = (o["offClock"] as? JsonPrimitive)?.booleanOrNull,
         )
     }
 
@@ -191,6 +192,7 @@ object Backup {
             alongside = here.alongside || from.alongside,
             ask = here.ask || from.ask,
             countsFor = (here.countsFor + from.countsFor).distinctBy { it.lowercase() },
+            offClock = here.offClock ?: from.offClock,
         )
         return next.takeIf { it != here }
     }

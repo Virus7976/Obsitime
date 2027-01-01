@@ -47,8 +47,10 @@ object TimeReport {
         val step: Int = 1,
         /** The money for the range when some path has a rate, else null (no money shown anywhere). */
         val amount: Double? = null,
-        /** Money per area and per path, by the names in [byArea] and [byPath]; only those with a rate. */
+        /** Money per path, by the names in [byPath]; only those with a rate. */
         val amounts: Map<String, Double> = emptyMap(),
+        /** Money per area, by the names in [byArea] (an area and a path can share a name: "Work" and "Work"). */
+        val areaAmounts: Map<String, Double> = emptyMap(),
     ) {
         val isDay: Boolean get() = from == to
         val isEmpty: Boolean get() = total == 0
@@ -128,11 +130,12 @@ object TimeReport {
         // Money only when some path has a rate: per path, per area and in all, from the same rounded time.
         val hasRate = Money.any(rows)
         val amounts = LinkedHashMap<String, Double>()
+        val areaAmounts = LinkedHashMap<String, Double>()
         if (hasRate) {
             for (p in named.keys) if (Money.rateOf(p, rows) != null) amounts[p] = Money.amount(mapOf(p to named.getValue(p)), rows, step)
-            for ((area, paths) in named.keys.groupBy { areaOf(it).lowercase() }) {
+            for ((_, paths) in named.keys.groupBy { areaOf(it).lowercase() }) {
                 if (paths.none { Money.rateOf(it, rows) != null }) continue
-                amounts.putIfAbsent(areaOf(paths.first()), Money.amount(named.filterKeys { it in paths }, rows, step))
+                areaAmounts[areaOf(paths.first())] = Money.amount(named.filterKeys { it in paths }, rows, step)
             }
         }
 
@@ -153,11 +156,15 @@ object TimeReport {
             step = step,
             amount = if (hasRate) Money.amount(named, rows, step) else null,
             amounts = amounts,
+            areaAmounts = areaAmounts,
         )
     }
 
-    /** The money for a total row, by its name ("Work", "Work/Acme"), or null when it has no rate. */
-    fun amountOf(s: Summary, name: String): Double? = s.amounts[name] ?: s.amounts.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+    /** The money for a total row, by its name ("Work", "Work/Acme"; [area] for a By area row), or null when it has no rate. */
+    fun amountOf(s: Summary, name: String, area: Boolean = false): Double? {
+        val m = if (area) s.areaAmounts else s.amounts
+        return m[name] ?: m.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+    }
 
     // ------------------------------------------------------------ Words
 
@@ -223,7 +230,7 @@ object TimeReport {
         append(lead(s)).append('\n')
         if (s.isEmpty) return@buildString
 
-        fun table(heading: String, first: String, rows: List<Total>, name: (String) -> String = { cell(it) }) {
+        fun table(heading: String, first: String, rows: List<Total>, area: Boolean = false, name: (String) -> String = { cell(it) }) {
             if (rows.isEmpty()) return
             append("\n## ").append(heading).append("\n\n")
             // A Money column only when some path has a rate.
@@ -232,14 +239,14 @@ object TimeReport {
             append("| --- | ---: | ---: | ---: |").append(if (money) " ---: |" else "").append('\n')
             for (r in rows) {
                 append("| ").append(name(r.name)).append(" | ").append(TimeDates.duration(r.minutes)).append(" | ").append(hours(r.minutes)).append(" | ").append(r.share).append("% |")
-                if (money) append(' ').append(amountOf(s, r.name)?.let { Money.format(it) }.orEmpty()).append(" |")
+                if (money) append(' ').append(amountOf(s, r.name, area)?.let { Money.format(it) }.orEmpty()).append(" |")
                 append('\n')
             }
             append("| **Total** | **").append(TimeDates.duration(s.total)).append("** | **").append(hours(s.total)).append("** | |")
             if (money) append(" **").append(Money.format(s.amount!!)).append("** |")
             append('\n')
         }
-        table("By area", "Area", s.byArea)
+        table("By area", "Area", s.byArea, area = true)
         // With one level only, the paths say the same as the areas.
         if (s.byPath.map { it.name.lowercase() } != s.byArea.map { it.name.lowercase() }) table("By path", "Path", s.byPath)
 
@@ -272,14 +279,14 @@ object TimeReport {
     /** The report as a neutral document: the kit's PDF writer lays it out. */
     fun doc(s: Summary, locale: Locale = Locale.getDefault()): ExportDoc {
         val blocks = ArrayList<ExportDoc.Block>()
-        fun list(heading: String, rows: List<Total>, money: Boolean = true, name: (String) -> String = { it }) {
+        fun list(heading: String, rows: List<Total>, money: Boolean = true, area: Boolean = false, name: (String) -> String = { it }) {
             if (rows.isEmpty()) return
             blocks += ExportDoc.Block.Heading(heading)
             for (r in rows) blocks += ExportDoc.Block.Bullet("${name(r.name)}:  ${TimeDates.duration(r.minutes)}  (${r.share}%, ${hours(r.minutes)} h)" +
-                (amountOf(s, r.name)?.takeIf { money }?.let { "  ${Money.format(it)}" } ?: ""))
+                (amountOf(s, r.name, area)?.takeIf { money }?.let { "  ${Money.format(it)}" } ?: ""))
         }
         if (!s.isEmpty) {
-            list("By area", s.byArea)
+            list("By area", s.byArea, area = true)
             if (s.byPath.map { it.name.lowercase() } != s.byArea.map { it.name.lowercase() }) list("By path", s.byPath) { it.replace("/", " / ") }
             if (s.goals.isNotEmpty()) {
                 blocks += ExportDoc.Block.Heading("Goals")

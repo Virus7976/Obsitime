@@ -78,6 +78,30 @@ object DayStart {
         return Now(TimeDates.addDays(date, days), Math.floorMod(minute, DAY))
     }
 
+    /**
+     * A clock time picked for a new entry on the logical day [date]: before the day start it is the small hours
+     * after, so it goes past 1440 (01:30 on a day that starts at 04:00 is 1530, written in the next date's note).
+     */
+    fun lift(clock: Int, start: Int = current): Int = if (start > 0 && clock in 0 until start) clock + DAY else clock
+
+    /** Where [start]'s own calendar day begins, in minutes from its date's midnight: 0, or 1440 for a lifted start. */
+    fun base(start: Int): Int = Math.floorDiv(start, DAY) * DAY
+
+    /** [EntryMath.endFrom] for a start that may be lifted past 1440 ([lift]): the end stays after it. */
+    fun endFrom(start: Int, clock: Int, nextDay: Boolean = false): Int = base(start) + EntryMath.endFrom(start - base(start), clock, nextDay)
+
+    /**
+     * What saving [start]..[end] (minutes from [date]'s midnight; past 1440 for the next date's small hours) would
+     * trim in [others]. Each other entry is compared in its own note's minutes, so with a day start an entry of
+     * another date that only shares the clock time is never trimmed, and the trims come back in the minutes its
+     * own note is edited in. [others] may hold entries of several dates; each counts once.
+     */
+    fun overlaps(others: List<DayEntry>, selfId: String?, date: String, start: Int, end: Int): List<Trim> =
+        others.distinctBy { it.date + "|" + it.id }.groupBy { it.date }.flatMap { (d, list) ->
+            val off = if (d.isEmpty()) 0 else TimeDates.daysBetween(date, d) * DAY
+            EntryMath.overlaps(list, selfId?.takeIf { d == date || d.isEmpty() }, start - off, end - off)
+        }
+
     /** Minutes from [base]'s midnight to the midnight of [e]'s own date. */
     fun offset(base: String, e: DayEntry): Int = TimeDates.daysBetween(base, e.date) * DAY
 

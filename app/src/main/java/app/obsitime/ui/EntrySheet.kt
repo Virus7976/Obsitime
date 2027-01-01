@@ -1,6 +1,7 @@
 package app.obsitime.ui
 
 import app.obsitime.data.Hm
+import app.obsitime.data.DayStart
 import androidx.compose.material.icons.rounded.Today
 import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPickPanel
@@ -68,6 +69,12 @@ data class EntryDraft(
     val source: DayEntry? = null,
 )
 
+/** The entries of [date] and the days beside it, from memory: what an edit on [date] could overlap. */
+@Composable
+fun rememberNear(date: String): List<DayEntry> =
+    (listOf(TimeDates.addDays(date, -1), date, TimeDates.addDays(date, 1)).flatMap { rememberDay(it)?.entries.orEmpty() })
+        .distinctBy { it.date + "|" + it.id }
+
 /** The draft for an existing entry, with its counted end when it has none of its own. */
 fun draftOf(e: DayEntry) = EntryDraft(e.date, e.path, e.start, if (e.running) null else e.end ?: e.until, e.rating, e.note, e)
 
@@ -98,10 +105,13 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
     // A new entry can go on another day (yesterday's forgotten hour): the Day row picks it.
     var date by remember { mutableStateOf(draft.date) }
 
-    // The other entries of the day, to say what saving would trim.
-    // From memory, so the sheet opens with them; today is the live one.
-    val others = rememberDay(date)?.entries.orEmpty()
-    val trims = end?.let { EntryMath.overlaps(others, src?.id, start, it) }.orEmpty()
+    // The other entries near the day, to say what saving would trim. From memory, so the sheet opens with them;
+    // today is the live one. Each is compared in its own note's minutes ([DayStart.overlaps]): with Day starts at,
+    // a day holds entries of two dates, and one that only shares the clock time must never be trimmed.
+    val others = rememberNear(date)
+    val trims = end?.let { DayStart.overlaps(others, src?.id, date, start, it) }.orEmpty()
+    // A new entry on a day that starts at 04:00 may sit in its small hours (past 1440): times are read from there.
+    val base = DayStart.base(start)
     val valid = TimePaths.cleanPath(path).isNotEmpty() && (if (running) true else (end ?: 0) > start)
     val minutes = (end ?: src?.until ?: start) - start
 
@@ -140,15 +150,17 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                     today = s.today?.rolled.orEmpty(), onBack = { step = null },
                     onPick = { p, _ -> path = TimePaths.cleanPath(p); step = null },
                 )
-                "start" -> ClockStep("From", start, onBack = { step = null }) { m, _ ->
+                "start" -> ClockStep("From", start, onBack = { step = null }) { picked, _ ->
+                    // A new entry's time before the day start (Day starts at) is the small hours after it.
+                    val m = if (src == null) DayStart.lift(picked) else picked
                     // A start moved past the end keeps the entry's length.
                     val len = (end ?: start) - start
                     start = m
                     end = end?.let { if (it <= m) m + maxOf(1, len) else it }
                     step = null
                 }
-                "end" -> ClockStep("To", end ?: start, onBack = { step = null }, nextDay = EntryMath.isNextDay(end ?: 0)) { m, next ->
-                    end = EntryMath.endFrom(start, m, next); step = null
+                "end" -> ClockStep("To", end ?: start, onBack = { step = null }, nextDay = EntryMath.isNextDay((end ?: start) - base)) { m, next ->
+                    end = DayStart.endFrom(start, m, next); step = null
                 }
                 "split" -> ClockStep(
                     "Split at", EntryMath.middle(start, end ?: start), onBack = { step = null }, saveLabel = "Split",
@@ -207,7 +219,7 @@ fun EntrySheet(draft: EntryDraft, say: Say, onClose: () -> Unit) {
                         )
                         if (running) ListRow("To", value = "Running", icon = Icons.Rounded.Timer)
                         else ListRow(
-                            "To", value = end?.let { Hm.of(it) + if (EntryMath.isNextDay(it)) " +1 day" else "" } ?: "Pick a time",
+                            "To", value = end?.let { Hm.of(it) + if (EntryMath.isNextDay(it - base)) " +1 day" else "" } ?: "Pick a time",
                             icon = Icons.Rounded.Schedule, onClick = { step = "end" },
                             subtitle = snapTo?.let { "Next starts ${Hm.of(it)}" },
                             trailing = if (snapTo != null) ({ RowAction("Use ${Hm.of(snapTo)}", { end = snapTo }) }) else null,

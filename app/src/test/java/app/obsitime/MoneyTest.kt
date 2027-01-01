@@ -115,6 +115,18 @@ class MoneyTest {
         assertFalse(TimeReport.lead(s).contains("billable"))
     }
 
+    @Test fun anAreaAndAPathWithTheSameNameEachShowTheirOwnMoney() {
+        // "Work" is both an area (Work + Work/Acme) and a path of its own: the area row must add both.
+        val r = rows(PathRow("Work", rate = 50.0), PathRow("Work/Acme", rate = 80.0))
+        val list = listOf(e("2026-12-14", "a", hm(9), hm(10), "Work"), e("2026-12-14", "b", hm(10), hm(11), "Work/Acme"))
+        val s = TimeReport.summarize(list, "2026-12-14", "2026-12-14", clock = TimeOffClock.Clock(), rows = r)
+        assertEquals(130.0, s.amount!!, 0.001)
+        assertEquals(130.0, TimeReport.amountOf(s, "Work", area = true)!!, 0.001)
+        assertEquals(50.0, TimeReport.amountOf(s, "Work")!!, 0.001)
+        assertEquals(80.0, TimeReport.amountOf(s, "Work/Acme")!!, 0.001)
+        assertTrue(TimeReport.markdown(s, Locale.US).contains("| Work | 2h | 2.00 | 100% | $130 |"))
+    }
+
     @Test fun aReportRoundsByPathAndAddsUp() {
         val r = rows(PathRow("Work", rate = 40.0))
         val s = TimeReport.summarize(week, "2026-12-14", "2026-12-20", clock = TimeOffClock.Clock(), rows = r, step = 15)
@@ -123,7 +135,7 @@ class MoneyTest {
         assertEquals(hm(9, 30), s.total)
         assertEquals(hm(8, 30), s.byArea.first { it.name == "Work" }.minutes)
         assertEquals(340.0, s.amount!!, 0.001)
-        assertEquals(340.0, TimeReport.amountOf(s, "Work")!!, 0.001)
+        assertEquals(340.0, TimeReport.amountOf(s, "Work", area = true)!!, 0.001)
         assertNull(TimeReport.amountOf(s, "School"))
         val md = TimeReport.markdown(s, Locale.US)
         assertTrue(md.contains("| Area | Time | Hours | Share | Money |"))

@@ -89,6 +89,22 @@ object Pyramid {
     }
 
     /**
+     * The tasks of [date] that tracked time must never tick again, from [entries] ("date|key", kept on the phone so
+     * a restart does not forget them): one you unticked by hand in the app, and one the app ticked once already
+     * (open again means you unticked it, here or in Obsidian). Other days' entries are ignored.
+     */
+    fun held(entries: List<String>, date: String): Set<String> =
+        entries.mapNotNull { e -> e.substringBefore('|').takeIf { it == date }?.let { e.substringAfter('|', "") } }.filter { it.isNotEmpty() }.toSet()
+
+    /** [entries] with [keys] held on [date]; only [date]'s entries are kept, so the list never grows. */
+    fun hold(entries: List<String>, date: String, keys: Collection<String>): List<String> {
+        val have = held(entries, date)
+        val add = keys.filter { it.isNotEmpty() && it !in have }
+        if (add.isEmpty() && entries.all { it.substringBefore('|') == date }) return entries
+        return (have + add).map { "$date|$it" }
+    }
+
+    /**
      * A day's note with its tasks written because the note is being written anyway: an open line for each task due,
      * and the ones done by tracked time ticked. Only task lines change ([TaskBlock.onlyTaskLinesChanged]).
      */
