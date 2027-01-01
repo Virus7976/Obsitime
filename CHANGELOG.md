@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version (unreleased)
+## 2.1.0 (1 Jan 2027)
 
 - On a path's page, two quick changes in a row (a rate, then Ask, or a colour, then Counts for) both stay: each change now saves only its own setting.
 - Yes on "Mark until Sunday?" after days off starts from the day you are in when Day starts at is set, not the calendar date after midnight.
