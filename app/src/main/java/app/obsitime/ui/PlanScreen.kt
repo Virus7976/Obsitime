@@ -1,6 +1,8 @@
 package app.obsitime.ui
 
 import app.obsitime.data.Hm
+import app.obsitime.data.GridZoom
+import app.obsitime.data.TimelineLayout
 import app.obsitime.data.OffClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -73,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,6 +127,8 @@ import app.obsi.core.ui.Radius
 import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SheetOrigin
+import app.obsi.core.ui.reduceMotion
+import app.obsi.core.ui.rememberSheetOrigin
 import app.obsi.core.ui.Space
 import app.obsi.core.ui.Tabular
 import app.obsi.core.ui.hasKeyboard
@@ -327,6 +332,25 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     val dayName = if (isToday) "yesterday" else "the day before"
 
     fun canCreate(d: String) = PlanGrid.canPlan(today, d, ahead)
+
+    // The grid's zoom: pinch, double tap the hours, or Zoom in the view menu. Kept per phone.
+    val scroll = rememberScrollState()
+    val zs = remember { ZoomState(phone.planZoom) }
+    LaunchedEffect(phone.planZoom) { if (abs(zs.zoom - phone.planZoom) > 0.001f) zs.reset(phone.planZoom) }
+    var viewportH by remember { mutableIntStateOf(0) }
+    val still = reduceMotion()
+    fun keepZoom(z: Float) = app.phone.update { it.copy(planZoom = z) }
+    fun zoomTo(to: Float, focalY: Float) {
+        val from = zs.zoom
+        val target = GridZoom.clamp(to)
+        if (target == from) return
+        if (still) { zs.zoomTo(target, focalY, scroll); keepZoom(target); return }
+        ui.launch {
+            androidx.compose.animation.core.animate(from, target, animationSpec = androidx.compose.animation.core.tween(220)) { v, _ -> zs.zoomTo(v, focalY, scroll) }
+            zs.zoomTo(target, focalY, scroll)
+            keepZoom(target)
+        }
+    }
 
     // Day templates (Settings › Plan), from the shared settings note: the last copy first, so the menu opens at once.
     var templates by remember { mutableStateOf(runCatching { DayTemplates.parse(phone.cachedShared) }.getOrDefault(emptyList())) }
@@ -584,6 +608,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
             } + (goalWords?.let { " · $it" } ?: ""),
         )
         DayBar(
+            zoom = zs.zoom,
+            onZoom = { z -> viewMenu = false; zoomTo(z, viewportH / 2f) },
             label = if (dayView) dayTitle(date, today) else rangeTitle(dates.first(), dates.last()),
             viewLabel = VIEWS.firstOrNull { it.first == view }?.second ?: "Day",
             onPrev = { shift(-1) }, onNext = { shift(1) }, onPickDate = { picking = true },
@@ -593,6 +619,8 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
         if (!dayView) DayHeaders(dates, today, date) { openDay(it) }
         Box(
             Modifier.weight(1f).onSizeChanged { pageWidth = maxOf(1, it.width) }
+                // Two fingers zoom the grid; checked before the swipe below, which a pinch then never starts.
+                .pinchZoom(zs, scroll, busy = { drag != null }, onEnd = ::keepZoom)
                 // Swipe sideways for the next or last day (or 3 days, or week). The page follows the finger a little.
                 .pointerInput(view, date) {
                     var dx = 0f
@@ -615,11 +643,10 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                     }
                 },
         ) {
-            val scroll = rememberScrollState()
-            var viewportH by remember { mutableIntStateOf(0) }
             Column(
                 Modifier.fillMaxSize().onSizeChanged { viewportH = it.height }
                     .graphicsLayer { translationX = slide.value; alpha = 1f - minOf(0.5f, abs(slide.value) / pageWidth) }
+                    .zoomScroll(zs, scroll)
                     .verticalScroll(scroll).padding(horizontal = Space.gutter).navigationBarsPadding().padding(bottom = 112.dp),
             ) {
                 // One Fill row: the menu grows from it (Same as yesterday, last weekday, usual day, templates). With a
@@ -691,6 +718,9 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
                         onBounds = { k, r -> bounds[k] = r },
                         tracked = if (phone.planTracked) tracked else emptyMap(),
                         onEntry = { e -> selected = null; editingEntry = e },
+                        zoom = zs.zoom,
+                        onGridTop = { zs.gridTop = it },
+                        onZoomTap = { yInView -> zoomTo(GridZoom.doubleTap(zs.zoom), yInView) },
                     )
                 }
                 // Only with a keyboard plugged in: the page's keys, so none has to be guessed.
@@ -818,9 +848,44 @@ fun PlanScreen(say: Say, onBack: () -> Unit, onManageTemplates: () -> Unit = {})
     }
 }
 
+/**
+ * The day grid on its own with the real zoom and tracked lane, on data it is given, for the debug Timeline preview.
+ * Writes nothing: taps on blocks and slots do nothing, a tracked entry or the dense list only closes.
+ */
+@Composable
+internal fun PlanGridPreview(date: String, plan: List<Plan.Item>, day: Day, rows: Map<String, PathRow>, slot: Int, startZoom: Float) {
+    val scroll = rememberScrollState()
+    val zs = remember { ZoomState(startZoom) }
+    var viewportH by remember { mutableIntStateOf(0) }
+    val ui = rememberCoroutineScope()
+    val first = PlanGrid.firstMinute(8, plan + day.entries.map { Plan.Item(it.start, it.until, it.shown, false, false) }, -1)
+    val last = PlanGrid.lastMinute(14, plan, first)
+    Box(Modifier.fillMaxSize().pinchZoom(zs, scroll, busy = { false }, onEnd = {})) {
+        Column(
+            Modifier.fillMaxSize().onSizeChanged { viewportH = it.height }.zoomScroll(zs, scroll).verticalScroll(scroll)
+                .padding(horizontal = Space.gutter).navigationBarsPadding().padding(bottom = 40.dp),
+        ) {
+            Text("Preview · ${GridZoom.words(zs.zoom)} · pinch or double tap the hours", style = MaterialTheme.typography.labelMedium)
+            PlanGridView(
+                dates = listOf(date), plans = mapOf(date to plan), today = date, todayDay = day, nowToday = -1, rows = rows,
+                slot = slot, first = first, last = last, showNow = false, showTracked = true, ghost = emptyList(),
+                selected = null, drag = null, scroll = scroll, viewportHeight = viewportH,
+                onDrag = {}, onDrop = {}, onSlot = { _, _ -> }, onBlock = { _, _ -> }, onAction = { _, _, _ -> },
+                canCreate = { false }, onTooFar = {}, onOpenDay = {}, onFocus = { _, _ -> },
+                focusOf = { FocusRequester() }, onBounds = { _, _ -> },
+                tracked = mapOf(date to day), onEntry = {},
+                zoom = zs.zoom, onGridTop = { zs.gridTop = it },
+                onZoomTap = { y -> ui.launch { zs.zoomTo(GridZoom.doubleTap(zs.zoom), y, scroll) } },
+            )
+        }
+    }
+}
+
 /** "Today, picked" between the arrows: the date opens a calendar; the view (Day, 3 days, Week) at the right. */
 @Composable
 private fun DayBar(
+    zoom: Float,
+    onZoom: (Float) -> Unit,
     label: String,
     viewLabel: String,
     onPrev: () -> Unit,
@@ -865,6 +930,14 @@ private fun DayBar(
                         trailingIcon = if (id == picked) ({ Icon(Icons.Rounded.Check, "Picked", tint = scheme.primary) }) else null,
                     )
                 }
+                // Zoom sits with the view: the same as a pinch on the grid or a double tap on the hours.
+                androidx.compose.material3.HorizontalDivider()
+                if (zoom < GridZoom.MAX) DropdownMenuItem(text = { Text("Zoom in") }, onClick = { onZoom(GridZoom.step(zoom, true)) })
+                if (zoom > GridZoom.MIN) DropdownMenuItem(text = { Text("Zoom out") }, onClick = { onZoom(GridZoom.step(zoom, false)) })
+                if (zoom != 1f) DropdownMenuItem(
+                    text = { Text("Reset zoom") }, onClick = { onZoom(1f) },
+                    trailingIcon = { Text(GridZoom.words(zoom), color = scheme.onSurfaceVariant) },
+                )
             }
         }
     }
@@ -915,8 +988,8 @@ private class GridInputs(
     val bottomZonePx: Float,
     val toolbar: Rect?,
     val dayView: Boolean,
-    /** The tracked lane's entries by date (start until end, minutes), and the share of a column the lane takes. */
-    val lanes: Map<String, List<IntRange>> = emptyMap(),
+    /** The tracked lane's pieces by date (top to bottom, pixels, as drawn), and the share of a column the lane takes. */
+    val lanes: Map<String, List<ClosedFloatingPointRange<Float>>> = emptyMap(),
     val laneShare: Float = 0f,
 ) {
     /** True when [x], [y] fall on a tracked entry in the lane: its own tap opens it, the grid keeps out. */
@@ -924,8 +997,7 @@ private class GridInputs(
         val c = col(x) ?: return false
         val ranges = lanes[dates[c]] ?: return false
         if (ranges.isEmpty() || x < gutterPx + colPx * (c + 1 - laneShare)) return false
-        val m = exactMinute(y).toInt()
-        return ranges.any { m in it }
+        return ranges.any { y in it }
     }
     fun y(m: Int) = (m - first) / slot.toFloat() * slotPx
     fun minute(y: Float) = (first + y / slotPx * slot).roundToInt().coerceIn(0, DAY)
@@ -972,6 +1044,12 @@ private fun PlanGridView(
     onBounds: (Sel, Rect) -> Unit,
     tracked: Map<String, Day> = emptyMap(),
     onEntry: (DayEntry) -> Unit = {},
+    /** The grid's zoom ([GridZoom]): its height scales by this. */
+    zoom: Float = 1f,
+    /** Where the grid starts inside the scrolled content, in pixels, so a zoom keeps the minute under the fingers. */
+    onGridTop: (Float) -> Unit = {},
+    /** A double tap on the hours, with its place down the viewport in pixels. */
+    onZoomTap: ((Float) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -979,7 +1057,7 @@ private fun PlanGridView(
     val ui = rememberCoroutineScope()
     val n = dates.size
     val dayView = n == 1
-    val slotH = slotHeight(slot, density.fontScale)
+    val slotH = slotHeight(slot, density.fontScale) * zoom
     val slots = (PlanGrid.floorTo(first, slot) until last step slot).toList()
     fun y(m: Int): Dp = slotH * ((m - first) / slot.toFloat())
     val total = slotH * ((last - first) / slot.toFloat())
@@ -1008,15 +1086,31 @@ private fun PlanGridView(
 
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(top = Space.m).height(total)
-            .onGloballyPositioned { top = it.positionInParent().y },
+            .onGloballyPositioned { top = it.positionInParent().y; onGridTop(it.positionInParent().y) },
     ) {
         val gridW = maxWidth
         val colW = (gridW - HourGutter) / n
+        // The tracked lane of each day, laid out so short entries never cover each other ([TimelineLayout]).
+        val fontUp = density.fontScale.coerceIn(1f, 1.5f)
+        val lanes = remember(tracked, first, last, slotH, slot, density) {
+            with(density) {
+                val metrics = TimelineLayout.Metrics(
+                    first = first, pxPerMin = slotH.toPx() / slot, minPx = 3.dp.toPx(),
+                    namePx = 16.dp.toPx() * fontUp, notePx = 42.dp.toPx() * fontUp,
+                )
+                tracked.mapValues { (_, day) ->
+                    val done = day.entries.filter { it.until > first && it.start < last && it.min > 0 }
+                    done to TimelineLayout.place(done.map { TimelineLayout.Span(maxOf(it.start, first), minOf(it.until, last)) }, metrics)
+                }.filterValues { it.first.isNotEmpty() }
+            }
+        }
+        var denseList by remember { mutableStateOf<List<DayEntry>?>(null) }
+        val denseOrigin = rememberSheetOrigin()
         val inputs = with(density) {
             GridInputs(
                 dates, plans, selected, first, slot, slotH.toPx(), HourGutter.toPx(), colW.toPx(), top ?: 0f, viewportHeight,
                 120.dp.toPx(), toolbarRect, dayView,
-                lanes = tracked.mapValues { (_, d) -> d.entries.filter { it.min > 0 }.map { it.start until it.until } }.filterValues { it.isNotEmpty() },
+                lanes = lanes.mapValues { (_, l) -> l.second.map { it.top..it.bottom } },
                 laneShare = if (dayView) 0.34f else 0.3f,
             )
         }
@@ -1051,6 +1145,13 @@ private fun PlanGridView(
                 Modifier.width(HourGutter).offset(y = y(m) - 8.dp),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = Tabular), color = scheme.onSurfaceVariant,
             )
+            // Double tap the hours to zoom in (1x, 2x, 4x, then back), as a calendar's day view does.
+            val zoomTap = rememberUpdatedState(onZoomTap)
+            if (onZoomTap != null) Box(
+                Modifier.width(HourGutter).fillMaxHeight().pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { pos -> zoomTap.value?.invoke((top ?: 0f) + pos.y - scroll.value) })
+                },
+            )
             // A weekday template on an empty day: faint outlines under everything, for a look only (taps go to the slots).
             for (g in ghost) {
                 if (g.end <= first || g.start >= last) continue
@@ -1073,11 +1174,34 @@ private fun PlanGridView(
                 val dayOf = if (d == today) todayDay else null
                 val nowHere = if (d == today) nowToday else -1
                 // The tracked lane on the right of the day, when it has entries; the plan keeps the rest.
-                val done = tracked[d]?.entries.orEmpty().filter { it.until > first && it.start < last && it.min > 0 }
-                val laneW = if (done.isEmpty()) 0.dp else if (dayView) colW * 0.34f else colW * 0.3f
+                val lane = lanes[d]
+                val laneW = if (lane == null) 0.dp else if (dayView) colW * 0.34f else colW * 0.3f
                 val planW = colW - laneW
-                if (done.isNotEmpty()) for (e in done) TrackedBlock(e, rows, Modifier.offset(x = x + planW + 1.dp, y = y(maxOf(e.start, first)) + 1.dp)
-                    .width(laneW - 2.dp).height(maxOf(y(minOf(e.until, last)) - y(maxOf(e.start, first)) - 2.dp, 6.dp)), wide = dayView) { onEntry(e) }
+                if (lane != null) {
+                    val (done, pieces) = lane
+                    for (piece in pieces) with(density) {
+                        val w = laneW / piece.cols
+                        val px = x + planW + w * piece.col
+                        val pTop = piece.top.toDp()
+                        // A sliver keeps a hairline gap under it only when it is tall enough to spare one.
+                        val pH = (piece.bottom - piece.top).toDp()
+                        val gap = if (pH >= 6.dp) 1.dp else 0.dp
+                        when (piece) {
+                            is TimelineLayout.Piece.Single -> {
+                                val e = done[piece.index]
+                                TrackedBlock(e, rows, Modifier.offset(x = px + 1.dp, y = pTop + gap).width(w - 2.dp).height(pH - gap * 2), wide = dayView, label = piece.label) { onEntry(e) }
+                            }
+                            is TimelineLayout.Piece.Dense -> {
+                                val es = piece.indices.map { done[it] }
+                                DenseBlock(
+                                    es, piece.slivers.map { sl -> Triple(done[sl.index], (sl.top - piece.top).toDp(), (sl.bottom - piece.top).toDp()) }, rows,
+                                    label = piece.label && dayView && w >= 56.dp,
+                                    modifier = Modifier.offset(x = px + 1.dp, y = pTop).width(w - 2.dp).height(pH),
+                                ) { list, b -> denseOrigin.bounds = b; denseList = list }
+                            }
+                        }
+                    }
+                }
                 if (dayView) {
                     for (m in slots) {
                         val covered = plan.any { it.start < m + slot && it.end > m }
@@ -1188,6 +1312,9 @@ private fun PlanGridView(
                 }
             } else if (toolbarRect != null) toolbarRect = null
         }
+        denseList?.let { list ->
+            DenseSheet(list, rows, denseOrigin, onDismiss = { denseList = null }) { e -> denseList = null; onEntry(e) }
+        }
     }
 }
 
@@ -1196,7 +1323,7 @@ private fun PlanGridView(
  * is tall and wide enough, else a small dot in its corner. A tap opens the entry on its note and tags.
  */
 @Composable
-private fun TrackedBlock(e: DayEntry, rows: Map<String, PathRow>, modifier: Modifier, wide: Boolean, onClick: () -> Unit) {
+private fun TrackedBlock(e: DayEntry, rows: Map<String, PathRow>, modifier: Modifier, wide: Boolean, label: TimelineLayout.Label, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colour = pathColour(e.shown, rows)
     val has = Details.has(e.note)
@@ -1210,17 +1337,19 @@ private fun TrackedBlock(e: DayEntry, rows: Map<String, PathRow>, modifier: Modi
             .semantics(mergeDescendants = true) { contentDescription = said },
     ) {
         val h = maxHeight
-        val roomy = wide && h >= 30.dp && maxWidth >= 56.dp
+        // The name only when it fits (the layout says so), the note only with room for a line of it.
+        val roomy = wide && label != TimelineLayout.Label.NONE && maxWidth >= 56.dp
+        val noted = roomy && label == TimelineLayout.Label.NAME_AND_NOTE
         if (roomy) Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
             Text(leaf(e.shown), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = scheme.onSurface)
-            if (has && h >= 42.dp) Text(
+            if (has && noted) Text(
                 words, maxLines = ((h.value - 16f) / 12f).toInt().coerceIn(1, 4), overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp), color = scheme.onSurfaceVariant,
             )
         }
         // No room for words: a dot in the corner says it has details.
-        if (has && !(roomy && h >= 42.dp)) Box(
-            Modifier.align(Alignment.TopEnd).padding(2.dp).size(6.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.75f)),
+        if (has && !noted && h >= 8.dp) Box(
+            Modifier.align(Alignment.TopEnd).padding(2.dp).size(minOf(6.dp, h - 4.dp)).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.75f)),
         )
     }
 }
@@ -1307,21 +1436,26 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gridGest
         if (immediate) {
             while (true) {
                 val ev = awaitPointerEvent(PointerEventPass.Initial)
+                // A second finger is a pinch (the page zooms): no drag.
+                if (ev.changes.count { it.pressed } > 1) return@awaitEachGesture
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                 if (!ch.pressed) return@awaitEachGesture // a tap: the block opens as always
                 if ((ch.position - p0).getDistance() > slop) { ch.consume(); break }
             }
         } else {
             var tapped = false
+            var pinched = false
             val result = withTimeoutOrNull(holdMs) {
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    if (ev.changes.count { it.pressed } > 1) { pinched = true; return@withTimeoutOrNull false }
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
                     if (!ch.pressed) { tapped = (ch.position - p0).getDistance() <= slop; return@withTimeoutOrNull false }
                     if ((ch.position - p0).getDistance() > slop) return@withTimeoutOrNull false
                 }
                 @Suppress("UNREACHABLE_CODE") false
             }
+            if (pinched) return@awaitEachGesture
             if (result != null) {
                 // Side by side there are no slot targets: a tap on free time plans there.
                 if (tapped && !g.dayView && hit == null) onSlot.value(d, PlanGrid.floorTo(m0, g.slot))

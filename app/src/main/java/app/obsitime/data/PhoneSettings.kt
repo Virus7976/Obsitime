@@ -115,6 +115,8 @@ data class PhoneSettings(
     val planTracked: Boolean = true,
     /** The line at the time it is now. */
     val planNowLine: Boolean = true,
+    /** The Plan grid's zoom, from a pinch or a double tap on the hours ([GridZoom]): 0.5 to 8, 1 as it came. */
+    val planZoom: Float = 1f,
     /** A buzz when a task starts, switches or stops, from anywhere: [Buzz.OFF], [Buzz.LIGHT] or [Buzz.STRONG]. */
     val buzz: String = Buzz.LIGHT,
     /** A buzz when a block on today's plan starts or ends. */

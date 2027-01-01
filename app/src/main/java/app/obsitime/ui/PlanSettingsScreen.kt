@@ -109,7 +109,7 @@ fun PlanSettingsScreen(onBack: () -> Unit, say: Say? = null) {
                         it.copy(
                             planView = d.planView, planAhead = d.planAhead, planDayStart = d.planDayStart, planDayEnd = d.planDayEnd,
                             planSlot = d.planSlot, planLength = d.planLength,
-                            planTracked = d.planTracked, planNowLine = d.planNowLine,
+                            planTracked = d.planTracked, planNowLine = d.planNowLine, planZoom = d.planZoom,
                         )
                     }
                 })

@@ -7,5 +7,7 @@
         <receiver android:name=".debug.TestRing" android:exported="true" />
         <!-- The after-stop sheet on a made-up entry: adb shell am start -n app.obsitime/.debug.AskPreview (extra "steps": rate, details) -->
         <activity android:name=".debug.AskPreview" android:exported="true" android:theme="@style/Theme.ObsiTime.Floating" />
+        <!-- The Plan day grid on made-up entries, to check zoom and dense blocks: adb shell am start -n app.obsitime/.debug.TimelinePreview (extra float "zoom") -->
+        <activity android:name=".debug.TimelinePreview" android:exported="true" android:theme="@style/Theme.ObsiTime" />
     </application>
 </manifest>

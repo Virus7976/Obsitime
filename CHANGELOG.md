@@ -1,5 +1,10 @@
 # Changelog
 
+## Next version (unreleased)
+
+- The Plan grid zooms. Pinch it, double tap the hours, or use Zoom in and Zoom out in the view menu (Day, 3 days, Week). The time under your fingers stays put, from half size to 8 times, and the phone remembers your zoom. Before, it could not zoom at all.
+- Many switches in one block read well. Each tracked entry shows as at least a thin sliver and never covers the next, names show only when they fit, and short entries close together stack into one group: tap it for the list, and tap one to open it. Entries from two phones at once sit side by side. Before, short entries piled on top of each other.
+
 ## 2.1.5 (1 Jan 2027)
 
 - Switching task now asks what Stop asks. Start something else while a path runs (Start, Switch task, Then, a path's Start) and the one that ended gets "How was it?" and Add details, when your settings ask for them after a stop. One question at a time in one sheet: tap a rating and the next slides in, Skip on each, and it closes after the last. Stop uses the same sheet. The new task runs from the tap; Off the clock paths are never asked. Before, a switch in the app skipped the note and tags, and the rating only showed as a small card.
