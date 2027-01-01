@@ -1,5 +1,7 @@
 package app.obsitime.wallpaper
 
+import app.obsitime.data.Pyramid
+
 import app.obsitime.data.DayStart
 import android.app.KeyguardManager
 import android.app.WallpaperColors
@@ -140,7 +142,8 @@ class TimeWallpaper : WallpaperService() {
             val show = WallLayout.show(p.wallPlan, p.wallRunning, p.wallDimLock, p.privateLock, lockedNow)
             val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: runCatching { holder.lockCanvas() }.getOrNull() ?: return
             try {
-                renderer.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), WallSource.model(s), show, p.wallStyle, bg, WallSource.colourer(this@TimeWallpaper, s, bg), p.wallSize, p.wallPos, lockedNow)
+                renderer.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), WallSource.model(s), show, p.wallStyle, bg, WallSource.colourer(this@TimeWallpaper, s, bg), p.wallSize, p.wallPos, lockedNow,
+                    oneThing = Pyramid.screenLine(s.oneThing, s.oneThingAuto, p.screensOneThing && !(lockedNow && p.privateLock)))
             } finally {
                 runCatching { holder.unlockCanvasAndPost(canvas) }
             }

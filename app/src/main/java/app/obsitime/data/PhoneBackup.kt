@@ -40,7 +40,7 @@ object PhoneBackup {
         "dismissedId", "lastStop", "nudgeStep", "gapSince", "quietDate", "focusId", "focusMinutes", "eveningSent", "onboarded",
         "cachedShared", "usualAsked", "dndByUs", "goalNudgeSent", "nudgeSnooze", "planFilled", "wakeSkip", "wakeNext", "wakeAway",
         "wakeAwayOk", "wakeSnoozed", "eveningCard", "wakeWokeAt", "notifyAsked", "wakeRang", "wakeExactSaid", "wallWanted",
-        "detailsAsked", "detailsSkipped", "alongRuns", "alongDone",
+        "detailsAsked", "detailsSkipped", "alongRuns", "alongDone", "oneThingFor",
     )
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }

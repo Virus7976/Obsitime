@@ -1,6 +1,14 @@
 package app.obsitime.data
 
 import app.obsi.core.time.Entry
+import app.obsi.core.time.Aims
+import app.obsi.core.time.DailyTask
+import app.obsi.core.time.DailyTasks
+import app.obsi.core.time.OneThings
+import app.obsi.core.time.TaskBlock
+import app.obsi.core.time.TaskFormat
+import app.obsi.core.time.TaskOp
+import app.obsi.core.time.TaskState
 import app.obsi.core.time.Lines
 import app.obsi.core.time.PathRow
 import app.obsi.core.time.StorageMode
@@ -30,6 +38,7 @@ import kotlinx.serialization.json.put
  *   entries.json           every entry with the settings and paths (the backup file)
  *   days.json              each day's plan and rating, from the daily notes
  *   goals.json             each path's goal
+ *   tasks.json             the daily tasks and aims (the goal pyramid), when there are any
  *   ObsiTime.md            the shared settings note as it is (paths, templates, every shared setting)
  *   Phone settings.json    this phone's own settings ([PhoneBackup])
  *
@@ -47,6 +56,7 @@ object Everything {
     const val GOALS = "goals.json"
     const val SHARED = "ObsiTime.md"
     const val PHONE = "Phone settings.json"
+    const val TASKS = "tasks.json"
 
     /** A day's plan (as the note's plan lines) and its rating, when it has either. */
     data class DayExtra(
@@ -55,8 +65,13 @@ object Everything {
         val improve: List<String> = emptyList(),
         val planKept: Int? = null,
         val critical: Int? = null,
+        /** The day's daily tasks that were ticked or skipped: name to "done" or "skipped". */
+        val tasks: Map<String, String> = emptyMap(),
+        /** The day's one thing and how it went ("yes", "partly", "no" or ""). */
+        val oneThing: String = "",
+        val oneThingDone: String = "",
     ) {
-        val isEmpty get() = plan.isEmpty() && rating == null
+        val isEmpty get() = plan.isEmpty() && rating == null && tasks.isEmpty() && oneThing.isBlank()
     }
 
     /** What goes in the folder. */
@@ -83,6 +98,7 @@ object Everything {
             buildJsonObject { put("path", r.path); put("goal", r.goal) }
         })) + "\n"
         b.sharedText?.let { out[SHARED] = it }
+        b.sharedText?.let { tasksJson(it) }?.let { out[TASKS] = it }
         b.phoneText?.let { out[PHONE] = it }
         val manifest = buildJsonObject {
             put("format", FORMAT)
@@ -107,6 +123,9 @@ object Everything {
                     if (x.improve.isNotEmpty()) put("improve", JsonArray(x.improve.map { JsonPrimitive(it) }))
                     x.planKept?.let { put("planKept", it) }
                     x.critical?.let { put("critical", it) }
+                    if (x.tasks.isNotEmpty()) put("tasks", buildJsonObject { x.tasks.toSortedMap().forEach { (n, st) -> put(n, st) } })
+                    if (x.oneThing.isNotBlank()) put("oneThing", x.oneThing)
+                    if (x.oneThingDone.isNotBlank()) put("oneThingDone", x.oneThingDone)
                 })
             }
         }
@@ -128,6 +147,11 @@ object Everything {
                 improve = str("improve").filter { it.isNotBlank() },
                 planKept = int("planKept"),
                 critical = int("critical"),
+                tasks = (o["tasks"] as? JsonObject).orEmpty().mapNotNull { (n, v) ->
+                    (v as? JsonPrimitive)?.contentOrNull?.takeIf { it == "done" || it == "skipped" }?.let { n to it }
+                }.toMap(),
+                oneThing = (o["oneThing"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                oneThingDone = (o["oneThingDone"] as? JsonPrimitive)?.contentOrNull?.takeIf { app.obsi.core.time.OneThingDone.of(it) != null }.orEmpty(),
             )
             if (!x.isEmpty) out[d] = x
         }
@@ -137,24 +161,57 @@ object Everything {
     // ------------------------------------------------------------ Reading a vault for export
 
     /** Each daily note's plan and rating, read from the notes in the daily folder. Notes that cannot be read are skipped. */
-    fun daysIn(store: TimeStore, io: TimeIo): Map<String, DayExtra> {
+    fun daysIn(store: TimeStore, io: TimeIo, tasks: List<DailyTask> = emptyList(), fmt: TaskFormat = TaskFormat.EMOJI): Map<String, DayExtra> {
         val out = LinkedHashMap<String, DayExtra>()
         val paths = runCatching { io.list(store.dailyConfig().folder) }.getOrDefault(emptyList())
         for (p in paths) {
             val date = store.dateOf(p) ?: continue
             val text = runCatching { io.read(p) }.getOrNull() ?: continue
-            val x = extraOf(text)
+            val x = extraOf(text, tasks, fmt)
             if (!x.isEmpty) out[date] = x
         }
         return out
     }
 
-    fun extraOf(text: String): DayExtra {
+    fun extraOf(text: String, tasks: List<DailyTask> = emptyList(), fmt: TaskFormat = TaskFormat.EMOJI): DayExtra {
         val plan = runCatching { Plan.parse(text) }.getOrDefault(emptyList())
         val r = runCatching { DayNote.rating(text) }.getOrNull()
         val fm = runCatching { app.obsi.core.time.TimeFrontmatter.read(text) }.getOrDefault(emptyMap())
         fun num(k: String) = (fm[k] as? String)?.trim()?.toDoubleOrNull()?.toInt()
-        return DayExtra(plan, r?.rating, r?.improve.orEmpty(), num(DayNote.PLAN_KEPT), num(DayNote.CRITICAL))
+        val marks = if (tasks.isEmpty()) emptyMap() else runCatching { TaskBlock.read(text, tasks, fmt) }.getOrDefault(emptyMap())
+        val done = marks.values.filter { it.state != TaskState.Open }.associate { it.name to (if (it.state == TaskState.Done) "done" else "skipped") }
+        val one = runCatching { OneThings.read(text) }.getOrNull()
+        return DayExtra(plan, r?.rating, r?.improve.orEmpty(), num(DayNote.PLAN_KEPT), num(DayNote.CRITICAL), done, one?.text.orEmpty(), one?.done?.id.orEmpty())
+    }
+
+    /** The daily tasks and aims of a settings note as JSON, for other tools. Null when it has neither. */
+    fun tasksJson(sharedText: String): String? {
+        val tasks = runCatching { DailyTasks.parse(sharedText) }.getOrDefault(emptyList())
+        val aims = runCatching { Aims.parse(sharedText) }.getOrDefault(emptyList())
+        if (tasks.isEmpty() && aims.isEmpty()) return null
+        val o = buildJsonObject {
+            put("tasks", JsonArray(tasks.map { t ->
+                buildJsonObject {
+                    put("name", t.name)
+                    if (t.path.isNotEmpty()) put("path", t.path)
+                    put("repeat", t.repeat.text)
+                    if (t.minutes > 0) put("minutes", t.minutes)
+                    if (t.paused) put("paused", true)
+                    put("line", DailyTasks.formatLine(t))
+                }
+            }))
+            put("aims", JsonArray(aims.map { a ->
+                buildJsonObject {
+                    put("name", a.name)
+                    if (a.by.isNotBlank()) put("by", a.by)
+                    if (a.paths.isNotEmpty()) put("paths", JsonArray(a.paths.map { JsonPrimitive(it) }))
+                    if (a.becoming.isNotBlank()) put("becoming", a.becoming)
+                    if (a.note.isNotBlank()) put("note", a.note)
+                    if (a.steps.isNotEmpty()) put("steps", JsonArray(a.steps.map { s -> buildJsonObject { put("text", s.text); put("done", s.done) } }))
+                }
+            }))
+        }
+        return pretty.encodeToString(JsonObject.serializer(), o) + "\n"
     }
 
     // ------------------------------------------------------------ Reading the folder
@@ -275,7 +332,10 @@ object Everything {
             if (path !in made && n > 0) merged += path
         }
 
-        // 3. Plans and ratings, into each day's note, only where the day has none of its own.
+        // 3. Plans and ratings, into each day's note, only where the day has none of its own. Ticked daily tasks and
+        // the one thing too, only where the note has none.
+        val importTasks = runCatching { DailyTasks.parse(io.read(TimeShared.SHARED_PATH).orEmpty()) }.getOrDefault(emptyList())
+        val fmt = runCatching { TaskFormat.fromTasksPlugin(io.read(Pyramid.TASKS_PLUGIN_JSON)) }.getOrDefault(TaskFormat.EMOJI)
         var plans = 0
         var kept = 0
         var ratings = 0
@@ -292,6 +352,7 @@ object Everything {
             io.process(path) { t ->
                 var out = t
                 plan = 0; keep = 0; rated = 0
+                out = tasksInto(out, date, x, importTasks, fmt)
                 if (x.plan.isNotEmpty()) {
                     if (Plan.parse(out).isEmpty()) { out = Plan.write(out, x.plan); plan = 1 } else keep = 1
                 }
@@ -307,6 +368,24 @@ object Everything {
         }
         store.clearCache()
         return Done(added, already, made.size, (merged - made).size, plans, kept, ratings, copied)
+    }
+
+    /** A day's ticked tasks and one thing from an export, into its note, where the note has none of its own. */
+    fun tasksInto(text: String, date: String, x: DayExtra, tasks: List<DailyTask>, fmt: TaskFormat): String {
+        var out = text
+        val d = app.obsi.core.time.TimeDates.parseYmd(date) ?: return out
+        if (x.tasks.isNotEmpty() && tasks.isNotEmpty()) {
+            val have = TaskBlock.read(out, tasks, fmt)
+            for ((n, st) in x.tasks) {
+                val t = DailyTasks.find(tasks, n) ?: continue
+                if (have[DailyTasks.key(t.name)] != null) continue
+                out = TaskBlock.apply(out, t, if (st == "done") TaskOp.Tick else TaskOp.Skip, d, fmt)
+            }
+        }
+        if (x.oneThing.isNotBlank() && !OneThings.read(out).isSet) {
+            out = OneThings.write(out, app.obsi.core.time.OneThing(text = x.oneThing, done = app.obsi.core.time.OneThingDone.of(x.oneThingDone)))
+        }
+        return out
     }
 
     private fun newLogFile(mode: StorageMode, date: String): String =

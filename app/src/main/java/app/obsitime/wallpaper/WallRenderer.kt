@@ -22,6 +22,8 @@ class WallRenderer {
     private val oval = RectF()
     /** In place of the running time: a still picture says "Since 14:05", which never goes stale. */
     private var runningText: String? = null
+    /** The one thing, drawn small under the ring; null hides it. */
+    private var oneThing: String? = null
 
     /**
      * Draws [m] on a [w]×[h] canvas. [bg] is the background, [colour] a path's colour (with a fallback already
@@ -31,8 +33,10 @@ class WallRenderer {
         c: Canvas, w: Float, h: Float, m: Model, show: Show, style: String, bg: Int, colour: (String) -> Int,
         size: String = WallLayout.SIZE_DEFAULT, pos: String = WallLayout.POS_DEFAULT, locked: Boolean = false,
         runningText: String? = null,
+        oneThing: String? = null,
     ) {
         this.runningText = runningText
+        this.oneThing = oneThing
         c.drawColor(bg)
         val fg = if (WallLayout.isDark(bg)) Color.WHITE else 0xFF16161C.toInt()
         when (style) {
@@ -88,6 +92,11 @@ class WallRenderer {
                 c.drawText(time, g.cx, g.cy + big.textSize * 0.18f, big)
                 c.drawText(fit(WallLayout.name(m.running), small, g.r * 1.4f), g.cx, g.cy + big.textSize * 0.18f + small.textSize * 2.0f, small)
             } else c.drawText(time, g.cx, g.cy + big.textSize * 0.34f, big)
+        }
+        oneThing?.let { t ->
+            small.textSize = g.r * 0.095f
+            small.color = a(fg, 0.55f * show.alpha)
+            c.drawText(fit(t, small, g.r * 2.4f), g.cx, g.cy + g.r + g.stroke * 2.2f + small.textSize * 1.6f, small)
         }
     }
 

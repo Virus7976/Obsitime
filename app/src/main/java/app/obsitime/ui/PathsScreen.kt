@@ -1,6 +1,36 @@
 package app.obsitime.ui
 
 import app.obsi.core.ui.GroupLabel
+import app.obsi.core.time.Aim
+import app.obsi.core.time.Aims
+import app.obsi.core.time.DailyTask
+import app.obsi.core.time.DailyTasks
+import app.obsitime.data.Pyramid
+import app.obsitime.data.PyramidOffers
+import app.obsitime.data.OfferDay
+import app.obsitime.data.SetupOffer
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import app.obsitime.data.GoalCell
 import app.obsitime.data.GoalNow
 import androidx.compose.material.icons.rounded.Flag
@@ -87,9 +117,11 @@ import app.obsitime.system.Shortcuts
 val PALETTE = listOf("#4c7bd9", "#2fa36b", "#d9534f", "#e0a030", "#8e6bd9", "#2aa5b8", "#d96bb0", "#7a8594")
 
 /**
- * Paths (design §8): the tree with this week's time, colours, favourites; rename or merge (the old name stays
- * as an alias, so old entries count under the new one), keywords for the background tagger, archive, and a
- * home-screen shortcut.
+ * Paths (design §8), as the goal pyramid: each aim on top with its ring (how steadily its paths were kept over four
+ * weeks) and how long is left, the paths that serve it under it, and under a path (its chevron) the daily tasks that
+ * make up the bottom. Paths under no aim follow as "Other paths", as the tree always was, with this week's time,
+ * colours and favourites. Hold and drag a path onto an aim to put it there, or a daily task onto another path.
+ * Search looks at every level. ⋮ adds an aim or a daily task.
  */
 @Composable
 fun PathsScreen(say: Say, onBack: () -> Unit) {
@@ -98,58 +130,257 @@ fun PathsScreen(say: Say, onBack: () -> Unit) {
     val phone by app.phone.state.collectAsState()
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
-    val weekRange = Ranges.of("week", s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now()))
+    val todayStr = s.today?.date ?: TimeDates.ymd(java.time.LocalDate.now())
+    val weekRange = Ranges.of("week", todayStr)
     val week = rememberDays(weekRange.from, minOf(weekRange.to, s.today?.date ?: weekRange.to)).orEmpty()
     val totals = remember(week) { HashMap<String, Int>().also { m -> week.forEach { d -> d.rolled.forEach { (k, v) -> m[k] = (m[k] ?: 0) + v } } } }
-    val all = remember(s.known, s.rows) {
-        (s.known + s.rows.values.map { it.path }).flatMap { TimePaths.ancestors(it) }.distinctBy { TimePaths.keyOf(it) }.sortedBy { it.lowercase() }
+    val all = remember(s.known, s.rows, s.aims, s.tasks) {
+        (s.known + s.rows.values.map { it.path } + s.aims.flatMap { it.paths } + s.tasks.map { it.path }.filter { it.isNotEmpty() })
+            .flatMap { TimePaths.ancestors(it) }.distinctBy { TimePaths.keyOf(it) }.sortedBy { it.lowercase() }
     }
-    val shown = if (query.isBlank()) all else all.filter { TimePaths.matchPath(query, it, s.rows[TimePaths.keyOf(it)]?.let { r -> r.keywords + r.aliases }.orEmpty()) > 0 }
+    val tree = remember(s.aims, all, s.tasks) { Pyramid.tree(s.aims, all, s.tasks) }
+    val q = query.trim()
+    fun extra(p: String) = s.rows[TimePaths.keyOf(p)]?.let { r -> r.keywords + r.aliases }.orEmpty()
+    fun taskHit(t: DailyTask) = Pyramid.matches(q, t.name)
+    fun pathHit(p: String) = q.isEmpty() || TimePaths.matchPath(q, p, extra(p)) > 0 || tree.tasksByPath[TimePaths.keyOf(p)].orEmpty().any(::taskHit)
+    // The aims' rings: four weeks of days, read once.
+    val month = rememberDays(TimeDates.addDays(todayStr, -(Pyramid.STRENGTH_DAYS - 1)), todayStr).orEmpty()
+    val byDate = remember(month) { month.associateBy { it.date } }
+    val today = java.time.LocalDate.parse(todayStr)
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    var taskSheet by remember { mutableStateOf<Pair<DailyTask?, String>?>(null) }
+    var aimSheet by remember { mutableStateOf<Aim?>(null) }
+    var newAim by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val drag = remember { PyrDrag() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val menuOrigin = rememberSheetOrigin()
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        DataPageTop("Paths", onBack)
-        SearchField(query, { query = it }, "Search paths", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
-        if (all.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from the Time log. Type a path like School/Math to make it.")
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
-            // When to ask for an entry's note and tags. Shared with Hours (ask-details in the settings note).
-            if (query.isBlank()) item("ask") {
-                GroupCard(Modifier.padding(bottom = Space.s)) {
-                    ChoiceRow(
-                        "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
-                        subtitle = "A note and tags for each entry",
-                    ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
-                }
+    fun dropPath(p: String, target: String) {
+        val to = when {
+            target.startsWith("aim:") -> target.removePrefix("aim:")
+            target == "other" -> null
+            else -> return
+        }
+        val was = Aims.aimOf(s.aims, p)?.name
+        if (was != null && to != null && Aims.key(was) == Aims.key(to)) return
+        app.tracker.scope.launch {
+            runCatching { app.tracker.movePathToAim(p, to) }
+                .onSuccess { say.show(if (to == null) "${TimePaths.leafOf(p)} is under no aim" else "${TimePaths.leafOf(p)} serves $to", "Undo") { app.tracker.scope.launch { runCatching { app.tracker.movePathToAim(p, was) } } } }
+                .onFailure { say.show(it.message?.takeIf { m -> m.length < 120 } ?: "Not moved") }
+        }
+    }
+    fun dropTask(t: DailyTask, target: String) {
+        val to = when {
+            target.startsWith("path:") -> all.firstOrNull { TimePaths.keyOf(it) == target.removePrefix("path:") } ?: return
+            target == "loose" -> ""
+            else -> return
+        }
+        if (TimePaths.keyOf(to) == TimePaths.keyOf(t.path)) return
+        app.tracker.scope.launch {
+            runCatching { app.tracker.saveTask(t.copy(path = to, minutes = if (to.isEmpty()) 0 else t.minutes)) }
+                .onSuccess { say.show(if (to.isEmpty()) "${t.name} has no path" else "${t.name} is under ${TimePaths.leafOf(to)}", "Undo") { app.tracker.scope.launch { runCatching { app.tracker.saveTask(t) } } } }
+                .onFailure { say.show(it.message?.takeIf { m -> m.length < 120 } ?: "Not moved") }
+        }
+    }
+
+    @Composable
+    fun PathLine(p: String, depth: Int) {
+        val row = s.rows[TimePaths.keyOf(p)]
+        val key = TimePaths.keyOf(p)
+        val tasks = tree.tasksByPath[key].orEmpty()
+        val show = key in expanded || (q.isNotEmpty() && tasks.any(::taskHit))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(dropTint(drag.over == "path:$key" && drag.item is DailyTask))
+                .dropTarget(drag, "path:$key")
+                .dragSource(drag, p, TimePaths.leafOf(p)) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                .clickable { open = p }.heightIn(min = 48.dp).padding(end = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IndentGuides(depth)
+            Spacer(Modifier.width(Space.s))
+            PathDot(pathColour(p, s.rows), size = 10)
+            Spacer(Modifier.width(Space.m))
+            // Under the name, what is set on it: its goal, or that it is archived.
+            val sub = listOfNotNull(GoalCell.parse(row?.goal)?.words, if (s.clock.isOff(p)) "Off the clock" else null, if (row?.archived == true) "Archived" else null).joinToString(" · ")
+            Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
+                Text(if (q.isEmpty()) TimePaths.leafOf(p) else p, style = MaterialTheme.typography.bodyLarge,
+                    color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            // The times at the right are this week's: the header says so once.
-            if (shown.isNotEmpty()) item("head") {
-                GroupLabel(if (shown.size == 1) "1 path" else "${shown.size} paths", trailing = if (totals.isNotEmpty()) "This week" else null)
-            }
-            items(shown, key = { TimePaths.keyOf(it) }) { p ->
-                val row = s.rows[TimePaths.keyOf(p)]
-                val depth = if (query.isBlank()) TimePaths.segments(p).size - 1 else 0
-                Row(
-                    Modifier.fillMaxWidth().clip(CircleShape).clickable { open = p }.heightIn(min = 48.dp).padding(start = (depth * 20).dp + Space.s, end = Space.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PathDot(pathColour(p, s.rows), size = 10)
-                    Spacer(Modifier.width(Space.m))
-                    // Under the name, what is set on it: its goal, or that it is archived.
-                    val sub = listOfNotNull(GoalCell.parse(row?.goal)?.words, if (s.clock.isOff(p)) "Off the clock" else null, if (row?.archived == true) "Archived" else null).joinToString(" · ")
-                    Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
-                        Text(if (query.isBlank()) TimePaths.leafOf(p) else p, style = MaterialTheme.typography.bodyLarge,
-                            color = if (row?.archived == true) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (phone.favourites.any { TimePaths.keyOf(it) == key }) Text("★ ", color = MaterialTheme.colorScheme.primary)
+            totals[key]?.let { Text(TimeDates.duration(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // The chevron: its daily tasks, only on a path that has some (add one from the path's page).
+            if (tasks.isNotEmpty()) IconButton(onClick = { expanded = expanded.toggle(key) }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    if (show) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    if (show) "Hide daily tasks" else if (tasks.size == 1) "1 daily task" else "${tasks.size} daily tasks",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            } else Spacer(Modifier.width(48.dp))
+        }
+        if (show) {
+            tasks.filter { q.isEmpty() || taskHit(it) || TimePaths.matchPath(q, p, extra(p)) > 0 }.forEach { t -> TaskLine(t, depth + 1, drag, onOpen = { taskSheet = t to p }) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } }
+            GhostAdd("Daily task", depth + 1) { taskSheet = null to p }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
+            SheetHeader("Paths", onBack = onBack, modifier = Modifier.padding(end = 4.dp), trailing = {
+                Box(Modifier.sheetOrigin(menuOrigin)) {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, "More") }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Add an aim") }, onClick = { menu = false; newAim = true })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Add a daily task") }, onClick = { menu = false; taskSheet = null to "" })
                     }
-                    if (phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(p) }) Text("★ ", color = MaterialTheme.colorScheme.primary)
-                    totals[TimePaths.keyOf(p)]?.let { Text(TimeDates.duration(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
+            })
+            SearchField(query, { query = it }, "Search aims, paths and tasks", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
+            if (all.isEmpty() && s.aims.isEmpty() && s.tasks.isEmpty()) EmptyState(Icons.Rounded.AccountTree, "No paths yet", "Start one from the Time log. Type a path like School/Math to make it.")
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, bottom = 40.dp)) {
+                // When to ask for an entry's note and tags. Shared with Hours (ask-details in the settings note).
+                if (q.isEmpty()) item("ask") {
+                    GroupCard(Modifier.padding(bottom = Space.s)) {
+                        ChoiceRow(
+                            "Ask for details", Details.Mode.entries.map { it.id to it.label }, s.askDetails.id,
+                            subtitle = "A note and tags for each entry",
+                        ) { id -> app.tracker.setAskDetails(Details.Mode.of(id)) }
+                    }
+                }
+                // The top of the pyramid: each aim, then its paths and their daily tasks.
+                tree.aims.forEach { node ->
+                    val a = node.aim
+                    val paths = node.paths.filter(::pathHit)
+                    if (q.isNotEmpty() && paths.isEmpty() && !Pyramid.matches(q, a.name, a.becoming)) return@forEach
+                    item("aim:" + Aims.key(a.name)) {
+                        val strength = remember(a, byDate, s.tasks) { Pyramid.strength(a, byDate, today, { s.shared.isDayOff(it) }) }
+                        AimHeader(a, strength, today, drag.over == "aim:${a.name}" && drag.item is String, Modifier.dropTarget(drag, "aim:${a.name}")) { aimSheet = a }
+                    }
+                    items(paths, key = { "a:" + Aims.key(a.name) + ":" + TimePaths.keyOf(it) }) { p -> PathLine(p, if (q.isEmpty()) Pyramid.depthUnder(a, p) + 1 else 1) }
+                }
+                if (q.isEmpty() && s.aims.isEmpty() && s.vault) item("add-aim") { GhostAdd("Aim: what your paths are for", 0) { newAim = true } }
+                val other = tree.other.filter(::pathHit)
+                if (other.isNotEmpty() || drag.item is String) item("other-head") {
+                    GroupLabel(
+                        if (tree.aims.isEmpty()) (if (other.size == 1) "1 path" else "${other.size} paths") else "Other paths",
+                        Modifier.clip(RoundedCornerShape(12.dp)).background(dropTint(drag.over == "other" && drag.item is String)).dropTarget(drag, "other"),
+                        trailing = if (totals.isNotEmpty()) "This week" else null,
+                    )
+                }
+                items(other, key = { "o:" + TimePaths.keyOf(it) }) { p -> PathLine(p, if (q.isEmpty()) TimePaths.segments(p).size - 1 else 0) }
+                // Daily tasks on no path (or on one not shown): the bottom, on their own.
+                val loose = tree.loose.filter { q.isEmpty() || taskHit(it) }
+                if (loose.isNotEmpty() || drag.item is DailyTask) item("loose-head") {
+                    GroupLabel("Daily tasks", Modifier.clip(RoundedCornerShape(12.dp)).background(dropTint(drag.over == "loose" && drag.item is DailyTask)).dropTarget(drag, "loose"))
+                }
+                items(loose, key = { "t:" + DailyTasks.key(it.name) }) { t -> TaskLine(t, 0, drag, onOpen = { taskSheet = t to t.path }) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } }
+                if (q.isEmpty() && s.vault && (s.tasks.isEmpty() || loose.isNotEmpty())) item("add-task") { GhostAdd("Daily task", 0) { taskSheet = null to "" } }
+            }
+        }
+        // What a drag carries, under the finger.
+        drag.item?.let {
+            var root by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            Box(Modifier.fillMaxSize().onGloballyPositioned { c -> root = c.positionInWindow() }) {
+                Text(
+                    drag.label,
+                    Modifier.offset { IntOffset((drag.at.x - root.x).roundToInt() - 40, (drag.at.y - root.y).roundToInt() - 90) }
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = Space.m, vertical = Space.s),
+                    color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
+    drag.onDrop = { item, target -> when (item) { is String -> dropPath(item, target); is DailyTask -> dropTask(item, target) } }
     open?.let { p -> PathSheet(p, s.rows[TimePaths.keyOf(p)] ?: PathRow.empty(p), say, onClose = { open = null }) }
+    taskSheet?.let { (t, p) -> TaskSheet(t, p, say, onClose = { taskSheet = null }) }
+    aimSheet?.let { a -> AimSheet(a, say, onClose = { aimSheet = null }) }
+    if (newAim) AimSheet(null, say, onClose = { newAim = false }, origin = menuOrigin)
 }
 
-private enum class PPage { Main, Rename, Keywords, Colour, Goal, Rate }
+/** A hold-and-drag in the tree: what is carried, where the finger is, and the rows it can land on. */
+class PyrDrag {
+    var item by mutableStateOf<Any?>(null)
+    var label by mutableStateOf("")
+    var at by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    val targets = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    var onDrop: (Any, String) -> Unit = { _, _ -> }
+    val over: String? get() = if (item == null) null else at.let { p -> targets.entries.firstOrNull { it.value.contains(p) }?.key }
+}
+
+/** Where a drag can land: its bounds are kept by [key] ("aim:Name", "path:key", "other", "loose"). */
+fun Modifier.dropTarget(drag: PyrDrag, key: String): Modifier = this.onGloballyPositioned { drag.targets[key] = it.boundsInWindow() }
+
+/** Hold, then drag: carries [item] with [label] under the finger; lets go on the row under it. */
+@Composable
+fun Modifier.dragSource(drag: PyrDrag, item: Any, label: String, onStart: () -> Unit = {}): Modifier {
+    val origin = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    return this.onGloballyPositioned { origin.value = it.positionInWindow() }.pointerInput(item) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { o -> drag.item = item; drag.label = label; drag.at = origin.value + o; onStart() },
+            onDrag = { ch, d -> ch.consume(); drag.at += d },
+            onDragEnd = { val t = drag.over; val it = drag.item; drag.item = null; if (t != null && it != null) drag.onDrop(it, t) },
+            onDragCancel = { drag.item = null },
+        )
+    }
+}
+
+/** An aim at the top of its branch: its ring, its name, how long is left and its next step, who it makes you. */
+@Composable
+private fun AimHeader(a: Aim, strength: Double, today: java.time.LocalDate, lit: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(top = Space.m).clip(RoundedCornerShape(16.dp)).background(dropTint(lit)).clickable(onClick = onOpen)
+            .heightIn(min = 56.dp).padding(horizontal = Space.s, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AimRing(strength)
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f)) {
+            Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            val line = listOfNotNull(Pyramid.timeLeft(a.byDate, today), Pyramid.stepLine(a)).joinToString(" · ")
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            if (a.becoming.isNotBlank()) Text(a.becoming, style = MaterialTheme.typography.bodySmall.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/** A daily task in the tree, under its path with indent guides: tap to change it, hold and drag to move it. */
+@Composable
+private fun TaskLine(t: DailyTask, depth: Int, drag: PyrDrag, onOpen: () -> Unit, onStart: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).dragSource(drag, t, t.name, onStart).clickable(onClick = onOpen).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IndentGuides(depth)
+        Spacer(Modifier.width(Space.s))
+        Box(Modifier.size(14.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape))
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
+            Text(t.name, style = MaterialTheme.typography.bodyLarge, color = if (t.paused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Text(
+                listOfNotNull(repeatWords(t.repeat), if (t.minutes > 0) "ticks after ${app.obsi.core.time.DailyTasks.formatMinutes(t.minutes)}" else null, if (t.paused) "Paused" else null, if (depth == 0 && t.path.isNotEmpty()) TimePaths.leafOf(t.path) else null).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The quiet "+ Daily task" row at the end of a branch. */
+@Composable
+private fun GhostAdd(label: String, depth: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Add $label", onClick = onClick).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IndentGuides(depth)
+        Spacer(Modifier.width(Space.s))
+        Icon(Icons.Rounded.Add, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+        Spacer(Modifier.width(Space.m))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
+    }
+}
+
+private enum class PPage { Main, Rename, Keywords, Colour, Goal, Rate, Aim, Steps }
 
 /**
  * A path's details on its page: Always ask for details (this path asks as it stops, whatever Settings › Paths
@@ -192,6 +423,8 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
     val week = rememberWeekSoFar(s.today)
     val fav = phone.favourites.any { TimePaths.keyOf(it) == TimePaths.keyOf(path) }
     var pickCounts by remember { mutableStateOf(false) }
+    var taskSheet by remember { mutableStateOf<Pair<DailyTask?, Boolean>?>(null) }
+    var newAim by remember { mutableStateOf<String?>(null) }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet) {
         // Steps slide in the same sheet, like every Obsi sheet (core's SheetPages).
         SheetPages(if (page == PPage.Main) null else page, onBack = { page = PPage.Main }) { at ->
@@ -266,6 +499,8 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                             value = (row.rate ?: from?.second)?.let { Money.rateWords(it) },
                         )
                     }
+                    // Its place in the pyramid: the aim above it, the daily tasks under it, its steps and floor.
+                    PathPyramid(path, say, onAim = { page = PPage.Aim }, onSteps = { page = PPage.Steps }, onTask = { t -> taskSheet = t to true })
                     // Details pay off here: this path's time by tag, and what you wrote lately.
                     PathDetails(path, s.asks(path), s.offClock(path), onAsk = { on -> app.tracker.setAsk(path, on) })
                 }
@@ -288,12 +523,27 @@ private fun PathSheet(path: String, row: PathRow, say: Say, onClose: () -> Unit)
                     app.tracker.saveRow(row.copy(path = path, rate = r)); page = PPage.Main
                     say.show(if (r == null) "No rate on ${TimePaths.leafOf(path)}" else "${TimePaths.leafOf(path)}: ${Money.rateWords(r)}")
                 }
+                PPage.Aim -> AimPickStep(s.aims, Aims.aimOf(s.aims, path)?.name, onBack = { page = PPage.Main }, onPick = { to ->
+                    val was = Aims.aimOf(s.aims, path)?.name
+                    page = PPage.Main
+                    app.tracker.scope.launch {
+                        runCatching { app.tracker.movePathToAim(path, to) }
+                            .onSuccess { say.show(if (to == null) "${TimePaths.leafOf(path)} is under no aim" else "${TimePaths.leafOf(path)} serves $to", "Undo") { app.tracker.scope.launch { runCatching { app.tracker.movePathToAim(path, was) } } } }
+                            .onFailure { say.show(it.message?.takeIf { m -> m.length < 120 } ?: "Not saved") }
+                    }
+                }, onNew = { n -> page = PPage.Main; newAim = n })
+                PPage.Steps -> StepsStep(path, s.funnels[TimePaths.keyOf(path)], onBack = { page = PPage.Main }) { list ->
+                    app.tracker.setSteps(path, list); page = PPage.Main
+                    say.show(if (list.isEmpty()) "No steps on ${TimePaths.leafOf(path)}" else "Steps: " + list.joinToString(" › "))
+                }
                 PPage.Colour -> ColourStep(path, row.colour, onBack = { page = PPage.Main }) { hex ->
                     app.tracker.saveRow(row.copy(path = path, colour = hex)); page = PPage.Main
                 }
             }
         }
     }
+    taskSheet?.let { (t, _) -> TaskSheet(t, path, say, onClose = { taskSheet = null }) }
+    newAim?.let { n -> AimSheet(null, say, onClose = { newAim = null }, firstPath = path, firstName = n) }
     if (pickCounts) PathPickerSheet(
         title = "Counts for", known = s.known, recents = s.recents, rows = s.rows,
         onDismiss = { pickCounts = false },

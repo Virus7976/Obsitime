@@ -15,6 +15,17 @@ import app.obsi.core.ai.TimeCorrections
 import app.obsi.core.ai.TimeTagIdeas
 import app.obsi.core.ai.TimeTags
 import app.obsi.core.time.TimeConflict
+import app.obsi.core.time.Aim
+import app.obsi.core.time.Aims
+import app.obsi.core.time.DailyTask
+import app.obsi.core.time.DailyTasks
+import app.obsi.core.time.Funnel
+import app.obsi.core.time.OneThing
+import app.obsi.core.time.OneThingDone
+import app.obsi.core.time.OneThings
+import app.obsi.core.time.TaskBlock
+import app.obsi.core.time.TaskFormat
+import app.obsi.core.time.TaskOp
 import kotlinx.coroutines.flow.receiveAsFlow
 import app.obsi.core.time.DailyConfig
 import app.obsi.core.time.DailyFiles
@@ -164,6 +175,24 @@ data class TrackState(
     val usualTags: Map<String, String> = emptyMap(),
     /** Alongside paths running now, beside [running] or alone ([Alongside]). */
     val alongside: List<Alongside.Run> = emptyList(),
+    /** The daily tasks in the settings note ([app.obsi.core.time.DailyTasks]), in list order: the pyramid's bottom. */
+    val tasks: List<app.obsi.core.time.DailyTask> = emptyList(),
+    /** The aims in the settings note ([app.obsi.core.time.Aims]): the pyramid's top. */
+    val aims: List<app.obsi.core.time.Aim> = emptyList(),
+    /** The daily tasks due today with their state in today's note ([Pyramid.today]). */
+    val todayTasks: List<Pyramid.TodayTask> = emptyList(),
+    /** Today's one thing, from its note's front matter. */
+    val oneThing: app.obsi.core.time.OneThing = app.obsi.core.time.OneThing(),
+    /** The one thing done by itself today (its task ticked, its critical block kept, its count reached), else null. */
+    val oneThingAuto: app.obsi.core.time.OneThingDone? = null,
+    /** Yesterday's one thing, for the morning suggestion when it was not done. */
+    val yesterdayThing: app.obsi.core.time.OneThing = app.obsi.core.time.OneThing(),
+    /** Yesterday's first "What to improve" line: today's Try next. Blank when none. */
+    val tryNext: String = "",
+    /** Funnel steps by path key (the path table's Counts column, core Funnel). */
+    val funnels: Map<String, List<String>> = emptyMap(),
+    /** Today's number per funnel step, by path key, in step order. */
+    val funnelToday: Map<String, List<Int>> = emptyMap(),
 ) {
     /** The tag chips for an entry on [path]: the tags most used with it first, then the recent ones. */
     fun tagsFor(path: String): List<String> =
@@ -568,6 +597,8 @@ class Tracker(private val app: ObsiTimeApp) {
                 (o["dateFormat"]?.jsonPrimitive?.contentOrNull.orEmpty()) to (o["timeFormat"]?.jsonPrimitive?.contentOrNull.orEmpty())
             }.getOrNull()
         } ?: ("" to "")
+        // How the vault writes tasks (the Tasks plugin's date format and global filter), for the daily tasks block.
+        taskFormat = runCatching { TaskFormat.fromTasksPlugin(io.readOrNull(Pyramid.TASKS_PLUGIN_JSON)) }.getOrDefault(TaskFormat.EMOJI)
         store.loadShared()
         // Time kept on the phone before the vault was linked goes in now. What fails stays and is tried next time.
         runCatching { PhoneLog.flushInto(phoneStore, phoneIo, vaultStore, io) }
@@ -630,6 +661,8 @@ class Tracker(private val app: ObsiTimeApp) {
         val plan = note?.let { runCatching { Plan.parse(it) }.getOrNull() }.orEmpty().let { p -> runCatching { autoFillToday(today, lmin, p) }.getOrDefault(p) }
         val rating = note?.let { runCatching { DayNote.rating(it) }.getOrNull() }
         val counts = runCatching { DayNote.counts(store.rowMap().values, note, today) }.getOrDefault(emptyList())
+        // The pyramid: daily tasks and aims from the settings note, today's ticks and one thing from today's note.
+        val pyr = runCatching { pyramidNow(today, note, day, plan, counts, recents) }.getOrNull()
         val rateAt = DayReview.reviewMinute(app.phone.value.reviewAt, if (linked) app.phone.value.cachedShared else null)
         val usualTags = if (recents) pathTags.keys.mapNotNull { k -> Details.usualTag(days, k)?.let { k to it } }.toMap() else _state.value.usualTags
         if (recents) learnedGuesses = day.gaps.mapNotNull { g -> GapGuess.guess(day.date, g, past)?.let { g.start to it } }.toMap()
@@ -649,7 +682,7 @@ class Tracker(private val app: ObsiTimeApp) {
                 rating = rating, counts = counts, rateAt = rateAt,
                 askDetails = Details.Mode.of(it.shared.askDetails), askPaths = it.rows.values.filter { r -> r.ask }.map { r -> TimePaths.keyOf(r.path) }.toSet(),
                 usualTags = usualTags, alongside = Alongside.runs(app.phone.value.alongRuns),
-            )
+            ).let { st -> pyr?.let { p -> p(st) } ?: st }
         }
         useSetup(_state.value.shared, _state.value.rows)
         moveWeekStart()
@@ -689,6 +722,7 @@ class Tracker(private val app: ObsiTimeApp) {
         }
         noteEdit.edit(path, Plan::onlyPlanChanged) { t -> Plan.write(t, plan) }
         io.clear()
+        tasksAlong(date)
         refreshNow()
         // The wake alarm follows the plan's first block.
         WakeAlarm.soon(app)
@@ -766,6 +800,7 @@ class Tracker(private val app: ObsiTimeApp) {
         val keys = setOf(DayNote.RATING, DayNote.PLAN_KEPT, DayNote.CRITICAL, DayNote.IMPROVE)
         noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, keys) }) { t -> DayNote.writeRating(t, rating, improve, planKept, critical) }
         io.clear()
+        tasksAlong(date)
         RateNudge.cancel(app)
         refreshNow()
     }
@@ -789,7 +824,226 @@ class Tracker(private val app: ObsiTimeApp) {
         val path = store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make today's note first.")
         noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(key)) }) { t -> DayNote.addCount(t, key, by) }
         io.clear()
+        tasksAlong(date)
         refreshNow()
+    }
+
+    // ------------------------------------------------------------ The pyramid: daily tasks, aims, the one thing
+
+    /** How the vault writes tasks, from the Tasks plugin's settings (read at each [load]). */
+    @Volatile private var taskFormat = TaskFormat.EMOJI
+    /** Tasks with `⏱` that you unticked by hand today, by key, so the tracked time does not tick them again. */
+    @Volatile private var untickedAuto: Pair<String, Set<String>> = "" to emptySet()
+    /** Yesterday's one thing and Try next, read once a day: (today, one thing, first improve line). */
+    @Volatile private var yesterdayRead: Triple<String, OneThing, String>? = null
+
+    private fun sharedNow(): TimeSettings = if (linked) store.shared else phoneShared
+
+    private fun isOff(d: LocalDate): Boolean = sharedNow().isDayOff(d)
+
+    private fun unticked(date: String): Set<String> = untickedAuto.takeIf { it.first == date }?.second.orEmpty()
+
+    /** Today's tasks as [noteText] has them. */
+    private fun tasksIn(date: String, noteText: String?, tasks: List<DailyTask>, day: Day?): List<Pyramid.TodayTask> {
+        val d = TimeDates.parseYmd(date) ?: return emptyList()
+        val marks = noteText?.let { runCatching { TaskBlock.read(it, tasks, taskFormat) }.getOrNull() }.orEmpty()
+        return Pyramid.today(tasks, d, ::isOff, marks, { p -> day?.rolled?.get(TimePaths.keyOf(p)) ?: 0 }, unticked(date))
+    }
+
+    /** The pyramid's part of the state for [today], from what refreshNow just read. Returns the change to apply. */
+    private fun pyramidNow(today: String, note: String?, day: Day?, plan: List<Plan.Item>, counts: List<DayNote.Count>, recents: Boolean): (TrackState) -> TrackState {
+        val text = if (linked) app.phone.value.cachedShared else ""
+        val tasks = runCatching { DailyTasks.parse(text) }.getOrDefault(emptyList())
+        val aims = runCatching { Aims.parse(text) }.getOrDefault(emptyList())
+        val funnels = runCatching { Funnel.readSteps(text) }.getOrDefault(emptyMap())
+        val list = tasksIn(today, note, tasks, day)
+        val one = note?.let { runCatching { OneThings.read(it) }.getOrNull() } ?: OneThing()
+        val auto = runCatching { Pyramid.autoDone(one, list, plan, day, counts) }.getOrNull()
+        val funnelToday = funnels.mapValues { (k, steps) -> runCatching { Funnel.values(note.orEmpty(), k, steps) }.getOrDefault(steps.map { 0 }) }
+        var y = yesterdayRead
+        if (linked && (y == null || y.first != today || recents)) {
+            val yNote = runCatching { io.readOrNull(store.dailyPathFor(TimeDates.addDays(today, -1))) }.getOrNull()
+            y = Triple(today, yNote?.let { runCatching { OneThings.read(it) }.getOrNull() } ?: OneThing(), Pyramid.tryNext(yNote))
+            yesterdayRead = y
+        }
+        return { st ->
+            st.copy(
+                tasks = tasks, aims = aims, todayTasks = list, oneThing = one, oneThingAuto = auto,
+                yesterdayThing = y?.second ?: OneThing(), tryNext = y?.third.orEmpty(),
+                funnels = funnels, funnelToday = funnelToday,
+            )
+        }
+    }
+
+    private fun needVault() = require(linked) { "Link your vault to keep daily tasks and aims." }
+
+    private fun dailyOrThrow(date: String): String =
+        store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make the day's note first.")
+
+    /**
+     * Ticks, skips (Not today) or unticks a daily task on [date]: its line in the obsi-tasks block, or your own matching
+     * Tasks line elsewhere in the note (box and date only). The first tick makes the block. A tap is a reason to write,
+     * so the day's note is made when it is missing (if the setting allows).
+     */
+    suspend fun tickTask(name: String, op: TaskOp, date: String = todayDate()) = work {
+        needVault()
+        val tasks = _state.value.tasks
+        val task = DailyTasks.find(tasks, name) ?: return@work
+        val d = TimeDates.parseYmd(date) ?: return@work
+        val due = DailyTasks.dueOn(tasks, d, ::isOff)
+        val k = DailyTasks.key(task.name)
+        // An untick of a task done by tracked time stays unticked today.
+        if (task.minutes > 0) {
+            val was = unticked(date)
+            untickedAuto = date to (if (op == TaskOp.Untick) was + k else was - k)
+        }
+        val path = dailyOrThrow(date)
+        noteEdit.edit(path, TaskBlock::onlyTaskLinesChanged) { t -> TaskBlock.apply(t, task, op, d, taskFormat, due) }
+        io.clear()
+        refreshNow()
+    }
+
+    /**
+     * Writes today's tasks into [date]'s note because the note is being written anyway (a plan, a rating, a count,
+     * time in a daily note): an open line for each task due, ticked for those done by tracked time. Never makes a
+     * note, never fails the write it follows.
+     */
+    private fun tasksAlong(date: String) {
+        if (!linked || date != todayDate()) return
+        runCatching {
+            val tasks = _state.value.tasks
+            if (tasks.isEmpty()) return
+            val path = store.dailyPathFor(date)
+            if (io.readOrNull(path) == null) return
+            val d = TimeDates.parseYmd(date) ?: return
+            val day = _state.value.today?.takeIf { it.date == date }
+            noteEdit.edit(path, TaskBlock::onlyTaskLinesChanged) { t -> Pyramid.writeAlong(t, tasksIn(date, t, tasks, day), d, taskFormat) }
+            io.clear()
+        }
+    }
+
+    /** Changes the settings note through [fn] when [guard] agrees, then reads it again. */
+    private suspend fun editPyramid(guard: (String, String) -> Boolean, fn: (String) -> String) {
+        needVault()
+        if (io.readOrNull(TimeShared.SHARED_PATH) == null) io.create(TimeShared.SHARED_PATH, fn(TimeShared.newSharedFile(store.shared)))
+        else noteEdit.edit(TimeShared.SHARED_PATH, guard, fn)
+        io.clear()
+        store.loadShared()
+        afterShared()
+    }
+
+    /** Adds or changes a daily task ([oldName] is its name before, for a rename that keeps older notes counting). */
+    suspend fun saveTask(task: DailyTask, oldName: String = task.name) = work {
+        editPyramid(Pyramid::onlyTasksChanged) { t -> DailyTasks.setTask(t, task, oldName) }
+    }
+
+    suspend fun removeTask(name: String) = work { editPyramid(Pyramid::onlyTasksChanged) { t -> DailyTasks.removeTask(t, name) } }
+
+    /** The whole list in a new order (a drag). */
+    suspend fun saveTasks(list: List<DailyTask>) = work { editPyramid(Pyramid::onlyTasksChanged) { t -> DailyTasks.write(t, list) } }
+
+    suspend fun saveAim(aim: Aim, oldName: String = aim.name) = work {
+        editPyramid(Pyramid::onlyAimsChanged) { t -> Aims.setAim(t, aim, oldName) }
+    }
+
+    suspend fun removeAim(name: String) = work { editPyramid(Pyramid::onlyAimsChanged) { t -> Aims.removeAim(t, name) } }
+
+    /** Moves [path] under the aim called [to] (null: under none), out of any other aim. */
+    suspend fun movePathToAim(path: String, to: String?) = work {
+        val before = _state.value.aims
+        val after = Pyramid.movePath(before, path, to)
+        val changed = Pyramid.changed(before, after)
+        if (changed.isEmpty()) return@work
+        editPyramid(Pyramid::onlyAimsChanged) { t -> changed.fold(t) { acc, a -> Aims.setAim(acc, a) } }
+    }
+
+    /** Ticks or unticks step [index] of an aim: one line, as in a daily note. */
+    suspend fun tickStep(aim: String, index: Int, done: Boolean) = work {
+        val op = if (done) TaskOp.Tick else TaskOp.Untick
+        editPyramid(Pyramid::onlyAimsChanged) { t -> Aims.editStep(t, aim, index, op, LocalDate.parse(todayDate()), taskFormat) }
+    }
+
+    /** Daily tasks and aims follow a renamed path (tasks by their `**Path**`, aims by their Paths line). */
+    private fun carryPyramid(from: String, to: String) {
+        if (!linked || from.isEmpty() || to.isEmpty()) return
+        val text = io.readOrNull(TimeShared.SHARED_PATH) ?: return
+        fun moved(p: String) = if (p.isNotEmpty() && TimePaths.isUnder(p, from)) to + TimePaths.cleanPath(p).substring(TimePaths.cleanPath(from).length) else p
+        val tasks = DailyTasks.parse(text)
+        val nextTasks = tasks.map { it.copy(path = moved(it.path)) }
+        if (nextTasks != tasks) runCatching { noteEdit.edit(TimeShared.SHARED_PATH, Pyramid::onlyTasksChanged) { t -> DailyTasks.write(t, nextTasks) } }
+        val aims = Aims.parse(io.readOrNull(TimeShared.SHARED_PATH) ?: return)
+        val nextAims = aims.map { a -> a.copy(paths = a.paths.map(::moved).distinctBy { TimePaths.keyOf(it) }) }
+        val changed = Pyramid.changed(aims, nextAims)
+        if (changed.isNotEmpty()) runCatching { noteEdit.edit(TimeShared.SHARED_PATH, Pyramid::onlyAimsChanged) { t -> changed.fold(t) { acc, a -> Aims.setAim(acc, a) } } }
+        io.clear()
+    }
+
+    /** [date]'s one thing, read from its note (empty when none). */
+    suspend fun readOneThing(date: String): OneThing = work {
+        if (!linked) OneThing() else io.readOrNull(store.dailyPathFor(date))?.let { OneThings.read(it) } ?: OneThing()
+    }
+
+    /**
+     * Sets [date]'s one thing (and how it went, what was in the way, whether Try next was kept) in its note's front
+     * matter. Setting one makes the note when it is missing; clearing never does.
+     */
+    suspend fun setOneThing(date: String, o: OneThing) = work {
+        needVault()
+        val empty = !o.isSet && o.path.isBlank() && o.done == null && o.inTheWay.isBlank() && o.tried == null
+        val path = if (empty) store.dailyPathFor(date).takeIf { io.readOrNull(it) != null } ?: return@work else dailyOrThrow(date)
+        val keys = OneThings.KEYS.toSet()
+        noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, keys) }) { t -> OneThings.write(t, o) }
+        io.clear()
+        if (o.isSet && date != todayDate()) app.phone.update { it.copy(oneThingFor = date) }
+        tasksAlong(date)
+        if (date == TimeDates.addDays(todayDate(), -1)) yesterdayRead = null
+        refreshNow()
+    }
+
+    /** +[by] on one funnel step of [path] in today's note (Dials, Pitches…). */
+    suspend fun addStep(path: String, step: String, by: Int = 1) = work {
+        needVault()
+        val date = todayDate()
+        val note = dailyOrThrow(date)
+        val key = Funnel.stepKey(path, step)
+        noteEdit.edit(note, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(key)) }) { t -> Funnel.add(t, path, step, by) }
+        io.clear()
+        tasksAlong(date)
+        refreshNow()
+    }
+
+    /** Sets a path's funnel steps (the path table's Counts column; empty takes them away). */
+    fun setSteps(path: String, steps: List<String>) = launch {
+        needVault()
+        editSettings { st ->
+            if (st.rowMap()[TimePaths.keyOf(path)] == null) st.saveRow(PathRow.empty(TimePaths.cleanPath(path)))
+            st.editShared { l -> Funnel.setSteps(l, path, steps) }
+        }
+        afterShared()
+    }
+
+    /** Yes on a learned offer of the pyramid: a daily task, or the floor as the path's weekly minimum. */
+    suspend fun acceptPyramidOffer(o: SetupOffer) {
+        when (o.kind) {
+            PyramidOffers.DAILY_TASK -> saveTask(PyramidOffers.taskFor(o))
+            PyramidOffers.FLOOR -> work {
+                val row = store.row(o.path)
+                editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(o.path), goal = o.target)) }
+                afterShared()
+            }
+        }
+    }
+
+    /** Undo of [acceptPyramidOffer]. */
+    suspend fun undoPyramidOffer(o: SetupOffer) {
+        when (o.kind) {
+            PyramidOffers.DAILY_TASK -> removeTask(PyramidOffers.taskFor(o).name)
+            PyramidOffers.FLOOR -> work {
+                val row = store.row(o.path)
+                editSettings { it.saveRow(row.copy(path = TimePaths.cleanPath(o.path), goal = "")) }
+                afterShared()
+            }
+        }
     }
 
     /** What comes after [path] now: the plan first, then goals, then what usually follows it. The cards' actions. */
@@ -934,7 +1188,18 @@ class Tracker(private val app: ObsiTimeApp) {
             val along = s.alongside.joinToString(", ") { TimePaths.leafOf(it.path).ifEmpty { it.path } }.ifEmpty { null }?.let { "$it alongside" }
             val planLine = listOfNotNull(runCatching { PlanNotice.runningLine(s.plan, nowMinute(), run.shown) }.getOrNull(), along)
                 .joinToString(" · ").ifBlank { null }
-            RunningNotice.post(app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine, breakLine = runCatching { breakLine() }.getOrNull())
+            // The pyramid on the card: the one thing when it runs, Done: for its daily task, +1 for its funnel steps.
+            val one = s.oneThing
+            val onePath = Pyramid.oneThingPath(one, s.todayTasks)
+            val oneLine = if (one.isSet && one.done == null && s.oneThingAuto == null && onePath.isNotBlank() && TimePaths.isUnder(run.shown, onePath))
+                RunningNotice.oneThingLine(s.today?.entries.orEmpty().filter { !it.running && TimePaths.isUnder(it.shown, onePath) }.sumOf { it.min }) else null
+            val taskDone = Pyramid.forRunning(s.todayTasks, run.shown)?.task?.name
+            val funnel = s.funnels.entries.filter { (k, _) -> TimePaths.isUnder(run.shown, k) }.maxByOrNull { it.key.length }
+            val funnelPath = funnel?.key?.let { k -> TimePaths.ancestors(run.shown).firstOrNull { TimePaths.keyOf(it) == k } ?: k }.orEmpty()
+            RunningNotice.post(
+                app, app.targets, run, s.runningStartMs, earlier, s.recents, p.privateLock, p.liveUpdate, next, full = p.lockFull, goal = goal, plan = planLine,
+                breakLine = runCatching { breakLine() }.getOrNull(), oneThing = oneLine, taskDone = taskDone, steps = funnel?.value.orEmpty(), stepsPath = funnelPath,
+            )
         } else TimeNotifications.cancelRunning(app)
         runCatching { armBreak() }
         Widgets.readAt = System.currentTimeMillis()
@@ -1272,6 +1537,8 @@ class Tracker(private val app: ObsiTimeApp) {
         runCatching { flushAlong() }
         if (was != null) Buzzer.play(app, Buzz.Event.STOP)
         if (ended != null) ended(ended)
+        // Time went into a daily note: the day's tasks go with it.
+        if (ended != null && store.shared.storage == StorageMode.DailyNote) tasksAlong(todayDate())
         // Watch the gap: the first nudge in 20 minutes, if nothing starts.
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
@@ -1335,6 +1602,7 @@ class Tracker(private val app: ObsiTimeApp) {
         runCatching { flushAlong() }
         if (run != null) Buzzer.play(app, Buzz.Event.STOP)
         if (done != null) ended(done, inApp)
+        if (done != null && store.shared.storage == StorageMode.DailyNote) tasksAlong(todayDate())
         val now = System.currentTimeMillis()
         app.phone.update { it.copy(gapSince = now, nudgeStep = 0) }
         NotTracking.at(0, app.phone.value.notTrackingAfter)?.let { Alarms.set(app, TimeActions.ALARM_NUDGE, now + it * 60_000L) }
@@ -2035,6 +2303,7 @@ class Tracker(private val app: ObsiTimeApp) {
             st.rename(from, to)
             if (carry.isNotEmpty() && b.isNotEmpty()) st.editShared { l -> for ((k, v) in carry) OffClock.write(l, b + k.substring(TimePaths.keyOf(a).length), v) }
         }
+        runCatching { carryPyramid(a, b) }
         stale = true; deep = true; afterShared(recents = true)
     }
 

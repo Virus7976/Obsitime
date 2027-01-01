@@ -292,6 +292,8 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
                     }
                 }
             }
+            // The pyramid, today: the one thing, Try next, and daily tasks still open (tick late or Not today).
+            if (isToday) ReviewPyramid(say)
             val openGaps = gaps.filter { g -> filled.none { it.first.start == g.start && it.first.end == g.end } }
             if (openGaps.isNotEmpty() || filled.isNotEmpty()) {
                 GroupLabel("Untracked")
@@ -368,6 +370,7 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
             if (isToday) {
                 GroupLabel("Tomorrow")
                 GroupCard {
+                    TomorrowOneThingRow(tomorrow, say)
                     val tp = tomorrowPlan
                     val same = tp?.let { DayReview.sameAs(it, plan) }
                     val sameAdds = same?.let { it.size - tp.size } ?: 0

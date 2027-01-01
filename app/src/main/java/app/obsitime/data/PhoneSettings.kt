@@ -256,6 +256,10 @@ data class PhoneSettings(
     val alongRuns: List<String> = emptyList(),
     /** Finished alongside runs waiting for the log's running entry to end before they are written ([Alongside.Done]). */
     val alongDone: List<String> = emptyList(),
+    /** The day whose one thing was set (from the evening card or Review), so the card stops offering the reply. */
+    val oneThingFor: String = "",
+    /** Settings › Screens: the day's one thing shows on the wallpaper, the screen saver and the alarm screen. */
+    val screensOneThing: Boolean = true,
 )
 
 /** The wake alarm that is set: the day it is for, when it rings (ms), and the block it wakes you for. */

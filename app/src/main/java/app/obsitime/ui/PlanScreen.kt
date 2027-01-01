@@ -131,6 +131,7 @@ import app.obsi.core.ui.pathColour
 import app.obsi.core.ui.selectedFill
 import app.obsitime.ObsiTimeApp
 import app.obsitime.data.DayNote
+import app.obsitime.data.Pyramid
 import app.obsitime.data.DayTemplates
 import app.obsitime.data.KeyMap
 import app.obsitime.data.Plan
@@ -1253,9 +1254,12 @@ private fun BlockAt(
     }
     // The wake alarm's block (Settings › Alarm) wears a small alarm mark by its time.
     val wake = WakeUi.alarmFor(d, p.start)
+    // Today's block with daily tasks under its path: a thin line along its top, 2 of 3 done.
+    val ts by (LocalContext.current.applicationContext as ObsiTimeApp).tracker.state.collectAsState()
+    val tasks = if (d == ts.today?.date) remember(ts.todayTasks, p.path) { Pyramid.blockProgress(ts.todayTasks, p.path) } else null
     PlanBlock(
         p, day, nowMin, rows, compact = !full, showTracked = showTracked, selected = selected == k, lifted = false, faded = dragging,
-        actions = actions, alarm = wake,
+        actions = actions, alarm = wake, tasks = tasks,
         modifier = Modifier.offset(x = x, y = y(p.start) + 1.dp).width(colW)
             .height(maxOf(slotH * ((minOf(p.end, last) - p.start) / slot.toFloat()) - 2.dp, 12.dp))
             .onGloballyPositioned { onBounds(k, it.boundsInWindow()) }
@@ -1423,6 +1427,7 @@ private fun PlanBlock(
     faded: Boolean = false,
     actions: List<CustomAccessibilityAction> = emptyList(),
     alarm: String? = null,
+    tasks: Pair<Int, Int>? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1434,6 +1439,7 @@ private fun PlanBlock(
     val past = nowMin >= 0 && p.end <= nowMin
     val time = if (day != null && (past || kept > 0)) "${span(p)} · ${TimeDates.duration(kept)} of ${TimeDates.duration(len)}" else "${span(p)} · ${TimeDates.duration(len)}"
     val said = "${leaf(p.path)}, $time" + (if (p.critical) ", critical" else "") + (if (p.done) ", done" else "") + (alarm?.let { ", alarm at $it" } ?: "") +
+        (tasks?.let { (a, b) -> ", $a of $b daily tasks done" } ?: "") +
         (if (selected) ". Drag to move, drag the top or bottom edge to change the time" else ". Hold and drag to move")
     val shape = RoundedCornerShape(Radius.thumb)
     Box(modifier.graphicsLayer { alpha = if (faded) 0.35f else 1f }) {
@@ -1491,6 +1497,13 @@ private fun PlanBlock(
                 if (p.critical) Icon(Icons.Rounded.Flag, null, Modifier.padding(end = Space.s).size(18.dp), tint = scheme.error)
                 if (p.done) Icon(Icons.Rounded.Check, null, Modifier.padding(end = Space.m).size(18.dp), tint = scheme.primary)
             }
+        }
+        // Its daily tasks, along the top edge: thin, so it never competes with the tracked bar below.
+        if (tasks != null && tasks.second > 0) {
+            Box(
+                Modifier.align(Alignment.TopStart).padding(start = 4.dp, end = 2.dp, top = 1.dp)
+                    .fillMaxWidth(tasks.first / tasks.second.toFloat()).height(2.dp).clip(CircleShape).background(scheme.primary),
+            )
         }
         // How much of it you tracked, along the bottom edge.
         if (showTracked && day != null && kept > 0 && len > 0) {
@@ -1582,8 +1595,11 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
     // Today's time goals, as in Hours' Today pane: one tap from being worked on.
     val week = rememberWeekSoFar(s.today)
     val goals = remember(s.rows, s.today, week, s.counts) { GoalNow.all(s.rows, s.today, week, s.counts).filter { !it.count } }
-    if (s.plan.isEmpty() && s.counts.isEmpty() && goals.isEmpty() && !rateDue) return
+    // The pyramid's part: the one thing (asked in the morning), funnel counts and today's daily tasks.
+    val pyramid = s.oneThing.isSet || Pyramid.asksOneThing(nowMinute, s.aims.size, s.tasks.size, s.yesterdayThing.isSet, false) || s.tryNext.isNotBlank() || s.funnels.isNotEmpty() || s.todayTasks.isNotEmpty()
+    if (s.plan.isEmpty() && s.counts.isEmpty() && goals.isEmpty() && !rateDue && !pyramid) return
     GroupCard(Modifier.padding(vertical = Space.xs)) {
+        OneThingRows(say, nowMinute)
         if (s.plan.isNotEmpty()) {
             val at = Plan.at(s.plan, nowMinute)
             val sc = Plan.score(s.plan, s.today)
@@ -1615,6 +1631,8 @@ fun TodayPlanCard(say: Say, nowMinute: Int) {
                 },
             )
         }
+        FunnelRows(say)
+        TodayTaskRows(say, nowMinute)
         if (rateDue) {
             val r = s.rating
             ListRow(

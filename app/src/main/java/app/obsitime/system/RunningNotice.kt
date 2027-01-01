@@ -40,14 +40,18 @@ object RunningNotice {
      * (GoalNow.runningLine, "1h goal at 10:35"). Both stay true while the run goes on; with the plan line, "earlier
      * today" is left out so the line stays short.
      */
-    fun text(run: DayEntry, earlier: Int, goal: String? = null, plan: String? = null): String {
+    fun text(run: DayEntry, earlier: Int, goal: String? = null, plan: String? = null, oneThing: String? = null): String {
         val note = run.note.trim().replace(Regex("""\s+"""), " ")
         val base = if (note.isNotEmpty()) note else {
             val since = "Since ${Hm.of(run.start)}"
             if (earlier > 0 && plan.isNullOrBlank()) "$since · ${TimeDates.duration(earlier)} earlier today" else since
         }
-        return listOf(base, plan, goal).filterNot { it.isNullOrBlank() }.joinToString(" · ")
+        // The one thing leads: it is what makes the day good ("The one thing · 40m in").
+        return listOf(oneThing, base, plan, goal).filterNot { it.isNullOrBlank() }.joinToString(" · ")
     }
+
+    /** "The one thing · 40m in" ([before]: minutes on it today before this run, so it stays true while it runs). */
+    fun oneThingLine(before: Int): String = if (before > 0) "The one thing · ${TimeDates.duration(before)} in" else "The one thing"
 
     /**
      * The paths to put on the card as Start buttons: the likeliest next ones, never what runs, at most two.
@@ -75,7 +79,7 @@ object RunningNotice {
      * Posts or updates the timer. False when notifications are off. [next]: the likeliest next paths; the two best
      * become Start buttons (on the phone, the lock screen and a watch), so switching needs no search.
      */
-    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList(), full: Boolean = false, goal: String? = null, plan: String? = null, breakLine: String? = null): Boolean {
+    fun post(context: Context, t: TimeTargets, run: DayEntry, startMs: Long, earlier: Int, recents: List<String>, private: Boolean, live: Boolean, next: List<String> = emptyList(), full: Boolean = false, goal: String? = null, plan: String? = null, breakLine: String? = null, oneThing: String? = null, taskDone: String? = null, steps: List<String> = emptyList(), stepsPath: String = ""): Boolean {
         TimeChannels.ensure(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
@@ -107,6 +111,11 @@ object RunningNotice {
             { action(android.R.drawable.ic_media_pause, "Break ${app.obsitime.data.BreakNudge.BREAK_MIN} min", NoticeKit.broadcast(context, t.receiver, 9108, BreakNotice.TAKE)).build() },
             { action(android.R.drawable.ic_lock_idle_alarm, "Snooze ${app.obsitime.data.BreakNudge.SNOOZE_MIN}", NoticeKit.broadcast(context, t.receiver, 9109, BreakNotice.SNOOZE)).build() },
         )
+        // The pyramid: "Done: Read" ticks the running path's daily task; "+1 Dials" counts a funnel step. Two at most.
+        val pyramid: List<() -> Notification.Action> = buildList<() -> Notification.Action> {
+            taskDone?.let { n -> add { action(android.R.drawable.checkbox_on_background, PyramidNotice.doneLabel(n), PyramidNotice.taskDone(context, t.receiver, n)).build() } }
+            steps.take(2).forEachIndexed { i, st -> add { action(android.R.drawable.ic_input_add, "+1 $st", PyramidNotice.stepAdd(context, t.receiver, stepsPath.ifBlank { run.shown }, st, i)).build() } }
+        }.take(2)
         val category = if (Build.VERSION.SDK_INT >= 31) "stopwatch" else Notification.CATEGORY_STATUS
         // Settings › Screens › Lock screen › Off: kept off the lock screen altogether, still in the shade.
         val hidden = runCatching { (context.applicationContext as? app.obsitime.ObsiTimeApp)?.phone?.value?.lockHidden == true }.getOrDefault(false)
@@ -122,14 +131,17 @@ object RunningNotice {
             .setContentIntent(open)
         val b = timer()
             .setContentTitle(run.shown)
-            .setContentText(breakLine?.takeIf { it.isNotBlank() } ?: text(run, earlier, goal, plan))
+            .setContentText(breakLine?.takeIf { it.isNotBlank() } ?: text(run, earlier, goal, plan, oneThing))
             .setVisibility(if (hidden) Notification.VISIBILITY_SECRET else if (full) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setDeleteIntent(NoticeKit.broadcast(context, t.receiver, 9105, TimeActions.DISMISSED))
             .addAction(stopAction(context, stop).build())
             .apply {
                 // Three buttons fit: Stop, then the two likeliest next paths. With fewer, Switch (search) and Note.
                 // A break line takes the two places: Break 10 min and Snooze 15.
-                if (breakActions.isNotEmpty()) breakActions.forEach { addAction(it()) } else {
+                if (breakActions.isNotEmpty()) breakActions.forEach { addAction(it()) } else if (pyramid.isNotEmpty()) {
+                    pyramid.forEach { addAction(it()) }
+                    starts.take(2 - pyramid.size).forEach { addAction(it()) }
+                } else {
                     starts.forEach { addAction(it()) }
                     if (starts.size < 2) addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switch).build())
                     if (starts.isEmpty()) addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).setAllowGeneratedReplies(false).build())
@@ -138,6 +150,7 @@ object RunningNotice {
             .extend(
                 Notification.WearableExtender()
                     .addAction(stopAction(context, stop).build())
+                    .apply { pyramid.forEach { addAction(it()) } }
                     .apply { starts.forEach { addAction(it()) } }
                     .addAction(action(android.R.drawable.ic_menu_rotate, "Switch", switchWear).addRemoteInput(typedSwitch).build())
                     .addAction(action(android.R.drawable.ic_menu_edit, "Note", notePi).addRemoteInput(note).build()),

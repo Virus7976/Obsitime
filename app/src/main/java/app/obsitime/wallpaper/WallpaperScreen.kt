@@ -263,6 +263,7 @@ fun ScreensScreen(onBack: () -> Unit) {
                 SwitchRow("Running task", "Its name and how long it has run", phone.wallRunning) { on -> set { it.copy(wallRunning = on) } }
                 SwitchRow("Plan", "Today's plan, faint under what you tracked", phone.wallPlan) { on -> set { it.copy(wallPlan = on) } }
                 SwitchRow("Dim on the lock screen", "Half strength, no plan, no running task", phone.wallDimLock) { on -> set { it.copy(wallDimLock = on) } }
+                SwitchRow("The one thing", "Under the ring here, on the screen saver and the alarm, until it is done", phone.screensOneThing) { on -> set { it.copy(screensOneThing = on) } }
             }
 
             // ---------------------------------------------------------------- Screen saver
