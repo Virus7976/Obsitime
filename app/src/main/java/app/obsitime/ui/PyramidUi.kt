@@ -354,7 +354,9 @@ fun OneThingSheet(date: String, say: Say, onClose: () -> Unit, origin: SheetOrig
     val ideas = remember(s.plan, s.yesterdayThing, s.aims, weekMin) {
         Pyramid.suggestions(if (isToday) s.plan else emptyList(), if (isToday) s.yesterdayThing else s.oneThing, s.aims, weekMin, LocalDate.parse(today))
     }
+    var saved by remember { mutableStateOf(false) }
     fun save(o: OneThing, words: String) {
+        saved = true
         app.tracker.scope.launch {
             runCatching {
                 app.tracker.setOneThing(date, o)
@@ -370,6 +372,13 @@ fun OneThingSheet(date: String, say: Say, onClose: () -> Unit, origin: SheetOrig
         }
         onClose()
     }
+    // Typed and swiped away without Save: the words are kept, the way a note keeps what you type.
+    val keepNow by androidx.compose.runtime.rememberUpdatedState {
+        val b = before
+        val t = text.trim()
+        if (!saved && b != null && t.isNotEmpty() && (t != b.text.trim() || path != b.path)) save(b.copy(text = t, path = path), "The one thing: $t")
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keepNow() } }
     SmoothSheet(onDismissRequest = onClose, sheetState = sheet, origin = origin) {
         Column(
             Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter).padding(bottom = Space.l),

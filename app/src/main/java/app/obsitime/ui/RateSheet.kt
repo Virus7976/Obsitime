@@ -102,8 +102,19 @@ fun RateSheet(date: String, say: Say, onDismiss: () -> Unit) {
     val keys = remember { FocusRequester() }
     LaunchedEffect(loaded) { if (loaded) { kotlinx.coroutines.delay(300); runCatching { keys.requestFocus() } } }
 
+    // Lines typed and the sheet closed without a rating: they are kept all the same.
+    var rated by remember { mutableStateOf(false) }
+    val keepNow by androidx.compose.runtime.rememberUpdatedState {
+        val now = DayNote.clean(lines)
+        if (!rated && loaded && now != DayNote.clean(was?.improve.orEmpty())) {
+            tracker.scope.launch { runCatching { tracker.saveImprove(date, now) }.onFailure { say.show("What to improve was not saved") } }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keepNow() } }
+
     fun save(r: Int) {
-        val improve = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        rated = true
+        val improve = DayNote.clean(lines)
         val before = note.orEmpty()
         onDismiss()
         tracker.scope.launch {

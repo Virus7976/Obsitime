@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.7 (1 Jan 2027)
+
+- What to improve is kept. In Review the day, the lines save a moment after you stop typing and when the sheet closes, rated or not. Before, they saved only when you tapped a rating, and the rating sits above them, so lines typed after rating were lost.
+- Rate the day keeps your improve lines when you close it without a rating.
+- The one thing keeps what you typed when you swipe the sheet away without Save.
+
 ## 2.1.6 (1 Jan 2027)
 
 - The Plan grid zooms. Pinch it, double tap the hours, or use Zoom in and Zoom out in the view menu (Day, 3 days, Week). The time under your fingers stays put, from half size to 8 times, and the phone remembers your zoom. Before, it could not zoom at all.

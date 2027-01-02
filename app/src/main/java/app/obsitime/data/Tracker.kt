@@ -807,6 +807,15 @@ class Tracker(private val app: ObsiTimeApp) {
         refreshNow()
     }
 
+    /** Saves only a day's "improve" lines, so what you type is kept with or without a rating. */
+    suspend fun saveImprove(date: String, improve: List<String>) = work {
+        require(linked) { "Link your vault to save this." }
+        val path = store.ensureDaily(date) ?: throw IllegalArgumentException("Turn on Make the daily note in Storage, or make the day's note first.")
+        noteEdit.edit(path, { a, b -> DayNote.onlyKeysChanged(a, b, setOf(DayNote.IMPROVE)) }) { t -> DayNote.writeImprove(t, improve) }
+        io.clear()
+        refreshNow()
+    }
+
     /** Puts a day's rating keys back as they were before a save (Undo). */
     suspend fun restoreRating(date: String, before: String) = work {
         val path = store.dailyPathFor(date)

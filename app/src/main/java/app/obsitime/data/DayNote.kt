@@ -46,6 +46,17 @@ object DayNote {
         return l.toString()
     }
 
+    /** The note with only the "improve" lines changed: a list when there are lines, taken away when there are none. */
+    fun writeImprove(text: String, improve: List<String>): String {
+        val l = Lines(text)
+        val lines = clean(improve)
+        if (lines.isEmpty()) TimeFrontmatter.removeKey(l, IMPROVE) else setList(l, IMPROVE, lines)
+        return l.toString()
+    }
+
+    /** Improve lines as they are saved: trimmed, no empty ones, three at most. */
+    fun clean(improve: List<String>): List<String> = improve.map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+
     /**
      * Sets [key] to a block list, the way Obsidian writes one ("improve:" then "  - line" each). The key keeps its
      * place; a new key goes at the end of the front matter.

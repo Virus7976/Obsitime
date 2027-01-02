@@ -69,4 +69,15 @@ class DayNoteTest {
         assertEquals(17 * 60, DayNote.rateMinute("---\nrate-at: 17:00\n---\n"))
         assertEquals(20 * 60, DayNote.rateMinute("---\nrate-at: 25:00\n---\n"))
     }
+
+    @Test fun improveLinesSaveWithoutARating() {
+        val note = "---\nday-rating: 4\ntags: x\n---\nBody\n"
+        val out = DayNote.writeImprove(note, listOf("  Sleep by ten ", "", "Walk: after lunch"))
+        assertEquals("---\nday-rating: 4\ntags: x\nimprove:\n  - Sleep by ten\n  - 'Walk: after lunch'\n---\nBody\n", out)
+        // The rating is left alone, and the lines read back.
+        assertEquals(DayNote.Rating(4, listOf("Sleep by ten", "Walk: after lunch")), DayNote.rating(out))
+        // No lines: the key goes away, nothing else changes.
+        assertEquals(note, DayNote.writeImprove(out, listOf(" ", "")))
+        assertEquals(listOf("a", "b", "c"), DayNote.clean(listOf("a", " ", "b", "c", "d")))
+    }
 }

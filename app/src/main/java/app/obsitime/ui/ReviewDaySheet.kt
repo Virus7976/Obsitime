@@ -76,6 +76,7 @@ import app.obsitime.data.PlanGrid
 import app.obsitime.data.Seg
 import app.obsitime.data.SettingChoices
 import app.obsitime.system.RateNudge
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private fun leafName(path: String) = TimePaths.leafOf(path).ifEmpty { path }
@@ -113,12 +114,16 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
     var pastDay by remember { mutableStateOf<Day?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val lines = remember { mutableStateListOf<String>() }
+    // What the note holds now. What you type is saved a moment after you stop, and when the sheet closes,
+    // rated or not: the rating sits above these lines, so most people rate first and type after.
+    var savedImprove by remember { mutableStateOf<List<String>?>(null) }
     var tomorrowPlan by remember { mutableStateOf<List<Plan.Item>?>(null) }
     LaunchedEffect(date) {
         note = runCatching { tracker.noteText(date) }.getOrNull()
         if (!isToday) pastDay = runCatching { tracker.days(date, date).firstOrNull() }.getOrNull()
         lines.clear()
         lines.addAll(note?.let { DayNote.rating(it) }?.improve.orEmpty().take(3))
+        savedImprove = DayNote.clean(lines)
         if (lines.isEmpty()) lines.add("")
         // Not read = unknown: Same as today and My usual day stay hidden rather than write over a plan.
         tomorrowPlan = runCatching { tracker.readPlan(tomorrow) }.getOrNull()
@@ -153,8 +158,21 @@ fun ReviewDaySheet(date: String, say: Say, onDismiss: () -> Unit) {
         }
     }
 
+    fun keepImprove() {
+        val now = DayNote.clean(lines)
+        if (savedImprove == null || now == savedImprove) return
+        savedImprove = now
+        tracker.scope.launch { runCatching { tracker.saveImprove(date, now) }.onFailure { say.show("What to improve was not saved") } }
+    }
+    LaunchedEffect(loaded) {
+        if (loaded) androidx.compose.runtime.snapshotFlow { DayNote.clean(lines) }.collectLatest { kotlinx.coroutines.delay(1200); keepImprove() }
+    }
+    val keepNow by androidx.compose.runtime.rememberUpdatedState(::keepImprove)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keepNow() } }
+
     fun save(r: Int) {
-        val improve = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val improve = DayNote.clean(lines)
+        savedImprove = improve
         rated = r
         tracker.scope.launch {
             runCatching { tracker.saveRating(date, r, improve, score.percent, if (score.critical > 0) score.criticalDone else null) }
